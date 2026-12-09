@@ -1,12 +1,13 @@
 use core::fmt;
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, Metadata};
-use std::path::{Component, Path, PathBuf};
+use std::fs::{self, DirEntry, Metadata};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::SystemTime;
 
 use notify::event::{CreateKind, EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
+use same_file::Handle;
 
 use super::wake::Wake;
 use crate::domain::changes::Changes;
@@ -99,7 +100,7 @@ fn change_of(outcome: notify::Result<Event>, roots: &[PathBuf]) -> Changes {
         {
             let arrived = arrives(event.kind);
             let change = |reported: PathBuf| {
-                let path = long_form(&reported);
+                let path = long_form(&reported, roots);
                 if arrived { Changes::arrival(path) } else { Changes::entry(&path) }
             };
             event.paths.into_iter().map(change).collect()
@@ -113,39 +114,55 @@ fn forward(sender: &Sender<Changes>, wake: &Wake, roots: &[PathBuf], event: noti
     wake.wake();
 }
 
-// Windows may report a folder by its 8.3 alias (PROGRA~1), which the index does not know. The
-// alias is matched to the sibling with the same times; a real name or an ambiguous match stays.
-fn long_form(path: &Path) -> PathBuf {
-    let mut resolved = PathBuf::new();
-    for part in path.components() {
-        let name = part.as_os_str();
-        let aliased = matches!(part, Component::Normal(_)) && name.to_string_lossy().contains('~');
-        let long = aliased.then(|| long_name(&resolved, name)).flatten();
-        resolved.push(long.as_deref().unwrap_or(name));
+// Windows may report a folder by its 8.3 alias (PROGRA~1), which the index does not know. Below
+// the watched root, a name shaped like a generated alias is replaced by the folder's own name; the
+// root stays as configured, as the index holds it so.
+fn long_form(path: &Path, roots: &[PathBuf]) -> PathBuf {
+    let below = roots.iter().find_map(|root| Some((root, path.strip_prefix(root).ok()?)));
+    let Some((root, rest)) = below else { return path.to_path_buf() };
+    let mut resolved = root.clone();
+    for part in rest {
+        let long = is_alias(&part.to_string_lossy()).then(|| long_name(&resolved, part));
+        resolved.push(long.flatten().as_deref().unwrap_or(part));
     }
     resolved
 }
 
-fn long_name(folder: &Path, alias: &OsStr) -> Option<OsString> {
-    let wanted = stamp(&fs::metadata(folder.join(alias)).ok()?)?;
-    let mut entries = fs::read_dir(folder).ok()?.filter_map(Result::ok);
-    let mut found = Vec::new();
-    for entry in entries.by_ref() {
-        let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
-        if entry.file_name() == alias && !is_link {
-            return None;
-        }
-        let same = fs::metadata(entry.path()).ok().and_then(|meta| stamp(&meta)) == Some(wanted);
-        if same && entry.file_name() != alias {
-            found.push(entry.file_name());
-        }
-    }
-    let only = found.pop()?;
-    found.is_empty().then_some(only)
+fn is_alias(name: &str) -> bool {
+    let (base, extension) = name.split_once('.').unwrap_or((name, ""));
+    let Some((stem, number)) = base.rsplit_once('~') else { return false };
+    let short = |text: &str| {
+        text.chars().all(|sign| {
+            sign.is_ascii_uppercase() || sign.is_ascii_digit() || "!#$%&'()-@^_`{}".contains(sign)
+        })
+    };
+    let numbered = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    numbered
+        && !stem.is_empty()
+        && base.len() <= 8
+        && extension.len() <= 3
+        && short(stem)
+        && short(extension)
 }
 
-fn stamp(meta: &Metadata) -> Option<(SystemTime, SystemTime, bool)> {
-    Some((meta.created().ok()?, meta.modified().ok()?, meta.is_dir()))
+// The file system's own alias lookup needs unsafe code, so an alias is matched to the sibling that
+// is the same file. Only siblings created at the same moment are opened to compare.
+fn long_name(folder: &Path, alias: &OsStr) -> Option<OsString> {
+    let aliased = folder.join(alias);
+    let wanted = stamp(&fs::symlink_metadata(&aliased).ok()?)?;
+    let target = Handle::from_path(&aliased).ok()?;
+    let entries = fs::read_dir(folder).ok()?.filter_map(Result::ok);
+    let same = |entry: &DirEntry| {
+        let created_together = entry.metadata().ok().and_then(|meta| stamp(&meta)) == Some(wanted);
+        created_together && Handle::from_path(entry.path()).is_ok_and(|handle| handle == target)
+    };
+    let name = entries.filter(same).map(|entry| entry.file_name()).next()?;
+    (name != alias).then_some(name)
+}
+
+fn stamp(meta: &Metadata) -> Option<(SystemTime, bool, bool)> {
+    let kind = meta.file_type();
+    Some((meta.created().ok()?, kind.is_dir(), kind.is_symlink()))
 }
 
 fn refused(root: &Path, error: &notify::Error) -> String {

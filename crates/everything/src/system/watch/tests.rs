@@ -4,15 +4,15 @@ use std::fs::{self, File, FileTimes};
 use std::os::windows::fs::{FileTimesExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Error, Event};
 
-use super::{Feed, NotifyWatcher, Watcher as _, change_of, long_form, unavailable};
+use super::{Feed, NotifyWatcher, Watcher as _, change_of, is_alias, long_form, unavailable};
 use crate::domain::changes::Changes;
 use crate::system::wake::Wake;
-use crate::test_support::{junction, tree, write_file};
+use crate::test_support::{junction, short_path, tree, write_file};
 
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -147,6 +147,32 @@ fn a_watched_root_that_is_deleted_asks_for_a_full_rescan() {
     assert!(waited(feed.as_ref(), &woken, Changes::was_lost), "the loss is reported");
 }
 
+fn alias_of(folder: &Path) -> PathBuf {
+    let short = short_path(folder);
+    let alias = folder.with_file_name(short.file_name().expect("a name"));
+    assert_ne!(alias, folder, "the temporary folder's volume makes 8.3 aliases");
+    alias
+}
+
+#[test]
+fn short_aliases_in_reported_paths_become_long_names() {
+    let dir = tree(&["data/Long Folder Name/inner/x.txt", "data/a~b/y.txt"]);
+    let data = dir.path().join("data");
+    let alias = alias_of(&data.join("Long Folder Name"));
+    let reported = alias.join("inner").join("x.txt");
+    let long = data.join("Long Folder Name").join("inner").join("x.txt");
+    assert_eq!(long_form(&reported, slice::from_ref(&data)), long, "an alias names its folder");
+    let tilde = data.join("a~b").join("y.txt");
+    assert_eq!(long_form(&tilde, slice::from_ref(&data)), tilde, "a real name with a tilde stays");
+    let gone = data.join("GONE~1").join("z.txt");
+    let resolved = long_form(&gone, slice::from_ref(&data));
+    assert_eq!(resolved, gone, "an alias that no longer exists stays");
+    junction(&data.join("LINK~1"), &data.join("Long Folder Name"));
+    let linked = data.join("LINK~1").join("x.txt");
+    let kept = long_form(&linked, slice::from_ref(&data));
+    assert_eq!(kept, linked, "a name listed as it is stays, even shaped like an alias");
+}
+
 fn set_times(folder: &Path, created: SystemTime, modified: SystemTime) {
     let handle: File = fs::OpenOptions::new()
         .write(true)
@@ -158,34 +184,35 @@ fn set_times(folder: &Path, created: SystemTime, modified: SystemTime) {
 }
 
 #[test]
-fn short_aliases_in_reported_paths_become_long_names() {
-    let dir = tree(&["data/Long Folder Name/inner/x.txt", "data/a~b/y.txt"]);
-    let data = dir.path().join("data");
-    let day = |days: u64| UNIX_EPOCH + Duration::from_secs(1_700_000_000 + days * 86_400);
-    set_times(&data.join("Long Folder Name"), day(1), day(2));
-    set_times(&data.join("a~b"), day(3), day(4));
-    junction(&data.join("ALIAS~7"), &data.join("Long Folder Name"));
-    let reported = data.join("ALIAS~7").join("inner").join("x.txt");
-    let long = data.join("Long Folder Name").join("inner").join("x.txt");
-    assert_eq!(long_form(&reported), long, "an alias stands for the folder with its times");
-    let tilde = data.join("a~b").join("y.txt");
-    assert_eq!(long_form(&tilde), tilde, "a real name with a tilde stays");
-    let gone = data.join("GONE~1").join("z.txt");
-    assert_eq!(long_form(&gone), gone, "an alias that no longer exists stays");
-    junction(&data.join("plain-link"), &data.join("a~b"));
-    let linked = data.join("plain-link").join("y.txt");
-    assert_eq!(long_form(&linked), linked, "only names with a tilde are looked up");
-}
-
-#[test]
-fn an_alias_that_matches_two_folders_stays_as_reported() {
+fn an_alias_is_told_apart_from_a_folder_created_at_the_same_moment() {
     let dir = tree(&["data/Long Folder Name/x.txt", "data/Twin/y.txt"]);
     let data = dir.path().join("data");
     let original = fs::metadata(data.join("Long Folder Name")).expect("exists");
     let (created, modified) =
         (original.created().expect("created"), original.modified().expect("modified"));
     set_times(&data.join("Twin"), created, modified);
-    junction(&data.join("ALIAS~7"), &data.join("Long Folder Name"));
-    let reported = data.join("ALIAS~7").join("x.txt");
-    assert_eq!(long_form(&reported), reported);
+    let reported = alias_of(&data.join("Long Folder Name")).join("x.txt");
+    let long = data.join("Long Folder Name").join("x.txt");
+    assert_eq!(long_form(&reported, slice::from_ref(&data)), long);
+}
+
+#[test]
+fn a_watched_root_is_kept_as_configured_even_when_it_is_an_alias() {
+    let dir = tree(&["data/Long Folder Name/inner/x.txt"]);
+    let root = alias_of(&dir.path().join("data").join("Long Folder Name"));
+    let reported = root.join("inner").join("x.txt");
+    assert_eq!(long_form(&reported, slice::from_ref(&root)), reported);
+    let outside = dir.path().join("elsewhere~1").join("x.txt");
+    assert_eq!(long_form(&outside, slice::from_ref(&root)), outside, "outside every root");
+}
+
+#[test]
+fn only_names_shaped_like_generated_aliases_count_as_aliases() {
+    for alias in ["PROGRA~1", "LONGF~12.TXT", "AB~1", "LO1A2B~1", "A_B-C~1.X"] {
+        assert!(is_alias(alias), "{alias}");
+    }
+    let names = ["~$Report.docx", "~WRL0001.tmp", "x~", ".~lock.x#", "progra~1", "LONGFOLD~1"];
+    for name in names.into_iter().chain(["A~1.LONG", "~1", "AB~", "AB~X", "A B~1", "AB~1.T.X"]) {
+        assert!(!is_alias(name), "{name}");
+    }
 }

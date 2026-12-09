@@ -22,13 +22,14 @@ pub(crate) const PURE_LAYER: &str = "domain";
 pub(crate) const IO_PATHS: [&str; 6] =
     ["std::env", "std::fs", "std::io", "std::net", "std::process", "std::thread"];
 
-pub(crate) const CONTAINED: [(&str, &str); 11] = [
+pub(crate) const CONTAINED: [(&str, &str); 12] = [
     ("eframe", "crates/everything/src/ui"),
     ("egui_extras", "crates/everything/src/ui"),
     ("egui_kittest", "crates/everything/src/ui"),
     ("globset", "crates/everything/src/domain/filter"),
     ("jiff", "crates/everything/src/ui/format"),
     ("notify", "crates/everything/src/system/watch"),
+    ("same_file", "crates/everything/src/system/watch"),
     ("toml", "crates/everything/src/system/store"),
     ("tray_icon", "crates/everything/src/system/tray"),
     ("proc_macro2", "xtask/src/code"),
