@@ -26,6 +26,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 - `settings.toml` in the data folder: written only by `system/store.rs` (atomically: temporary file, then rename). Never deleted by the app; the user deletes it to reset settings.
 - `layout.toml` in the data folder: column order, visibility and widths, written only by `system/store.rs` (atomically) when they change. Never deleted by the app; deleting it resets the columns.
 - `index.bin` in the data folder: the last scan's index (names, sizes, dates, unreadable folders) with a format version and the scan settings it was made for, written only by `system/cache.rs` (atomically) after each completed scan and read at startup. Never deleted by the app; a file of another version or for other settings is ignored and replaced by the next scan.
+- `<file>.<process id>.<n>.tmp` beside `settings.toml`, `layout.toml` and `index.bin`: the temporary file of an atomic write, renamed into place by `system/atomic.rs`. One is left behind only when the app is killed mid-write; the next write of that file deletes leftovers of other processes.
 - The gate writes only below `target/` (`target/gate`, `target/coverage`), recreated on every run.
 
 ## Dependencies
