@@ -1,5 +1,5 @@
 use core::error::Error;
-use core::fmt;
+use core::{fmt, str};
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::atomic;
+use super::{atomic, data_dir};
 use crate::domain::layout::Layout;
 use crate::domain::settings::Settings;
 
@@ -49,12 +49,13 @@ impl Error for StoreError {}
 
 #[derive(Clone, Debug)]
 struct TomlFile {
+    dir: PathBuf,
     path: PathBuf,
 }
 
 impl TomlFile {
     fn in_dir(dir: &Path, name: &str) -> Self {
-        Self { path: dir.join(name) }
+        Self { dir: dir.to_path_buf(), path: dir.join(name) }
     }
 
     fn io_error(&self, source: io::Error) -> StoreError {
@@ -65,15 +66,18 @@ impl TomlFile {
     where
         T: DeserializeOwned + Default,
     {
-        let text = match fs::read_to_string(&self.path) {
-            Ok(text) => text,
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
             Err(source) => return Err(self.io_error(source)),
         };
-        toml::from_str(&text).map_err(|error| StoreError::Parse {
-            path: self.path.clone(),
-            message: error.to_string(),
-        })
+        let text = str::from_utf8(&bytes)
+            .map_err(|_not_text| self.parse_error("it is not UTF-8 text; save it as UTF-8"))?;
+        toml::from_str(text).map_err(|error| self.parse_error(&error.to_string()))
+    }
+
+    fn parse_error(&self, message: &str) -> StoreError {
+        StoreError::Parse { path: self.path.clone(), message: message.to_owned() }
     }
 
     fn write<T>(&self, value: &T) -> Result<(), StoreError>
@@ -88,6 +92,7 @@ impl TomlFile {
         T: Serialize,
     {
         let text = toml::to_string(value).map_err(io::Error::other)?;
+        data_dir::ensure(&self.dir)?;
         atomic::replace(&self.path, |writer| writer.write_all(text.as_bytes()))
     }
 }

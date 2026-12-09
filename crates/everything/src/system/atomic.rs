@@ -1,6 +1,7 @@
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::time::Duration;
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs::{self, DirEntry, File};
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process;
@@ -8,13 +9,17 @@ use std::process;
 #[cfg(test)]
 mod tests;
 
+// A write keeps its temporary file busy and renames it within seconds, so one untouched for this
+// long was left behind by a process that ended mid-write, even when another instance shares the
+// folder.
+const LEFTOVER_AGE: Duration = Duration::from_hours(1);
+
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn replace<F>(path: &Path, write: F) -> io::Result<()>
 where
     F: FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 {
-    path.parent().map_or(Ok(()), fs::create_dir_all)?;
     let temporary = temporary_beside(path);
     written(&temporary, write)
         .and_then(|()| fs::rename(&temporary, path))
@@ -23,14 +28,20 @@ where
     Ok(())
 }
 
-fn is_leftover(name: &str, prefix: &str, own: &str) -> bool {
-    let middle = name.strip_prefix(prefix).and_then(|rest| rest.strip_suffix(".tmp"));
+fn is_leftover(entry: &DirEntry, prefix: &str) -> bool {
+    let name = entry.file_name();
+    let middle = name.to_str().and_then(|text| text.strip_prefix(prefix)?.strip_suffix(".tmp"));
     let mut parts = middle.unwrap_or_default().split('.');
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(process), Some(number), None) => digits(process) && digits(number) && process != own,
+    let named = match (parts.next(), parts.next(), parts.next()) {
+        (Some(process), Some(number), None) => digits(process) && digits(number),
         _ => false,
-    }
+    };
+    named
+        && entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > LEFTOVER_AGE))
 }
 
 // Removing a leftover is best effort: one that cannot be removed now is tried again by the next
@@ -39,9 +50,8 @@ fn remove_leftovers(path: &Path) {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return };
     let Ok(entries) = fs::read_dir(folder) else { return };
     let prefix = format!("{}.", name.to_string_lossy());
-    let own = process::id().to_string();
     for entry in entries.filter_map(Result::ok) {
-        if is_leftover(&entry.file_name().to_string_lossy(), &prefix, &own) {
+        if is_leftover(&entry, &prefix) {
             drop(fs::remove_file(entry.path()));
         }
     }

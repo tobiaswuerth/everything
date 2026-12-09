@@ -1,7 +1,8 @@
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
-use super::{load, windows_fonts};
+use super::{fonts_in, load, windows_fonts};
 use crate::test_support::{tree, write_file};
 
 fn names(dir: &Path) -> (Vec<&'static str>, Option<String>) {
@@ -38,6 +39,17 @@ fn a_font_that_exists_but_cannot_be_read_is_reported() {
     let (found, problem) = names(dir.path());
     assert_eq!(found, Vec::<&str>::new());
     assert!(problem.is_some_and(|text| text.starts_with("could not read fonts: segoeui.ttf (")));
+}
+
+#[test]
+fn without_a_full_windows_folder_no_fonts_load_and_the_reason_is_reported() {
+    for windows in [None, Some(OsString::new()), Some(OsString::from("Windows"))] {
+        let (files, problem) = fonts_in(windows).into_parts();
+        assert_eq!(files.len(), 0);
+        let message = problem.expect("reported");
+        assert!(message.starts_with("could not read fonts: "), "{message}");
+        assert!(message.contains("WINDIR"), "{message}");
+    }
 }
 
 #[test]

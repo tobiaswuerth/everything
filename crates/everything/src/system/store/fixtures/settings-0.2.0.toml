@@ -1,0 +1,7 @@
+close_to_tray = false
+exclude_names = [".venv", "*.tmp"]
+exclude_paths = ['D:\Data\cache', '**\.git']
+rescan = false
+rescan_minutes = 45
+roots = ['D:\Data', 'E:\Archive']
+theme = "dark"

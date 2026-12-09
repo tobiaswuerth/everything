@@ -4,7 +4,7 @@ use std::time::UNIX_EPOCH;
 
 use super::{Progress, ScanError, ScanReport, root_name, scan, unix_seconds};
 use crate::domain::filter::ExcludeRules;
-use crate::domain::index::{BuildError, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{BuildError, Meta, NAMES_BUDGET};
 use crate::test_support::{Locked, hidden, tree, write_tree};
 
 pub(super) fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
@@ -13,7 +13,7 @@ pub(super) fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
 }
 
 pub(super) fn run(roots: &[PathBuf], rules: &ExcludeRules) -> ScanReport {
-    scan(roots, rules, &Progress::default(), MAX_NAME_BYTES).expect("scan succeeds")
+    scan(roots, rules, &Progress::default(), NAMES_BUDGET).expect("scan succeeds")
 }
 
 pub(super) fn relative(report: ScanReport, root: &Path) -> (Vec<(String, Meta)>, Vec<String>) {
@@ -128,11 +128,11 @@ fn junctions_are_listed_as_folders_but_never_followed() {
 fn progress_counts_entries_and_a_cancelled_scan_reports_it() {
     let root = tree(&["a/b/c.txt", "d.txt"]);
     let progress = Progress::default();
-    let report = scan(&[root.path().to_path_buf()], &rules(&[], &[]), &progress, MAX_NAME_BYTES);
+    let report = scan(&[root.path().to_path_buf()], &rules(&[], &[]), &progress, NAMES_BUDGET);
     drop(report.expect("scan succeeds"));
     assert_eq!(progress.entries(), 4);
     progress.cancel();
-    let cancelled = scan(&[root.path().to_path_buf()], &rules(&[], &[]), &progress, MAX_NAME_BYTES);
+    let cancelled = scan(&[root.path().to_path_buf()], &rules(&[], &[]), &progress, NAMES_BUDGET);
     assert_eq!(cancelled.map(|_| ()), Err(ScanError::Cancelled));
 }
 

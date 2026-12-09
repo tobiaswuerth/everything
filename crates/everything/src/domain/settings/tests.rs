@@ -7,6 +7,13 @@ fn owned(items: &[&str]) -> Vec<String> {
     items.iter().map(|&item| item.to_owned()).collect()
 }
 
+fn excluding(names: &str, paths: &str) -> Result<Settings, String> {
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.exclude_names_mut() = names.to_owned();
+    *draft.exclude_paths_mut() = paths.to_owned();
+    draft.parse().map_err(|error| error.to_string())
+}
+
 fn scanning(roots: &[&str], names: &[&str], paths: &[&str], theme: Theme) -> Settings {
     Settings {
         exclude_names: owned(names),
@@ -134,6 +141,41 @@ fn closing_the_window_keeps_it_running_in_the_tray_by_default_and_can_be_turned_
     assert!(!off.close_to_tray());
     assert!(off.scans_like(&settings), "closing behaviour does not change what is scanned");
     assert_eq!(SettingsDraft::new(&off).parse(), Ok(off));
+}
+
+#[test]
+fn exclude_patterns_longer_than_a_thousand_characters_are_rejected() {
+    let name = "x".repeat(1000);
+    let path = format!("C:\\{}", "x".repeat(997));
+    drop(excluding(&name, &path).expect("at the limit"));
+    let long_name = "\u{e9}".repeat(1001);
+    let long_path = format!("{path}y");
+    for (names, paths, pattern) in [(&*long_name, "", &long_name), ("", &*long_path, &long_path)] {
+        let expected = format!(
+            "invalid pattern \"{pattern}\": it has 1001 characters; shorten it to at most 1000"
+        );
+        assert_eq!(excluding(names, paths), Err(expected));
+    }
+}
+
+#[test]
+fn more_than_ten_thousand_exclude_patterns_in_a_list_are_rejected() {
+    let many = |count: usize| vec!["n"; count].join("\n");
+    drop(excluding(&many(10_000), &many(10_000)).expect("at the limit"));
+    for (names, paths, list) in [(many(10_001), many(0), "names"), (many(0), many(10_001), "paths")]
+    {
+        let expected =
+            format!("the excluded {list} hold 10001 patterns; remove some, at most 10000 fit");
+        assert_eq!(excluding(&names, &paths), Err(expected));
+    }
+}
+
+#[test]
+fn exclude_lists_of_more_than_200_000_characters_are_rejected() {
+    let full = vec!["[a-z]".repeat(200); 200].join("\n");
+    drop(excluding(&full, "").expect("at the limit"));
+    let expected = "the excluded names hold 200001 characters; remove some, at most 200000 fit";
+    assert_eq!(excluding(&format!("{full}\nx"), ""), Err(expected.to_owned()));
 }
 
 #[test]

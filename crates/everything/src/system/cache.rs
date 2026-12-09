@@ -4,8 +4,8 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-use super::atomic;
 use super::scan::ScanReport;
+use super::{atomic, data_dir};
 use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, Meta, widen};
 
 #[cfg(test)]
@@ -53,6 +53,7 @@ impl Error for CacheError {}
 
 #[derive(Clone, Debug)]
 pub(crate) struct IndexCache {
+    dir: PathBuf,
     path: PathBuf,
 }
 
@@ -62,7 +63,7 @@ impl IndexCache {
     }
 
     pub(crate) fn in_dir(dir: &Path) -> Self {
-        Self { path: dir.join(FILE) }
+        Self { dir: dir.to_path_buf(), path: dir.join(FILE) }
     }
 
     pub(crate) fn load(&self, key: &str, limit: u32) -> Result<Option<ScanReport>, CacheError> {
@@ -88,7 +89,10 @@ impl IndexCache {
         index: &Index,
         unreadable: &[String],
     ) -> Result<(), CacheError> {
-        atomic::replace(&self.path, |output| write_index(output, key, index, unreadable))
+        data_dir::ensure(&self.dir)
+            .and_then(|()| {
+                atomic::replace(&self.path, |output| write_index(output, key, index, unreadable))
+            })
             .map_err(|error| self.error(Problem::Io(error)))
     }
 }
@@ -120,7 +124,14 @@ impl Reader {
         let mut builder = IndexBuilder::new(limit);
         for _ in 0..self.count(ENTRY_BYTES)? {
             let (parent, meta) = self.entry()?;
-            let _id = builder.push(parent, self.text()?, meta).map_err(unbuildable)?;
+            let name = self.text()?;
+            if !is_possible_name(name, parent.is_none()) {
+                return Err(Problem::Damaged("an entry has an invalid name"));
+            }
+            let _id = builder.push(parent, name, meta).map_err(unbuildable)?;
+            if parent.is_some_and(|folder| !builder.index().meta(folder).is_dir()) {
+                return Err(Problem::Damaged("an entry is inside a file"));
+            }
         }
         Ok(builder.finish())
     }
@@ -166,6 +177,12 @@ impl Reader {
         let count = self.count(TEXT_BYTES)?;
         iter::repeat_with(|| self.text().map(str::to_owned)).take(widen(count)).collect()
     }
+}
+
+// Roots are full paths such as C:\Data; every other entry is a single name.
+fn is_possible_name(name: &str, is_root: bool) -> bool {
+    let forbidden = |byte: u8| byte == 0 || (!is_root && matches!(byte, b'\\' | b'/'));
+    !name.is_empty() && !name.bytes().any(forbidden)
 }
 
 fn opened(path: &Path) -> Result<Option<Reader>, Problem> {

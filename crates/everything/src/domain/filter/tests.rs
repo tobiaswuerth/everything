@@ -45,9 +45,9 @@ fn invalid_patterns_are_reported_with_the_pattern() {
 }
 
 #[test]
-fn patterns_too_large_to_compile_are_rejected() {
-    let huge = format!("x{}", "?".repeat(200_000));
-    let error = rules(&[&huge], &[]).expect_err("too large");
+fn patterns_within_the_size_limits_but_too_large_to_compile_are_rejected() {
+    let dense = format!("x{}", "?".repeat(999));
+    let error = rules(&vec![dense.as_str(); 160], &[]).expect_err("too large");
     assert!(error.starts_with("invalid pattern \"x???"), "{}", error.get(..80).unwrap_or_default());
 }
 
