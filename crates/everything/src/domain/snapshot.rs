@@ -83,6 +83,36 @@ impl Snapshot {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Locator<'snapshot> {
+    folders: HashMap<EntryId, HashMap<&'snapshot str, EntryId>>,
+    snapshot: &'snapshot Snapshot,
+}
+
+impl<'snapshot> Locator<'snapshot> {
+    #[cfg(test)]
+    pub(crate) fn listed(&self) -> usize {
+        self.folders.len()
+    }
+
+    pub(crate) fn locate(&mut self, path: &str) -> Option<EntryId> {
+        let (root, rest) = root_of(self.snapshot, path)?;
+        let mut current = root;
+        for part in rest.split(SEPARATORS).filter(|part| !part.is_empty()) {
+            let snapshot = self.snapshot;
+            let named =
+                self.folders.entry(current).or_insert_with(|| folders_named(snapshot, current));
+            let Some(&child) = named.get(part) else { break };
+            current = child;
+        }
+        Some(current)
+    }
+
+    pub(crate) fn new(snapshot: &'snapshot Snapshot) -> Self {
+        Self { folders: HashMap::new(), snapshot }
+    }
+}
+
 pub(crate) fn children(snapshot: &Snapshot, folder: EntryId) -> Vec<EntryId> {
     let main = match snapshot.delta().added().local(folder) {
         None => snapshot.main().tree().children(folder),
@@ -99,17 +129,10 @@ pub(crate) fn folder(snapshot: &Snapshot, id: EntryId) -> String {
     }
 }
 
-pub(crate) fn locate(snapshot: &Snapshot, path: &str) -> Option<EntryId> {
-    let (root, rest) = root_of(snapshot, path)?;
-    let mut current = root;
-    for part in rest.split(SEPARATORS).filter(|part| !part.is_empty()) {
-        let named = children(snapshot, current)
-            .into_iter()
-            .find(|&child| snapshot.meta(child).is_dir() && snapshot.name(child) == part);
-        let Some(child) = named else { break };
-        current = child;
-    }
-    Some(current)
+fn folders_named(snapshot: &Snapshot, folder: EntryId) -> HashMap<&str, EntryId> {
+    let folders =
+        children(snapshot, folder).into_iter().filter(|&child| snapshot.meta(child).is_dir());
+    folders.map(|child| (snapshot.name(child), child)).collect()
 }
 
 pub(crate) fn named(snapshot: &Snapshot, folder: EntryId) -> HashMap<&str, EntryId> {

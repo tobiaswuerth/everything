@@ -9,7 +9,7 @@ use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{EntryId, Index};
 use crate::domain::merge::{Fresh, Kind, Relisted};
-use crate::domain::snapshot::{Snapshot, locate, named};
+use crate::domain::snapshot::{Locator, Snapshot, named};
 
 #[cfg(test)]
 mod tests;
@@ -114,10 +114,11 @@ pub(crate) fn relist(
         .iter()
         .map(|&root| PathBuf::from(snapshot.name(root)))
         .collect();
+    let mut locator = Locator::new(snapshot);
     let targets: BTreeSet<EntryId> = changes
         .folders()
         .filter(|folder| !excluded(rules, folder, &roots))
-        .filter_map(|folder| locate(snapshot, &folder.to_string_lossy()))
+        .filter_map(|folder| locator.locate(&folder.to_string_lossy()))
         .collect();
     let lister =
         Lister { changes, limit, progress, rules, snapshot, unreadable: Mutex::new(Vec::new()) };
