@@ -13,6 +13,7 @@ mod tests;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FAILURE_TAIL_LINES: usize = 40;
+const WARNING_MARKS: [&str; 2] = ["warning:", "warning["];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Step {
@@ -153,7 +154,11 @@ impl Shell for SystemShell {
 }
 
 pub(crate) fn has_warnings(log: &str) -> bool {
-    log.lines().any(|line| line.starts_with("warning:") || line.starts_with("warning["))
+    log.lines().any(|line| {
+        line.as_bytes().get(..WARNING_MARKS[0].len()).is_some_and(|start| {
+            WARNING_MARKS.iter().any(|mark| start.eq_ignore_ascii_case(mark.as_bytes()))
+        })
+    })
 }
 
 fn hidden(program: &str) -> Command {

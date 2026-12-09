@@ -92,9 +92,12 @@ fn console_processes_refuse_a_polite_close_but_can_be_killed() {
 }
 
 #[test]
-fn warnings_are_lines_starting_with_warning() {
+fn warnings_are_lines_starting_with_warning_in_any_case() {
     assert!(has_warnings("x\nwarning: unused import\n"));
     assert!(has_warnings("warning[license]: x"));
+    assert!(has_warnings("Warning: Unknown configuration option `bogus`"));
+    assert!(has_warnings("WARNING[x]: shouted"));
+    assert!(!has_warnings("warnings: plural\nWarn: short"));
     assert!(!has_warnings("no warnings: here\n  warning: indented"));
 }
 
