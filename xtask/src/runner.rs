@@ -155,8 +155,10 @@ impl Shell for SystemShell {
 
 pub(crate) fn has_warnings(log: &str) -> bool {
     log.lines().any(|line| {
-        line.as_bytes().get(..WARNING_MARKS[0].len()).is_some_and(|start| {
-            WARNING_MARKS.iter().any(|mark| start.eq_ignore_ascii_case(mark.as_bytes()))
+        WARNING_MARKS.iter().any(|mark| {
+            line.as_bytes()
+                .get(..mark.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(mark.as_bytes()))
         })
     })
 }
