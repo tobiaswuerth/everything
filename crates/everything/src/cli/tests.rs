@@ -6,9 +6,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use super::cli::Start;
 use super::{Outputs, run};
 use crate::test_support::write_file;
+use crate::ui::Start;
 
 struct Closed;
 

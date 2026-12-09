@@ -6,8 +6,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, FRAME, app_with, fixture, inline, platform, prepare, settle};
-use crate::app::cli::Start;
 use crate::test_support::RecordingDesktop;
+use crate::ui::Start;
 
 const HUMAN_PAUSE_FRAMES: usize = 30;
 

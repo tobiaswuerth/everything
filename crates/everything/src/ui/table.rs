@@ -6,9 +6,9 @@ use eframe::egui::{
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
-use crate::app::format::{Formatter, size};
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
+use crate::ui::format::{Formatter, size};
 
 use crate::domain::index::{EntryId, Index};
 use crate::domain::layout::{Layout, MIN_WIDTH, Side};

@@ -9,22 +9,25 @@ pub(crate) const DUPLICATE_WINDOW: usize = 6;
 pub(crate) const SOURCE_ROOTS: [&str; 2] = ["crates/everything/src", "xtask/src"];
 pub(crate) const LAYERED_ROOT: &str = "crates/everything/src";
 
-pub(crate) const LAYERS: [(&str, &[&str]); 3] = [
+pub(crate) const LAYERS: [(&str, &[&str]); 5] = [
     ("domain", &["domain"]),
     ("system", &["domain", "system"]),
     ("app", &["domain", "system", "app"]),
+    ("ui", &["domain", "system", "app", "ui"]),
+    ("cli", &["system", "ui", "cli"]),
 ];
+pub(crate) const CRATE_ROOTS: [&str; 2] = ["main.rs", "lib.rs"];
 
 pub(crate) const PURE_LAYER: &str = "domain";
 pub(crate) const IO_PATHS: [&str; 6] =
     ["std::env", "std::fs", "std::io", "std::net", "std::process", "std::thread"];
 
 pub(crate) const CONTAINED: [(&str, &str); 11] = [
-    ("eframe", "crates/everything/src/app/ui"),
-    ("egui_extras", "crates/everything/src/app/ui"),
-    ("egui_kittest", "crates/everything/src/app/ui"),
+    ("eframe", "crates/everything/src/ui"),
+    ("egui_extras", "crates/everything/src/ui"),
+    ("egui_kittest", "crates/everything/src/ui"),
     ("globset", "crates/everything/src/domain/filter"),
-    ("jiff", "crates/everything/src/app/format"),
+    ("jiff", "crates/everything/src/ui/format"),
     ("notify", "crates/everything/src/system/watch"),
     ("toml", "crates/everything/src/system/store"),
     ("tray_icon", "crates/everything/src/system/tray"),

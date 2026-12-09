@@ -1,0 +1,60 @@
+use super::{Formatter, count, size};
+use crate::domain::index::Meta;
+
+#[test]
+fn folders_show_no_size() {
+    assert_eq!(size(Meta::dir(0)), "");
+}
+
+fn sized(bytes: u64) -> String {
+    size(Meta::file(bytes, 0))
+}
+
+#[test]
+fn small_sizes_are_shown_in_bytes() {
+    assert_eq!(sized(0), "0 B");
+    assert_eq!(sized(1), "1 B");
+    assert_eq!(sized(999), "999 B");
+}
+
+#[test]
+fn larger_sizes_use_the_unit_that_keeps_three_significant_digits() {
+    assert_eq!(sized(1000), "0.98 KB");
+    assert_eq!(sized(1024), "1.00 KB");
+    assert_eq!(sized(1536), "1.50 KB");
+    assert_eq!(sized(10_234), "9.99 KB");
+    assert_eq!(sized(10_235), "10.0 KB");
+    assert_eq!(sized(1_023_590), "0.98 MB");
+    assert_eq!(sized(16_043_213), "15.3 MB");
+    assert_eq!(sized(153 * 1024 * 1024 * 1024), "153 GB");
+    assert_eq!(sized(5 * 1024 * 1024 * 1024 * 1024), "5.00 TB");
+    assert_eq!(sized(u64::MAX), "16.0 EB");
+}
+
+#[test]
+fn counts_group_thousands_with_apostrophes() {
+    assert_eq!(count(0_u64), "0");
+    assert_eq!(count(999_u64), "999");
+    assert_eq!(count(1000_usize), "1'000");
+    assert_eq!(count(7_170_316_u64), "7'170'316");
+    assert_eq!(count(u64::MAX), "18'446'744'073'709'551'615");
+}
+
+#[test]
+fn modification_time_is_shown_in_the_given_zone() {
+    let formatter = Formatter::utc();
+    assert_eq!(formatter.modified(Meta::file(0, 0)), "1970-01-01 00:00");
+    assert_eq!(formatter.modified(Meta::file(0, 1_700_000_000)), "2023-11-14 22:13");
+    assert_eq!(formatter.modified(Meta::file(0, -86_400)), "1969-12-31 00:00");
+}
+
+#[test]
+fn out_of_range_times_show_nothing() {
+    assert_eq!(Formatter::utc().modified(Meta::file(0, i64::MAX)), "");
+}
+
+#[test]
+fn the_system_zone_formats_like_utc_up_to_its_offset() {
+    let text = Formatter::system().modified(Meta::file(0, 1_700_000_000));
+    assert!(text.starts_with("2023-11-1"), "{text}");
+}

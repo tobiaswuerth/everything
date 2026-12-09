@@ -1,4 +1,6 @@
 mod dock;
+mod format;
+mod icon;
 mod settings;
 mod table;
 mod theme;
@@ -11,12 +13,9 @@ use eframe::egui::{
     self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand,
 };
 
-use super::cli::Start;
-use super::controller::Controller;
-use super::format::{Formatter, count};
-use super::icon;
-use super::indexer::{BUSY_POLL, Indexer};
-use super::jobs::ThreadSpawner;
+use crate::app::controller::Controller;
+use crate::app::indexer::{BUSY_POLL, Indexer};
+use crate::app::jobs::ThreadSpawner;
 use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
 use crate::system::cache::IndexCache;
@@ -27,6 +26,7 @@ use crate::system::tray::{SystemTray, Tray};
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
 use dock::Dock;
+use format::{Formatter, count};
 use settings::Draft;
 use table::RowAction;
 
@@ -38,6 +38,13 @@ const LINE_BREAK: &str = "\r\n";
 const MAX_LISTED_UNREADABLE: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Start {
+    Hidden,
+    Minimized,
+    Normal,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Startup {

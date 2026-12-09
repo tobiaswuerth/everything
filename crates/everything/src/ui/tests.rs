@@ -14,9 +14,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, Platform};
-use crate::app::cli::Start;
 use crate::app::controller::Controller;
-use crate::app::format::Formatter;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
 use crate::domain::index::MAX_NAME_BYTES;
@@ -27,6 +25,8 @@ use crate::system::tray::Tray;
 use crate::test_support::{
     FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop, tree,
 };
+use crate::ui::Start;
+use crate::ui::format::Formatter;
 
 const FRAME: f32 = 1.0 / 60.0;
 

@@ -3,10 +3,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, app, fixture, open, prepare, settle};
-use crate::app::cli::Start;
-use crate::app::ui::theme;
 use crate::system::fonts::windows_fonts;
 use crate::test_support::{InlineSpawner, tree, write_file};
+use crate::ui::Start;
+use crate::ui::theme;
 
 const NAMES: [&str; 3] = [
     "\u{5831}\u{544a}\u{66f8}.txt",

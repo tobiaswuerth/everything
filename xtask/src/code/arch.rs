@@ -3,7 +3,7 @@ use syn::visit::{self, Visit};
 use syn::{ItemUse, Path, UseTree};
 
 use super::{Finding, Source};
-use crate::config::{CONTAINED, IO_PATHS, LAYERED_ROOT, LAYERS, PURE_LAYER};
+use crate::config::{CONTAINED, CRATE_ROOTS, IO_PATHS, LAYERED_ROOT, LAYERS, PURE_LAYER};
 
 #[derive(Default)]
 struct PathVisitor {
@@ -62,18 +62,39 @@ fn flatten(tree: &UseTree, prefix: &str, paths: &mut Vec<(String, Span)>) {
 }
 
 fn layer_of(file: &str) -> Option<&'static str> {
-    let rest = file.strip_prefix(LAYERED_ROOT)?.strip_prefix('/')?;
-    let first = rest.split('/').next()?.trim_end_matches(".rs");
+    let first = *module_of(file)?.first()?;
     LAYERS.iter().map(|&(name, _)| name).find(|&name| name == first)
+}
+
+fn module_of(file: &str) -> Option<Vec<&str>> {
+    let rest = file.strip_prefix(LAYERED_ROOT)?.strip_prefix('/')?;
+    if CRATE_ROOTS.contains(&rest) {
+        return Some(Vec::new());
+    }
+    Some(rest.trim_end_matches(".rs").split('/').collect())
 }
 
 fn starts_with(path: &str, prefix: &str) -> bool {
     path == prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with("::"))
 }
 
+fn target_of<'path>(file: &'path str, path: &'path str) -> Option<&'path str> {
+    let mut segments = path.split("::").peekable();
+    if segments.next_if_eq(&"crate").is_some() {
+        return segments.next();
+    }
+    let mut module = module_of(file)?;
+    let relative = segments.peek().is_some_and(|&first| first == "super" || first == "self");
+    while let Some(step) = segments.next_if(|&step| step == "super" || step == "self") {
+        if step == "super" {
+            let _parent: &str = module.pop()?;
+        }
+    }
+    relative.then(|| module.first().copied().or_else(|| segments.next()))?
+}
+
 fn violation(file: &str, layer: Option<&str>, path: &str) -> Option<String> {
-    let mut segments = path.split("::");
-    let first = segments.next().unwrap_or_default();
+    let first = path.split("::").next().unwrap_or_default();
     if let Some(&(library, owner)) = CONTAINED.iter().find(|&&(library, _)| library == first) {
         let owned =
             file.strip_prefix(owner).is_some_and(|rest| rest == ".rs" || rest.starts_with('/'));
@@ -85,7 +106,7 @@ fn violation(file: &str, layer: Option<&str>, path: &str) -> Option<String> {
     if current == PURE_LAYER && IO_PATHS.iter().any(|&prefix| starts_with(path, prefix)) {
         return Some(format!("the {current} layer does no I/O, but uses {path}"));
     }
-    let target = segments.next().filter(|_| first == "crate")?;
+    let target = target_of(file, path)?;
     let allowed =
         LAYERS.iter().find(|&&(name, _)| name == current).map_or(&[][..], |&(_, allowed)| allowed);
     let is_layer = LAYERS.iter().any(|&(name, _)| name == target);

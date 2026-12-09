@@ -122,20 +122,69 @@ fn the_domain_layer_does_no_io() {
 
 #[test]
 fn layers_depend_only_on_lower_layers() {
-    let text = "use crate::app::ui;\nuse crate::system::scan;\nuse crate::domain::index;\nuse crate::test_support::tree;\n";
+    let text = "use crate::app::controller;\nuse crate::system::scan;\nuse crate::domain::index;\nuse crate::test_support::tree;\nuse crate::ui::table;\nuse crate::cli::args;\n";
+    let found = |path: &str| {
+        one(path, text).into_iter().map(|finding| finding.replace(path, "")).collect::<Vec<_>>()
+    };
     assert_eq!(
-        one("crates/everything/src/domain.rs", text),
+        found("crates/everything/src/domain.rs"),
         [
-            "crates/everything/src/domain.rs:1: the domain layer must not depend on app",
-            "crates/everything/src/domain.rs:2: the domain layer must not depend on system",
+            ":1: the domain layer must not depend on app",
+            ":2: the domain layer must not depend on system",
+            ":5: the domain layer must not depend on ui",
+            ":6: the domain layer must not depend on cli",
         ]
     );
     assert_eq!(
-        one("crates/everything/src/system/scan/tests.rs", text),
-        ["crates/everything/src/system/scan/tests.rs:1: the system layer must not depend on app"]
+        found("crates/everything/src/system/scan/tests.rs"),
+        [
+            ":1: the system layer must not depend on app",
+            ":5: the system layer must not depend on ui",
+            ":6: the system layer must not depend on cli",
+        ]
     );
-    assert_eq!(one("crates/everything/src/app/ui.rs", text), Vec::<String>::new());
-    assert_eq!(one("crates/everything/src/main.rs", text), Vec::<String>::new());
+    assert_eq!(
+        found("crates/everything/src/app/controller.rs"),
+        [":5: the app layer must not depend on ui", ":6: the app layer must not depend on cli"]
+    );
+    assert_eq!(
+        found("crates/everything/src/ui/table.rs"),
+        [":6: the ui layer must not depend on cli"]
+    );
+    assert_eq!(
+        found("crates/everything/src/cli.rs"),
+        [":1: the cli layer must not depend on app", ":3: the cli layer must not depend on domain"]
+    );
+    assert_eq!(found("crates/everything/src/main.rs"), Vec::<String>::new());
+}
+
+#[test]
+fn relative_paths_are_held_to_the_same_layers() {
+    let text = "use super::super::super::app::x;\nuse super::admitted;\nfn f() { let _v = super::super::super::ui::y(); }\nuse self::inner::z;\nuse super::super::super::super::beyond;\n";
+    assert_eq!(
+        one("crates/everything/src/system/scan/relist.rs", text),
+        [
+            "crates/everything/src/system/scan/relist.rs:1: the system layer must not depend on app",
+            "crates/everything/src/system/scan/relist.rs:3: the system layer must not depend on ui",
+        ]
+    );
+    assert_eq!(one("crates/everything/src/main.rs", "use self::app::run;\n"), Vec::<String>::new());
+    assert_eq!(
+        one("crates/everything/src/domain.rs", "use super::system::scan;\n"),
+        ["crates/everything/src/domain.rs:1: the domain layer must not depend on system"]
+    );
+}
+
+#[test]
+fn modules_live_in_their_own_files() {
+    let text = "mod declared;\nmod inline {\n    fn f() {}\n}\n#[cfg(test)]\nmod tests {}\n";
+    assert_eq!(
+        one("xtask/src/a.rs", text),
+        [
+            "xtask/src/a.rs:2: the module inline is written inline; give it a file of its own",
+            "xtask/src/a.rs:6: the module tests is written inline; give it a file of its own",
+        ]
+    );
 }
 
 #[test]
@@ -144,21 +193,20 @@ fn contained_libraries_stay_in_their_owning_module() {
     assert_eq!(
         one("crates/everything/src/app/controller.rs", text),
         [
-            "crates/everything/src/app/controller.rs:1: eframe may only be used in crates/everything/src/app/ui",
+            "crates/everything/src/app/controller.rs:1: eframe may only be used in crates/everything/src/ui",
             "crates/everything/src/app/controller.rs:2: toml may only be used in crates/everything/src/system/store",
         ]
     );
-    assert_eq!(one("crates/everything/src/app/ui.rs", "use eframe::egui;\n"), Vec::<String>::new());
+    assert_eq!(one("crates/everything/src/ui.rs", "use eframe::egui;\n"), Vec::<String>::new());
     assert_eq!(
-        one("crates/everything/src/app/ui/tests.rs", "use eframe::egui;\n"),
+        one("crates/everything/src/ui/tests.rs", "use eframe::egui;\n"),
         Vec::<String>::new()
     );
-    assert_eq!(one("crates/everything/src/app/uix.rs", "use eframe::egui;\n").len(), 1);
+    assert_eq!(one("crates/everything/src/uix.rs", "use eframe::egui;\n").len(), 1);
     let local = "fn f(toml: u8) -> u8 {\n    toml\n}\n";
     assert_eq!(one("crates/everything/src/app/controller.rs", local), Vec::<String>::new());
     assert_eq!(one("crates/everything/src/app/controller.rs", "use toml;\n").len(), 1);
 }
-
 #[test]
 fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
     let root = tempfile::tempdir().expect("temporary folder");

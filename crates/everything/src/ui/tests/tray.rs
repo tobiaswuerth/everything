@@ -5,11 +5,11 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, app_with, fixture, inline, platform, prepare, settle, store, visible};
-use crate::app::cli::Start;
-use crate::app::ui::waker;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::TrayCommand;
 use crate::test_support::{FakeTray, RecordingDesktop};
+use crate::ui::Start;
+use crate::ui::waker;
 
 fn docked(dir: &Path, tray: &FakeTray, start: Start) -> Harness<'static, EverythingApp> {
     let shared = platform(RecordingDesktop::default(), Some(tray.clone()));
