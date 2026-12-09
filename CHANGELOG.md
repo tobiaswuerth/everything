@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-09
+
+### Added
+
+- Search as you type over file and folder names: case-insensitive, every space-separated term must match, and a term containing `\` or `/` matches the full path.
+- Sortable Name, Path, Size and Date Modified columns; clicking a header again reverses the order.
+- Parallel indexing of the configured folders, or of every drive, with user rights only. Junctions are listed but not followed, and unreadable folders are counted in the status bar.
+- Settings for folders to index, excluded names and paths (globs), and a light or dark theme, stored in `%APPDATA%\everything-index\settings.toml`.
+- Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
+- Release builds for Windows x64 with a SHA-256 checksum.
+
+[0.1.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.1.0

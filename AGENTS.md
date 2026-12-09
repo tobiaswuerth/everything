@@ -37,4 +37,4 @@ $env:RUSTC_BOOTSTRAP = '1'; cargo generate-lockfile -Zunstable-options --publish
 
 ## Releases
 
-Bump `version` in the workspace `Cargo.toml`, then push a tag `v<version>`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.
+Bump `version` in the workspace `Cargo.toml` and add its section to `CHANGELOG.md`, then push a tag `v<version>`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.

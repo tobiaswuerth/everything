@@ -1,19 +1,32 @@
 # everything
 
-Instant file name search for Windows that needs no administrator rights. It indexes the folders you choose with a fast parallel scan and finds names as you type, across millions of files. It works on machines where MFT-based tools need elevation or a service.
+[![ci](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml/badge.svg)](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/tobiaswuerth/everything)](https://github.com/tobiaswuerth/everything/releases/latest)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
+
+Instant file name search for Windows that needs no administrator rights. It indexes the folders you choose with a fast parallel scan and finds names as you type, across millions of files. It works on machines where MFT-based search tools need elevation or a service.
+
+![The everything window listing files and folders with their path, size and modification date](docs/screenshot.png)
 
 ## Features
 
 - **Search as you type**: case-insensitive substring match on names. Space-separated terms must all match (`report 2024`). A term containing `\` or `/` matches against the full path (`docs\rep`).
 - **Sortable columns**: Name, Path, Size, Date Modified. Click a header to sort, click again to reverse. Every sort order is precomputed once, so results come back already sorted.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
-- **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which).
+- **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Light and dark theme**, chosen in Settings.
-- **Portable**: one `everything.exe`, no installer, no service, no background process. `everything.exe --minimized` starts it minimized, for example from autostart; `--hidden` starts it off-screen without a taskbar button, for automated checks.
+- **Portable**: one `everything.exe`, no installer, no service, no background process.
 
 ## Install
 
-Download `everything-vX.Y.Z-windows-x64.zip` from [Releases](https://github.com/tobiaswuerth/everything/releases), check it against the `.sha256` file next to it, unzip, and run `everything.exe`.
+Requires Windows 10 or 11 (x64). Download `everything-vX.Y.Z-windows-x64.zip` from [Releases](https://github.com/tobiaswuerth/everything/releases), check it against the `.sha256` file next to it, unzip, and run `everything.exe`.
+
+| Option | Effect |
+| --- | --- |
+| `--minimized` | Start minimized, for example from autostart |
+| `--hidden` | Start off-screen without a taskbar button, for automated checks |
+| `--help`, `--version` | Print usage or version and exit |
 
 ## Settings
 
@@ -38,7 +51,7 @@ Requires Rust (the toolchain in `rust-toolchain.toml` installs automatically).
 cargo build --release --locked -p everything
 ```
 
-The binary is `target\release\everything.exe`. Development checks run with `cargo xtask gate`; see [AGENTS.md](AGENTS.md).
+The binary is `target\release\everything.exe`. Development checks run with `cargo xtask gate`; see [AGENTS.md](AGENTS.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
