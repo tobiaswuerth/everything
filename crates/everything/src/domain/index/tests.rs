@@ -133,3 +133,23 @@ proptest! {
         prop_assert_eq!(actual, expected);
     }
 }
+
+#[test]
+fn a_copied_entry_keeps_its_names_and_takes_the_given_meta() {
+    let mut original = IndexBuilder::new(MAX_NAME_BYTES);
+    let top = original.push(None, "Top", Meta::dir(0)).expect("fits");
+    let child = original.push(Some(top), "Stra\u{df}e.TXT", Meta::file(5, 6)).expect("fits");
+    let source = original.finish();
+    let mut copy = IndexBuilder::new(MAX_NAME_BYTES);
+    let root = copy.push_copy(None, (&source, top), Meta::dir(1)).expect("fits");
+    let copied = copy.push_copy(Some(root), (&source, child), Meta::file(7, 8)).expect("fits");
+    let index = copy.finish();
+    assert_eq!(index.name(copied), "Stra\u{df}e.TXT");
+    assert_eq!(index.names().folded(copied), source.names().folded(child));
+    assert_eq!(index.meta(copied), Meta::file(7, 8));
+    assert_eq!(index.path(copied), "Top\\Stra\u{df}e.TXT");
+    let mut small = IndexBuilder::new(6);
+    assert_eq!(small.push_copy(None, (&source, child), Meta::file(0, 0)), Err(BuildError::Full));
+    assert_eq!(small.push(None, "ab", Meta::dir(0)), Ok(id(0)));
+    assert_eq!(small.finish().names().folded_text(), "ab\0", "nothing of the failed copy is kept");
+}

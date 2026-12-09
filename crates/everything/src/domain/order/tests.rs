@@ -1,6 +1,8 @@
+use core::sync::atomic::{AtomicUsize, Ordering};
+
 use proptest::prelude::*;
 
-use super::{Catalog, Column, Direction};
+use super::{Catalog, Column, Direction, keyed_order};
 use crate::domain::index::{EntryId, Index, Meta};
 use crate::test_support::{flat_index, index_of, random_tree};
 
@@ -181,4 +183,25 @@ fn a_prepared_catalog_has_every_order_ready_before_first_use() {
     assert!(catalog.orders.iter().all(|order| order.get().is_some()), "sorted up front");
     assert!(catalog.name_ranks.get().is_some());
     assert_eq!(catalog.order(Column::Size).len(), 3);
+}
+
+#[test]
+fn a_sort_key_is_computed_once_per_entry() {
+    let names: Vec<String> =
+        (0..200_u64).map(|number| format!("f{}", (number * 7919).rem_euclid(200))).collect();
+    let index = flat_index(
+        names
+            .iter()
+            .zip(0_u64..)
+            .map(|(name, size)| (name.as_str(), Meta::file(size.rem_euclid(13), 0))),
+    );
+    let catalog = Catalog::new(index);
+    let calls = AtomicUsize::new(0);
+    let order = keyed_order(catalog.index(), catalog.ranks(), |meta| {
+        let _before = calls.fetch_add(1, Ordering::Relaxed);
+        meta.size()
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), catalog.index().len());
+    let ranks = catalog.ranks();
+    assert!(ascending_by(&order, |id| (catalog.index().meta(id).size(), ranks[id.slot()])));
 }

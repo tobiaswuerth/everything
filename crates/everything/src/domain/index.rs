@@ -120,12 +120,21 @@ impl Names {
         }
     }
 
-    fn push(&mut self, name: &str, limit: u32) -> Result<(), BuildError> {
-        let folded = fold(name);
-        let folded_end = end_offset(self.folded.len(), folded.len().saturating_add(1), limit)?;
-        let text_end = end_offset(self.text.len(), name.len(), limit)?;
-        self.folded.push_str(&folded);
+    fn push(&mut self, name: &str, folded: Option<&str>, limit: u32) -> Result<(), BuildError> {
+        let before = self.folded.len();
+        match folded {
+            Some(known) => self.folded.push_str(known),
+            None => self.folded.extend(folded_chars(name)),
+        }
         self.folded.push('\0');
+        let added = self.folded.len().saturating_sub(before);
+        let ends = end_offset(before, added, limit).and_then(|folded_end| {
+            Ok((folded_end, end_offset(self.text.len(), name.len(), limit)?))
+        });
+        let Ok((folded_end, text_end)) = ends else {
+            self.folded.truncate(before);
+            return Err(BuildError::Full);
+        };
         self.folded_starts.push(folded_end);
         self.text.push_str(name);
         self.text_starts.push(text_end);
@@ -219,18 +228,50 @@ impl IndexBuilder {
         name: &str,
         meta: Meta,
     ) -> Result<EntryId, BuildError> {
+        self.push_named(parent, (name, None), meta)
+    }
+
+    pub(crate) fn push_copy(
+        &mut self,
+        parent: Option<EntryId>,
+        source: (&Index, EntryId),
+        meta: Meta,
+    ) -> Result<EntryId, BuildError> {
+        let (index, id) = source;
+        let names = index.names();
+        self.push_named(parent, (names.name(id), Some(names.folded(id))), meta)
+    }
+
+    fn push_named(
+        &mut self,
+        parent: Option<EntryId>,
+        name: (&str, Option<&str>),
+        meta: Meta,
+    ) -> Result<EntryId, BuildError> {
         let id = u32::try_from(self.index.len()).map_err(|_overflow| BuildError::Full)?;
         let parent_raw = match parent {
             None => NO_PARENT,
             Some(EntryId(raw)) if raw < id => raw,
             Some(_) => return Err(BuildError::UnknownParent),
         };
-        self.index.names.push(name, self.limit)?;
+        self.index.names.push(name.0, name.1, self.limit)?;
         self.index.parents.push(parent_raw);
         self.index.sizes.push(meta.size);
         self.index.modified.push(meta.modified);
         self.index.dirs.push(meta.is_dir);
         Ok(EntryId(id))
+    }
+
+    pub(crate) fn reserve_like(&mut self, other: &Index) {
+        let names = &other.names;
+        self.index.dirs.reserve(other.len());
+        self.index.modified.reserve(other.len());
+        self.index.parents.reserve(other.len());
+        self.index.sizes.reserve(other.len());
+        self.index.names.folded.reserve(names.folded.len());
+        self.index.names.folded_starts.reserve(other.len());
+        self.index.names.text.reserve(names.text.len());
+        self.index.names.text_starts.reserve(other.len());
     }
 }
 
@@ -276,10 +317,13 @@ fn end_offset(current: usize, added: usize, limit: u32) -> Result<u32, BuildErro
 }
 
 pub(crate) fn fold(text: &str) -> String {
+    folded_chars(text).collect()
+}
+
+fn folded_chars(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars()
         .flat_map(char::to_lowercase)
         .map(|character| if character == '\0' { char::REPLACEMENT_CHARACTER } else { character })
-        .collect()
 }
 
 pub(crate) fn widen(value: u32) -> usize {

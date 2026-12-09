@@ -5,4 +5,5 @@ pub(crate) mod merge;
 pub(crate) mod order;
 pub(crate) mod search;
 pub(crate) mod settings;
+pub(crate) mod sort;
 pub(crate) mod tree;

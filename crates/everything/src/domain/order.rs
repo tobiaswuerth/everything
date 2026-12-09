@@ -4,6 +4,7 @@ use rayon::slice::ParallelSliceMut as _;
 use serde::{Deserialize, Serialize};
 
 use super::index::{EntryId, Index, Meta};
+use super::sort::sorted_by_key;
 use super::tree::Tree;
 
 #[cfg(test)]
@@ -66,7 +67,7 @@ impl Catalog {
     fn compute(&self, column: Column) -> Vec<EntryId> {
         match column {
             Column::Name => name_order(&self.index),
-            Column::Path => path_order(&self.index, self.ranks()),
+            Column::Path => path_order(&self.index, self.order(Column::Name), self.ranks()),
             Column::Size => {
                 keyed_order(&self.index, self.ranks(), |meta| (!meta.is_dir(), meta.size()))
             }
@@ -103,12 +104,10 @@ impl Catalog {
 
 fn keyed_order<K, F>(index: &Index, ranks: &[u32], key: F) -> Vec<EntryId>
 where
-    K: Ord,
+    K: Ord + Send,
     F: Fn(Meta) -> K + Sync,
 {
-    let mut ids: Vec<EntryId> = index.ids().collect();
-    ids.par_sort_unstable_by_key(|&id| (key(index.meta(id)), rank(ranks, id)));
-    ids
+    sorted_by_key(index.ids().collect(), |id| (key(index.meta(id)), rank(ranks, id)))
 }
 
 fn name_order(index: &Index) -> Vec<EntryId> {
@@ -124,17 +123,15 @@ fn name_order(index: &Index) -> Vec<EntryId> {
     ids
 }
 
-fn path_order(index: &Index, ranks: &[u32]) -> Vec<EntryId> {
-    let folders = preorder(index, ranks);
-    let mut ids: Vec<EntryId> = index.ids().collect();
-    ids.par_sort_unstable_by_key(|&id| {
+fn path_order(index: &Index, by_name: &[EntryId], ranks: &[u32]) -> Vec<EntryId> {
+    let folders = preorder(index, by_name);
+    sorted_by_key(index.ids().collect(), |id| {
         (index.parent(id).map(|parent| rank(&folders, parent)), rank(ranks, id))
-    });
-    ids
+    })
 }
 
-fn preorder(index: &Index, ranks: &[u32]) -> Vec<u32> {
-    let tree = Tree::sorted_by(index, |id| rank(ranks, id));
+fn preorder(index: &Index, by_name: &[EntryId]) -> Vec<u32> {
+    let tree = Tree::ordered(index, by_name.iter().copied());
     let mut stack: Vec<EntryId> = tree.roots().iter().rev().copied().collect();
     let mut sequence = Vec::with_capacity(index.len());
     while let Some(id) = stack.pop() {
@@ -149,11 +146,10 @@ fn rank(ranks: &[u32], id: EntryId) -> u32 {
 }
 
 fn ranks_of(order: &[EntryId]) -> Vec<u32> {
-    let mut pairs: Vec<(EntryId, u32)> = order
-        .iter()
-        .enumerate()
-        .map(|(position, &id)| (id, u32::try_from(position).unwrap_or(u32::MAX)))
-        .collect();
-    pairs.par_sort_unstable_by_key(|&(id, _)| id);
-    pairs.into_iter().map(|(_, position)| position).collect()
+    let mut ranks = vec![u32::MAX; order.len()];
+    for (position, &id) in order.iter().enumerate() {
+        let rank = u32::try_from(position).unwrap_or(u32::MAX);
+        ranks.get_mut(id.slot()).into_iter().for_each(|slot| *slot = rank);
+    }
+    ranks
 }

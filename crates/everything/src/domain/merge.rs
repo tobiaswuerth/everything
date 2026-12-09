@@ -97,7 +97,7 @@ impl Merger<'_> {
                 Some(parent) => {
                     let above =
                         placed.get(parent.slot()).copied().ok_or(BuildError::UnknownParent)?;
-                    self.builder.push(Some(above), subtree.name(id), subtree.meta(id))?
+                    self.builder.push_copy(Some(above), (subtree, id), subtree.meta(id))?
                 }
             };
             placed.push(new);
@@ -162,7 +162,7 @@ impl Merger<'_> {
                 Parent::Under(folder) => Some(folder),
             };
             let meta = self.fresh.get(&id).map_or_else(|| self.old.meta(id), |entry| entry.0);
-            let placed = self.builder.push(parent, self.old.name(id), meta)?;
+            let placed = self.builder.push_copy(parent, (self.old, id), meta)?;
             self.map(id, placed);
             self.place_fresh(id, placed)?;
         }
@@ -181,5 +181,7 @@ pub(crate) fn merged(
 ) -> Result<(Index, Renumbering), MergeError> {
     let fresh = relisted.into_iter().map(|update| (update.folder, (update.meta, update.children)));
     let mapped = vec![UNMAPPED; old.len()];
-    Merger { builder: IndexBuilder::new(limit), fresh: fresh.collect(), mapped, old }.run()
+    let mut builder = IndexBuilder::new(limit);
+    builder.reserve_like(old);
+    Merger { builder, fresh: fresh.collect(), mapped, old }.run()
 }

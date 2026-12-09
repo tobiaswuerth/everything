@@ -52,7 +52,9 @@ fn roots_with_several_parts_overlapping_names_or_a_final_separator_are_told_apar
 #[test]
 fn children_and_roots_come_in_key_order_and_names_map_to_children() {
     let index = sample();
-    let tree = Tree::sorted_by(&index, |id| index.name(id).to_owned());
+    let mut alphabetical: Vec<EntryId> = index.ids().collect();
+    alphabetical.sort_by_key(|&id| index.name(id));
+    let tree = Tree::ordered(&index, alphabetical);
     let docs = id(&index, "R\\docs");
     let names: Vec<&str> = tree.children(docs).iter().map(|&child| index.name(child)).collect();
     assert_eq!(names, ["Old", "a.txt", "old"]);
