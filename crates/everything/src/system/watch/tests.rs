@@ -1,17 +1,20 @@
 use core::slice;
 use core::time::Duration;
-use std::fs;
+use std::fs::{self, File, FileTimes};
+use std::os::windows::fs::{FileTimesExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Error, Event};
 
-use super::{Feed, NotifyWatcher, Watcher as _, change_of, unavailable};
+use super::{Feed, NotifyWatcher, Watcher as _, change_of, long_form, unavailable};
 use crate::domain::changes::Changes;
 use crate::system::wake::Wake;
-use crate::test_support::{tree, write_file};
+use crate::test_support::{junction, tree, write_file};
 
+const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const PATIENCE: Duration = Duration::from_secs(5);
 
 fn signalled() -> (Wake, Receiver<()>) {
@@ -142,4 +145,44 @@ fn a_watched_root_that_is_deleted_asks_for_a_full_rescan() {
     let (feed, _problems) = watching.into_parts();
     fs::remove_dir_all(&root).expect("deleted");
     assert!(waited(feed.as_ref(), &woken, Changes::was_lost), "the loss is reported");
+}
+
+fn set_times(folder: &Path, created: SystemTime, modified: SystemTime) {
+    let handle: File = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(BACKUP_SEMANTICS)
+        .open(folder)
+        .expect("a folder handle");
+    let times = FileTimes::new().set_created(created).set_modified(modified);
+    handle.set_times(times).expect("times set");
+}
+
+#[test]
+fn short_aliases_in_reported_paths_become_long_names() {
+    let dir = tree(&["data/Long Folder Name/inner/x.txt", "data/a~b/y.txt"]);
+    let data = dir.path().join("data");
+    let day = |days: u64| UNIX_EPOCH + Duration::from_secs(1_700_000_000 + days * 86_400);
+    set_times(&data.join("Long Folder Name"), day(1), day(2));
+    set_times(&data.join("a~b"), day(3), day(4));
+    junction(&data.join("ALIAS~7"), &data.join("Long Folder Name"));
+    let reported = data.join("ALIAS~7").join("inner").join("x.txt");
+    let long = data.join("Long Folder Name").join("inner").join("x.txt");
+    assert_eq!(long_form(&reported), long, "an alias stands for the folder with its times");
+    let tilde = data.join("a~b").join("y.txt");
+    assert_eq!(long_form(&tilde), tilde, "a real name with a tilde stays");
+    let gone = data.join("GONE~1").join("z.txt");
+    assert_eq!(long_form(&gone), gone, "an alias that no longer exists stays");
+}
+
+#[test]
+fn an_alias_that_matches_two_folders_stays_as_reported() {
+    let dir = tree(&["data/Long Folder Name/x.txt", "data/Twin/y.txt"]);
+    let data = dir.path().join("data");
+    let original = fs::metadata(data.join("Long Folder Name")).expect("exists");
+    let (created, modified) =
+        (original.created().expect("created"), original.modified().expect("modified"));
+    set_times(&data.join("Twin"), created, modified);
+    junction(&data.join("ALIAS~7"), &data.join("Long Folder Name"));
+    let reported = data.join("ALIAS~7").join("x.txt");
+    assert_eq!(long_form(&reported), reported);
 }

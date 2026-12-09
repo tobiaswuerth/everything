@@ -1,6 +1,9 @@
 use core::fmt;
-use std::path::{Path, PathBuf};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, Metadata};
+use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::SystemTime;
 
 use notify::event::{CreateKind, EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -95,7 +98,8 @@ fn change_of(outcome: notify::Result<Event>, roots: &[PathBuf]) -> Changes {
             if !event.need_rescan() && !event.paths.iter().any(|path| roots.contains(path)) =>
         {
             let arrived = arrives(event.kind);
-            let change = |path: PathBuf| {
+            let change = |reported: PathBuf| {
+                let path = long_form(&reported);
                 if arrived { Changes::arrival(path) } else { Changes::entry(&path) }
             };
             event.paths.into_iter().map(change).collect()
@@ -107,6 +111,41 @@ fn change_of(outcome: notify::Result<Event>, roots: &[PathBuf]) -> Changes {
 fn forward(sender: &Sender<Changes>, wake: &Wake, roots: &[PathBuf], event: notify::Result<Event>) {
     let _: Option<()> = sender.send(change_of(event, roots)).ok();
     wake.wake();
+}
+
+// Windows may report a folder by its 8.3 alias (PROGRA~1), which the index does not know. The
+// alias is matched to the sibling with the same times; a real name or an ambiguous match stays.
+fn long_form(path: &Path) -> PathBuf {
+    let mut resolved = PathBuf::new();
+    for part in path.components() {
+        let name = part.as_os_str();
+        let aliased = matches!(part, Component::Normal(_)) && name.to_string_lossy().contains('~');
+        let long = aliased.then(|| long_name(&resolved, name)).flatten();
+        resolved.push(long.as_deref().unwrap_or(name));
+    }
+    resolved
+}
+
+fn long_name(folder: &Path, alias: &OsStr) -> Option<OsString> {
+    let wanted = stamp(&fs::metadata(folder.join(alias)).ok()?)?;
+    let mut entries = fs::read_dir(folder).ok()?.filter_map(Result::ok);
+    let mut found = Vec::new();
+    for entry in entries.by_ref() {
+        let is_link = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+        if entry.file_name() == alias && !is_link {
+            return None;
+        }
+        let same = fs::metadata(entry.path()).ok().and_then(|meta| stamp(&meta)) == Some(wanted);
+        if same && entry.file_name() != alias {
+            found.push(entry.file_name());
+        }
+    }
+    let only = found.pop()?;
+    found.is_empty().then_some(only)
+}
+
+fn stamp(meta: &Metadata) -> Option<(SystemTime, SystemTime, bool)> {
+    Some((meta.created().ok()?, meta.modified().ok()?, meta.is_dir()))
 }
 
 fn refused(root: &Path, error: &notify::Error) -> String {

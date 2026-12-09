@@ -39,6 +39,11 @@ pub(crate) fn hidden(program: &str) -> Command {
     command
 }
 
+pub(crate) fn junction(link: &Path, target: &Path) {
+    let made = hidden("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output();
+    assert!(made.is_ok_and(|output| output.status.success()), "junction created");
+}
+
 pub(crate) fn tree(entries: &[&str]) -> TempDir {
     let root = tempfile::tempdir().expect("temporary folder");
     write_tree(root.path(), entries);
