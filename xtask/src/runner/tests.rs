@@ -1,5 +1,6 @@
 use core::time::Duration;
 use std::fs;
+use std::io;
 
 use super::{Shell as _, Step, SystemShell, has_warnings, verdict};
 
@@ -48,6 +49,18 @@ fn runs_are_logged_and_judged_by_status_and_warnings() {
     assert!(failed.starts_with("bad failed:\nbroken") && failed.contains("bad.log"), "{failed}");
     let warned = shell.run(&cmd("warn", "echo warning: unused 1>&2")).expect_err("warning");
     assert!(warned.contains("printed warnings"), "{warned}");
+}
+
+#[test]
+fn warnings_count_even_in_logs_that_are_not_utf8() {
+    let (mut shell, root) = shell();
+    let mut bytes = b"caf\xe9 in a legacy code page\r\n".to_vec();
+    bytes.extend_from_slice(b"warning: unused variable\r\n");
+    let mut file = fs::File::create(root.path().join("output.bin")).expect("create");
+    io::Write::write_all(&mut file, &bytes).expect("write");
+    drop(file);
+    let warned = shell.run(&cmd("mixed", "type output.bin")).expect_err("warning");
+    assert!(warned.contains("printed warnings") && warned.contains("unused variable"), "{warned}");
 }
 
 #[test]

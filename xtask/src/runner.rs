@@ -140,7 +140,8 @@ impl Shell for SystemShell {
             .stderr(copy)
             .status()
             .map_err(|error| spawn_error(step, &error))?;
-        let text = fs::read_to_string(&log).unwrap_or_default();
+        let bytes = fs::read(&log).map_err(describe)?;
+        let text = String::from_utf8_lossy(&bytes);
         verdict(step, status.success(), &text)
             .map_err(|reason| format!("{reason}; log: {}", log.display()))
     }
