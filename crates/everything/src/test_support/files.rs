@@ -15,15 +15,19 @@ pub(crate) struct Locked {
 }
 
 impl Locked {
+    pub(crate) fn denying(path: &Path, rights: &str) -> Self {
+        let user = env::var("USERNAME").expect("Windows sets USERNAME");
+        Self::icacls(path, &["/deny", &format!("{user}:{rights}")]);
+        Self { path: path.to_path_buf(), user }
+    }
+
     fn icacls(path: &Path, arguments: &[&str]) {
         let status = hidden("icacls").arg(path).args(arguments).output().expect("icacls runs");
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stdout));
     }
 
     pub(crate) fn new(path: &Path) -> Self {
-        let user = env::var("USERNAME").expect("Windows sets USERNAME");
-        Self::icacls(path, &["/deny", &format!("{user}:(RD)")]);
-        Self { path: path.to_path_buf(), user }
+        Self::denying(path, "(RD)")
     }
 }
 

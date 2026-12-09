@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
+use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, SEPARATOR};
 
 pub(crate) fn flat_index<'name, I>(files: I) -> Index
 where
     I: IntoIterator<Item = (&'name str, Meta)>,
 {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let root = builder.push(None, "R:", Meta::dir(0)).expect("root fits");
     for (name, meta) in files {
         let _id = builder.push(Some(root), name, meta).expect("fits");
@@ -15,7 +15,7 @@ where
 }
 
 pub(crate) fn index_of(entries: &[(&str, Meta)]) -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let mut ids: HashMap<&str, EntryId> = HashMap::new();
     for &(path, meta) in entries {
         let (parent, name) = path.rsplit_once(SEPARATOR).map_or((None, path), |(folder, name)| {
@@ -28,7 +28,7 @@ pub(crate) fn index_of(entries: &[(&str, Meta)]) -> Index {
 }
 
 pub(crate) fn random_tree(shape: &[(usize, String)]) -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let mut ids: Vec<EntryId> = Vec::new();
     for (choice, name) in shape {
         let parent = ids.get(*choice).copied();

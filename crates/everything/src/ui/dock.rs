@@ -1,53 +1,74 @@
 use core::fmt;
 
-use eframe::egui::{Context, ViewportCommand};
+use eframe::egui::{Context, Popup, ViewportCommand};
 
 use crate::system::tray::{Tray, TrayCommand};
 
 const SHOW: [ViewportCommand; 3] =
     [ViewportCommand::Visible(true), ViewportCommand::Minimized(false), ViewportCommand::Focus];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Window {
+    Exiting,
+    Hidden,
+    Shown,
+}
+
 pub(super) struct Dock {
     allowed: bool,
-    exiting: bool,
     tray: Option<Box<dyn Tray>>,
     visible: bool,
     wanted: Option<bool>,
+    window: Window,
 }
 
 impl Dock {
-    pub(super) fn follow(&mut self, ctx: &Context, close_to_tray: bool) -> Option<String> {
+    // Returns the outcome of showing or removing the icon whenever that was tried. A menu left
+    // open in a hidden window would hold the list still until the window is shown again.
+    pub(super) fn follow(
+        &mut self,
+        ctx: &Context,
+        close_to_tray: bool,
+    ) -> Option<Result<(), String>> {
         let tray = self.tray.as_ref()?;
         while let Some(command) = tray.next() {
             match command {
-                TrayCommand::Show => SHOW.into_iter().for_each(|step| ctx.send_viewport_cmd(step)),
+                TrayCommand::Show => {
+                    self.window = Window::Shown;
+                    for step in SHOW {
+                        ctx.send_viewport_cmd(step);
+                    }
+                }
                 TrayCommand::Exit => {
-                    self.exiting = true;
+                    self.window = Window::Exiting;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
             }
         }
-        let wanted = close_to_tray && self.allowed && !self.exiting;
-        let mut problem = None;
-        if self.wanted != Some(wanted) {
+        let wanted = close_to_tray && self.allowed && self.window != Window::Exiting;
+        let outcome = (self.wanted != Some(wanted)).then(|| {
             self.wanted = Some(wanted);
-            self.visible = match tray.set_visible(wanted) {
-                Ok(()) => wanted,
-                Err(error) => {
-                    problem = Some(error);
-                    false
-                }
-            };
-        }
+            let shown = tray.set_visible(wanted);
+            self.visible = wanted && shown.is_ok();
+            shown
+        });
         if self.visible && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            Popup::close_all(ctx);
+            self.window = Window::Hidden;
         }
-        problem
+        outcome
+    }
+
+    // Whether the window is hidden in the tray: eframe then runs only the app's logic, on the
+    // input of the last frame shown.
+    pub(super) fn hidden(&self) -> bool {
+        self.window == Window::Hidden
     }
 
     pub(super) const fn new(tray: Option<Box<dyn Tray>>, allowed: bool) -> Self {
-        Self { allowed, exiting: false, tray, visible: false, wanted: None }
+        Self { allowed, tray, visible: false, wanted: None, window: Window::Shown }
     }
 }
 
@@ -56,10 +77,10 @@ impl fmt::Debug for Dock {
         formatter
             .debug_struct("Dock")
             .field("allowed", &self.allowed)
-            .field("exiting", &self.exiting)
             .field("tray", &self.tray.is_some())
             .field("visible", &self.visible)
             .field("wanted", &self.wanted)
+            .field("window", &self.window)
             .finish()
     }
 }

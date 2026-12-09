@@ -1,18 +1,23 @@
+use alloc::sync::Arc;
 use core::time::Duration;
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 
-use super::{Controller, FailsAfterFirst, cache, names, settings, store_with, watched};
+use super::{Controller, FailsAfterFirst, cache, names, notes, settings, store_with, watched};
 use crate::app::indexer::Indexer;
 use crate::app::jobs::{Spawner, ThreadSpawner};
-use crate::domain::index::MAX_NAME_BYTES;
+use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{SettingsDraft, Theme};
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
-use crate::test_support::{FakeWatcher, HeldSpawner, InlineSpawner, Locked, tree, write_file};
+use crate::test_support::{
+    FakeClock, FakeWatcher, HeldSpawner, InlineSpawner, Locked, tree, write_file,
+};
 
 const BUSY: Option<Duration> = Some(Duration::from_millis(100));
+const PATIENCE: Duration = Duration::from_millis(2_500);
+const ROUND: Duration = Duration::from_millis(10);
 
 fn seconds(count: u64) -> Duration {
     Duration::from_secs(count)
@@ -23,7 +28,7 @@ where
     S: Spawner + 'static,
 {
     let store = store_with(data, &settings(&data.join("files"), ""));
-    Controller::new(store, watched(data, spawner, watcher, MAX_NAME_BYTES))
+    Controller::new(store, watched(data, spawner, watcher, NAMES_BUDGET))
 }
 
 #[test]
@@ -44,7 +49,7 @@ fn a_change_is_listed_a_quiet_second_later_without_a_full_scan() {
     spawner.run_all();
     let _wait = controller.poll(seconds(7));
     assert!(names(&controller).contains(&"b.txt".to_owned()));
-    assert_eq!(controller.message(), None);
+    assert_eq!(notes(&controller), Vec::<&str>::new());
 }
 
 #[test]
@@ -84,7 +89,7 @@ fn roots_that_cannot_be_watched_are_reported_and_periodic_rescans_stay_on() {
     let watcher = FakeWatcher::with_problem(problem);
     let mut controller = watching(data.path(), InlineSpawner, &watcher);
     assert_eq!(controller.poll(seconds(1)), Some(Duration::from_mins(10)));
-    assert_eq!(controller.message(), Some(problem));
+    assert_eq!(notes(&controller), [problem]);
 }
 
 #[test]
@@ -108,7 +113,7 @@ fn a_folder_that_cannot_be_read_in_a_live_update_is_reported_as_unreadable() {
 }
 
 #[test]
-fn a_live_update_that_fails_is_followed_by_a_full_rescan() {
+fn a_live_update_that_fails_is_reported_until_the_full_rescan_after_it_has_run() {
     let data = tree(&["files/a.txt"]);
     let root = data.path().join("files");
     let store = store_with(data.path(), &settings(&root, ""));
@@ -118,15 +123,20 @@ fn a_live_update_that_fails_is_followed_by_a_full_rescan() {
         Controller::new(store, watched(data.path(), spawner.clone(), &watcher, limit));
     spawner.run_all();
     let _scanned = controller.poll(seconds(1));
-    write_file(&root.join("a-name-too-long-to-fit.txt"), b"");
+    let long = root.join("a-name-too-long-to-fit.txt");
+    write_file(&long, b"");
     watcher.feed().changed(&root);
     let _first = controller.poll(seconds(2));
     let _relisting = controller.poll(seconds(3));
     spawner.run_all();
     assert_eq!(controller.indexer().scanned(), None);
     let _failed = controller.poll(seconds(4));
-    assert!(controller.message().unwrap_or_default().starts_with("the live update failed"));
+    assert!(notes(&controller).join(" | ").starts_with("the live update failed"));
     assert_eq!(controller.indexer().scanned(), Some(0), "a full rescan runs");
+    fs::remove_file(&long).expect("the long name is gone again");
+    spawner.run_all();
+    let _rescanned = controller.poll(seconds(5));
+    assert_eq!(notes(&controller), Vec::<&str>::new());
 }
 
 #[test]
@@ -144,25 +154,9 @@ fn an_update_that_no_longer_fits_the_index_is_reported() {
     let _first = controller.poll(seconds(2));
     let _relisted = controller.poll(seconds(3));
     let _applied = controller.poll(seconds(4));
-    let message = controller.message().unwrap_or_default();
+    let message = notes(&controller).join(" | ");
     assert!(message.starts_with("the live update failed: the index is full"), "{message}");
     assert_eq!(names(&controller).len(), 2, "the last good index stays");
-}
-
-#[test]
-fn an_update_that_cannot_start_is_reported() {
-    let data = tree(&["files/a.txt"]);
-    let held = HeldSpawner::default();
-    let watcher = FakeWatcher::default();
-    let mut controller = watching(data.path(), FailsAfterFirst::new(&held), &watcher);
-    held.run_all();
-    let _wait = controller.poll(seconds(1));
-    fs::remove_file(data.path().join("files").join("a.txt")).expect("removed");
-    watcher.feed().changed(&data.path().join("files"));
-    let _first = controller.poll(seconds(2));
-    assert_eq!(controller.poll(seconds(3)), BUSY, "checks again shortly");
-    assert_eq!(controller.message(), Some("could not start the scan: no threads left"));
-    assert_eq!(controller.poll(seconds(4)), None);
 }
 
 #[test]
@@ -191,7 +185,7 @@ fn a_rescan_started_during_a_live_update_discards_the_update_quietly() {
     controller.rescan();
     spawner.run(0);
     let _cancelled = controller.poll(seconds(3));
-    assert_eq!(controller.message(), None, "a cancelled update is no failure");
+    assert_eq!(notes(&controller), Vec::<&str>::new(), "a cancelled update is no failure");
     spawner.run_all();
     let _scanned = controller.poll(seconds(4));
     assert!(names(&controller).contains(&"b.txt".to_owned()));
@@ -204,7 +198,7 @@ fn a_rescan_by_hand_that_cannot_start_is_reported() {
     let mut controller =
         watching(data.path(), FailsAfterFirst::new(&held), &FakeWatcher::default());
     controller.rescan();
-    assert_eq!(controller.message(), Some("could not start the scan: no threads left"));
+    assert_eq!(notes(&controller), ["could not start the scan: no threads left"]);
 }
 
 #[test]
@@ -219,13 +213,15 @@ fn settings_that_turn_invalid_stop_live_updates() {
     let mut draft = SettingsDraft::new(controller.settings());
     *draft.theme_mut() = Theme::Dark;
     assert!(controller.apply_settings(draft.parse().expect("valid")).is_err(), "changed meanwhile");
-    let message = controller.message().unwrap_or_default();
+    let message = notes(&controller).join(" | ");
     assert!(message.starts_with("invalid pattern"), "{message}");
     watcher.feed().changed(&data.path().join("files"));
     assert_eq!(controller.poll(seconds(5)), Some(seconds(596)), "only the periodic rescan");
     assert_eq!(format!("{spawner:?}"), "HeldSpawner(0 jobs)");
 }
 
+// Each wait gives up after about PATIENCE, so a test with two waits fails with its own message
+// well before the test runner's limit of ten seconds ends it.
 fn polled_until<F>(
     controller: &mut Controller,
     now: &mut Duration,
@@ -235,10 +231,11 @@ fn polled_until<F>(
 where
     F: Fn(&Controller) -> bool,
 {
-    (0..1_000_u16).any(|_| {
+    let rounds = PATIENCE.as_millis().div_euclid(ROUND.as_millis());
+    (0..rounds).any(|_| {
         let _wait = controller.poll(*now);
         *now = now.saturating_add(Duration::from_millis(100));
-        let _woken = woken.recv_timeout(Duration::from_millis(10));
+        let _woken = woken.recv_timeout(ROUND);
         done(controller)
     })
 }
@@ -250,12 +247,9 @@ fn really_watched(data: &Path) -> (Controller, Receiver<()>) {
         let _: Option<()> = signal.send(()).ok();
     });
     let watcher = Box::new(NotifyWatcher::new(wake));
-    let indexer = Indexer::new(
-        cache(data),
-        Box::new(ThreadSpawner::new().expect("threads")),
-        watcher,
-        MAX_NAME_BYTES,
-    );
+    let spawner = Box::new(ThreadSpawner::new().expect("threads"));
+    let clock = Arc::new(FakeClock::default());
+    let indexer = Indexer::new(cache(data), spawner, watcher, clock, NAMES_BUDGET);
     (Controller::new(store, indexer), woken)
 }
 
@@ -274,7 +268,7 @@ fn the_real_watcher_and_worker_threads_list_a_new_file() {
     assert!(polled_until(&mut controller, &mut now, &woken, listed("a.txt")), "scanned");
     write_file(&data.path().join("files").join("docs").join("b.txt"), b"");
     assert!(polled_until(&mut controller, &mut now, &woken, listed("b.txt")), "updated live");
-    assert_eq!(controller.message(), None);
+    assert_eq!(notes(&controller), Vec::<&str>::new());
 }
 
 #[test]

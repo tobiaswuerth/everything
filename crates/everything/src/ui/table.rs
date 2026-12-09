@@ -77,7 +77,8 @@ fn body_row(
         text_cell(row, column, &cell_text(context.snapshot, id, column, context.formatter));
     }
     let response = row.response();
-    match (response.double_clicked(), response.clicked()) {
+    let opened = response.double_clicked() && selection.picked() == Some(id);
+    match (opened, response.clicked()) {
         (true, _) => *action = Some(RowAction::Open(id)),
         (false, true) => selection.click(id, pick(&response), context.rows),
         (false, false) => {}

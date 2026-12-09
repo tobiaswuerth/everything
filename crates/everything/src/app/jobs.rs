@@ -1,5 +1,6 @@
 use alloc::sync::Arc;
 use core::fmt;
+use core::time::Duration;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -7,6 +8,9 @@ use std::thread;
 
 use rayon::ThreadPool;
 
+use super::clock::Clock;
+use super::notes::Topic;
+use super::unreadable::Scope;
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::Index;
@@ -49,24 +53,49 @@ impl Spawner for ThreadSpawner {
 
 #[derive(Debug)]
 pub(crate) enum Update {
-    Changed { snapshot: Arc<Snapshot>, renumbering: Option<Renumbering>, unreadable: Vec<String> },
-    Failed(String),
-    Found { snapshot: Arc<Snapshot>, fresh: bool, unreadable: Vec<String> },
-    Problem(String),
+    Changed {
+        snapshot: Arc<Snapshot>,
+        renumbering: Option<Renumbering>,
+        unreadable: Vec<String>,
+        took: Duration,
+    },
+    Found {
+        snapshot: Arc<Snapshot>,
+        fresh: bool,
+        unreadable: Vec<String>,
+    },
+    Problem(Topic, String),
+    Started(Vec<String>),
 }
 
 impl Update {
-    pub(crate) const fn ends_scan(&self) -> bool {
+    pub(crate) const fn about_saved_index(&self) -> bool {
         matches!(
             self,
-            Self::Changed { snapshot: _, renumbering: _, unreadable: _ }
-                | Self::Failed(_)
-                | Self::Found { snapshot: _, fresh: true, unreadable: _ }
+            Self::Found { snapshot: _, fresh: false, unreadable: _ }
+                | Self::Problem(Topic::Load, _)
         )
     }
 
-    pub(crate) const fn is_saved_index(&self) -> bool {
-        matches!(self, Self::Found { snapshot: _, fresh: false, unreadable: _ })
+    pub(crate) const fn ends_scan(&self) -> bool {
+        matches!(
+            self,
+            Self::Changed { snapshot: _, renumbering: _, unreadable: _, took: _ }
+                | Self::Found { snapshot: _, fresh: true, unreadable: _ }
+                | Self::Problem(Topic::Scan | Topic::Live, _)
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Listed {
+    snapshot: Arc<Snapshot>,
+    unreadable: Arc<[String]>,
+}
+
+impl Listed {
+    pub(crate) const fn new(snapshot: Arc<Snapshot>, unreadable: Arc<[String]>) -> Self {
+        Self { snapshot, unreadable }
     }
 }
 
@@ -95,20 +124,22 @@ impl Plan {
 pub(crate) struct Relisting {
     changes: Changes,
     limit: u32,
+    listed: Listed,
     rules: ExcludeRules,
-    snapshot: Arc<Snapshot>,
 }
 
 impl Relisting {
     pub(crate) const fn new(
-        snapshot: Arc<Snapshot>,
+        listed: Listed,
         changes: Changes,
         limit: u32,
         rules: ExcludeRules,
     ) -> Self {
-        Self { changes, limit, rules, snapshot }
+        Self { changes, limit, listed, rules }
     }
 }
+
+type Relisted = (Snapshot, Option<Renumbering>, Vec<String>);
 
 pub(crate) fn load(cache: IndexCache, key: String, limit: u32, sender: Sender<Update>) -> Job {
     Box::new(move || {
@@ -119,36 +150,46 @@ pub(crate) fn load(cache: IndexCache, key: String, limit: u32, sender: Sender<Up
                 let snapshot = shown(index, limit);
                 Update::Found { snapshot, fresh: false, unreadable }
             }
-            Err(error) => Update::Problem(format!(
-                "the saved index was not used, the scan rebuilds it: {error}"
-            )),
+            Err(error) => Update::Problem(
+                Topic::Load,
+                format!("the saved index was not used, the scan rebuilds it: {error}"),
+            ),
         };
         send(&sender, update);
     })
 }
 
-pub(crate) fn relist(relisting: Relisting, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
+pub(crate) fn relist(
+    relisting: Relisting,
+    clock: Arc<dyn Clock>,
+    progress: Arc<Progress>,
+    sender: Sender<Update>,
+) -> Job {
     Box::new(move || {
-        let Relisting { changes, limit, rules, snapshot } = relisting;
-        let update = scan::relist::relist(&snapshot, &changes, &rules, &progress, limit)
-            .map_err(|error| error.to_string())
-            .and_then(|found| {
-                let (folders, unreadable) = found.into_parts();
-                let merged = merge::live(&snapshot, folders, limit);
-                merged
-                    .map(|(next, renumbering)| (next, renumbering, unreadable))
-                    .map_err(|error| error.to_string())
-            })
-            .map_or_else(
-                |error| Update::Failed(format!("the live update failed: {error}")),
-                |(next, renumbering, unreadable)| Update::Changed {
-                    snapshot: Arc::new(next),
-                    renumbering,
-                    unreadable,
-                },
-            );
+        let began = clock.now();
+        let update = match relisted(&relisting, &progress) {
+            Ok((next, renumbering, unreadable)) => Update::Changed {
+                snapshot: Arc::new(next),
+                renumbering,
+                unreadable,
+                took: clock.now().saturating_sub(began),
+            },
+            Err(error) => Update::Problem(Topic::Live, format!("the live update failed: {error}")),
+        };
         send(&sender, update);
     })
+}
+
+fn relisted(relisting: &Relisting, progress: &Progress) -> Result<Relisted, String> {
+    let Relisting { changes, limit, listed, rules } = relisting;
+    let before = &listed.snapshot;
+    let found = scan::relist::relist(before, changes, rules, progress, *limit)
+        .map_err(|error| error.to_string())?;
+    let (folders, unread) = found.into_parts();
+    let (next, renumbering) =
+        merge::live(before, folders, *limit).map_err(|error| error.to_string())?;
+    let unreadable = Scope::new(before, &next, changes).refreshed(&listed.unreadable, unread);
+    Ok((next, renumbering, unreadable))
 }
 
 pub(crate) fn scan(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
@@ -156,13 +197,14 @@ pub(crate) fn scan(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) 
         let found = scan::scan(&plan.roots, &plan.rules, &progress, plan.limit);
         let (index, unreadable) = match found {
             Ok(report) => report.into_parts(),
-            Err(error) => return send(&sender, Update::Failed(error.to_string())),
+            Err(error) => return send(&sender, Update::Problem(Topic::Scan, error.to_string())),
         };
         let snapshot = shown(index, plan.limit);
         let saved = Arc::clone(&snapshot);
         send(&sender, Update::Found { snapshot, fresh: true, unreadable: unreadable.clone() });
         if let Err(error) = plan.cache.save(&plan.key, saved.main().index(), &unreadable) {
-            send(&sender, Update::Problem(format!("the index could not be saved: {error}")));
+            let message = format!("the index could not be saved: {error}");
+            send(&sender, Update::Problem(Topic::Save, message));
         }
     })
 }

@@ -62,20 +62,22 @@ fn both_palettes_are_installed_and_list_text_is_not_selectable() {
 }
 
 #[test]
-fn a_font_problem_and_a_damaged_layout_file_are_both_reported() {
+fn font_and_tray_problems_and_a_damaged_layout_file_are_all_reported() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let fonts = "could not read fonts: segoeui.ttf (access denied)";
-    let started = |problem: &str| {
+    let tray = "could not create the tray icon: no shell";
+    let started = || {
         let fresh = app(dir.path(), Box::new(InlineSpawner), Start::Normal);
-        let noticed = fresh.with_notice(Some(problem.to_owned()));
+        let noticed = fresh.with_problems(Some(fonts.to_owned()), Some(tray.to_owned()));
         let mut harness = Harness::new_eframe(move |_creation| noticed);
         settle(&mut harness);
         harness
     };
-    assert!(started(fonts).query_by_label_contains(fonts).is_some());
+    assert!(started().query_by_label_contains(&format!("{fonts} | {tray}")).is_some());
     write_file(&dir.path().join("appdata").join("layout.toml"), b"columns = 5\n");
-    let damaged = started(fonts);
-    assert!(damaged.query_by_label_contains("layout.toml is not valid").is_some());
-    assert!(damaged.query_by_label_contains(fonts).is_some());
+    let damaged = started();
+    for problem in [fonts, "layout.toml is not valid", tray] {
+        assert!(damaged.query_by_label_contains(problem).is_some(), "{problem}");
+    }
 }

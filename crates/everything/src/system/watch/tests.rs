@@ -9,9 +9,11 @@ use std::time::SystemTime;
 use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Error, Event};
 
-use super::{Feed, NotifyWatcher, Watcher as _, change_of, is_alias, long_form, unavailable};
+use super::{
+    Feed, NotifyWatcher, Watcher as _, change_of, forward, is_alias, long_form, unavailable,
+};
 use crate::domain::changes::Changes;
-use crate::system::wake::Wake;
+use crate::system::wake::{Doorbell, Wake};
 use crate::test_support::{junction, short_path, tree, write_file};
 
 const BACKUP_SEMANTICS: u32 = 0x0200_0000;
@@ -77,6 +79,19 @@ fn created_and_renamed_in_folders_arrive_and_other_changes_only_name_their_folde
 }
 
 #[test]
+fn a_burst_of_events_wakes_the_window_once() {
+    let (sender, received) = mpsc::channel();
+    let (wake, woken) = signalled();
+    let bell = Doorbell::new(wake);
+    let event = || Ok(Event::new(EventKind::Any).add_path(PathBuf::from("C:\\data\\a.txt")));
+    for _event in 0..3_u8 {
+        forward(&sender, &bell, &[], event());
+    }
+    assert_eq!(woken.try_iter().count(), 1, "one wake for the burst");
+    assert_eq!(received.try_iter().count(), 3, "every change is passed on");
+}
+
+#[test]
 fn an_overflow_or_a_watcher_error_asks_for_a_full_rescan() {
     let overflow = Event::new(EventKind::Any).set_flag(Flag::Rescan);
     assert_eq!(change_of(Ok(overflow), &[]), Changes::lost());
@@ -108,6 +123,20 @@ fn files_created_below_a_watched_root_are_reported_by_folder() {
     assert_eq!(problems, Vec::<String>::new());
     write_file(&root.join("docs").join("new.txt"), b"x");
     assert!(waited(feed.as_ref(), &woken, listed(&root.join("docs"))), "the change arrives");
+}
+
+#[test]
+fn once_its_changes_are_taken_the_next_change_wakes_the_window_again() {
+    let dir = tree(&["data/docs/"]);
+    let root = dir.path().join("data");
+    let (wake, woken) = signalled();
+    let watching = NotifyWatcher::new(wake).watch(slice::from_ref(&root)).expect("watches");
+    let (feed, _problems) = watching.into_parts();
+    write_file(&root.join("docs").join("first.txt"), b"x");
+    assert!(woken.recv_timeout(PATIENCE).is_ok(), "the first change wakes");
+    let _taken = feed.drain();
+    write_file(&root.join("docs").join("second.txt"), b"x");
+    assert!(woken.recv_timeout(PATIENCE).is_ok(), "the next change wakes again");
 }
 
 #[test]

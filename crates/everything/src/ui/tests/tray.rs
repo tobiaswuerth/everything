@@ -1,3 +1,6 @@
+use alloc::rc::Rc;
+use alloc::sync::Arc;
+use core::cell::Cell;
 use std::path::Path;
 
 use eframe::egui::accesskit::Role;
@@ -5,16 +8,34 @@ use eframe::egui::{ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
+use super::rows::menu;
 use super::{EverythingApp, app_with, fixture, inline, platform, prepare, settle, store, visible};
 use crate::domain::settings::{Settings, SettingsDraft};
-use crate::system::tray::TrayCommand;
-use crate::test_support::{FakeTray, RecordingDesktop};
-use crate::ui::Start;
-use crate::ui::waker;
+use crate::system::tray::{Tray, TrayCommand};
+use crate::test_support::{FakeClock, FakeTray, RecordingDesktop};
+use crate::ui::{Platform, Start, waker};
+
+const NO_ICON: &str = "could not create the tray icon: no shell";
+
+// A tray whose icon cannot be shown while `failing` is set.
+struct Flaky {
+    failing: Rc<Cell<bool>>,
+}
+
+impl Tray for Flaky {
+    fn next(&self) -> Option<TrayCommand> {
+        None
+    }
+
+    fn set_visible(&self, _visible: bool) -> Result<(), String> {
+        if self.failing.get() { Err(NO_ICON.to_owned()) } else { Ok(()) }
+    }
+}
 
 fn docked(dir: &Path, tray: &FakeTray, start: Start) -> Harness<'static, EverythingApp> {
-    let shared = platform(RecordingDesktop::default(), Some(tray.clone()));
-    let app = app_with(dir, inline(dir), start, shared);
+    let clock = FakeClock::default();
+    let shared = platform(RecordingDesktop::default(), Some(tray.clone()), &clock);
+    let app = app_with(dir, inline(dir, &clock), start, shared);
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
     harness
@@ -25,7 +46,7 @@ fn commands(harness: &Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
     output.map_or_else(Vec::new, |root| root.commands.clone())
 }
 
-fn close(harness: &mut Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
+pub(super) fn close(harness: &mut Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
     let events = &mut harness.input_mut().viewports.entry(ViewportId::ROOT).or_default().events;
     events.push(ViewportEvent::Close);
     harness.step();
@@ -33,7 +54,7 @@ fn close(harness: &mut Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
     commands(harness)
 }
 
-fn hides(commands: &[ViewportCommand]) -> bool {
+pub(super) fn hides(commands: &[ViewportCommand]) -> bool {
     commands.contains(&ViewportCommand::CancelClose)
         && commands.contains(&ViewportCommand::Visible(false))
 }
@@ -58,6 +79,9 @@ fn closing_the_window_hides_it_to_the_tray_and_show_brings_it_back() {
         assert!(shown.contains(&wanted), "{shown:?}");
     }
     assert!(shown.contains(&ViewportCommand::Focus));
+    settle(&mut harness);
+    let copied = menu(&mut harness, "song.mp3", "Copy name");
+    assert_eq!(copied, Some("song.mp3".to_owned()), "menus stay open once it is shown");
 }
 
 #[test]
@@ -113,14 +137,56 @@ fn a_tray_problem_stays_reported_after_the_columns_change() {
 }
 
 #[test]
+fn a_shell_problem_is_shown_beside_the_tray_problem() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let clock = FakeClock::default();
+    let shared = platform(RecordingDesktop::failing(), Some(FakeTray::failing()), &clock);
+    let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shared);
+    let mut harness = Harness::new_eframe(move |_creation| app);
+    settle(&mut harness);
+    drop(menu(&mut harness, "song.mp3", "Open"));
+    let both = format!("6 objects | could not start Explorer: no shell | {NO_ICON}");
+    assert!(visible(&harness, &both));
+}
+
+#[test]
+fn a_tray_problem_is_cleared_once_the_icon_could_be_changed() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let failing = Rc::new(Cell::new(true));
+    let clock = FakeClock::default();
+    let tray: Box<dyn Tray> = Box::new(Flaky { failing: Rc::clone(&failing) });
+    let desktop = Box::new(RecordingDesktop::default());
+    let shared = Platform { clock: Arc::new(clock.clone()), desktop, tray: Some(tray) };
+    let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shared);
+    let mut harness = Harness::new_eframe(move |_creation| app);
+    settle(&mut harness);
+    assert!(visible(&harness, &format!("6 objects | {NO_ICON}")));
+    failing.set(false);
+    tray_turned_off(&mut harness);
+    assert!(visible(&harness, "6 objects"), "the icon was removed without a problem");
+}
+
+fn tray_turned_off(harness: &mut Harness<'_, EverythingApp>) {
+    harness.get_by_label("Settings").click();
+    settle(harness);
+    harness.get_by_label("Keep running in the tray when the window is closed").click();
+    settle(harness);
+    harness.get_by_label("Save").click();
+    settle(harness);
+}
+
+#[test]
 fn without_a_tray_closing_quits() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
+    let clock = FakeClock::default();
     let app = app_with(
         dir.path(),
-        inline(dir.path()),
+        inline(dir.path(), &clock),
         Start::Normal,
-        platform(RecordingDesktop::default(), None),
+        platform(RecordingDesktop::default(), None, &clock),
     );
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
@@ -131,12 +197,7 @@ fn without_a_tray_closing_quits() {
 fn turning_the_tray_off_in_settings_is_saved_and_hides_the_icon() {
     let tray = FakeTray::default();
     let (dir, mut harness) = opened(&tray, Start::Normal);
-    harness.get_by_label("Settings").click();
-    settle(&mut harness);
-    harness.get_by_label("Keep running in the tray when the window is closed").click();
-    settle(&mut harness);
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
+    tray_turned_off(&mut harness);
     assert!(!store(dir.path()).load().expect("loads").close_to_tray());
     assert_eq!(tray.shown(), [true, false]);
 }
@@ -155,9 +216,11 @@ fn the_app_reports_the_tray_state_for_diagnostics() {
     let tray = FakeTray::default();
     let (_dir, mut harness) = opened(&tray, Start::Normal);
     let shown =
-        "Dock { allowed: true, exiting: false, tray: true, visible: true, wanted: Some(true) }";
+        "Dock { allowed: true, tray: true, visible: true, wanted: Some(true), window: Shown }";
     assert!(format!("{:?}", harness.state()).contains(shown));
+    assert!(hides(&close(&mut harness)));
+    assert!(format!("{:?}", harness.state()).contains("window: Hidden"));
     tray.press(TrayCommand::Exit);
     harness.step();
-    assert!(format!("{:?}", harness.state()).contains("exiting: true"));
+    assert!(format!("{:?}", harness.state()).contains("window: Exiting"));
 }

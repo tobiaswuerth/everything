@@ -1,3 +1,7 @@
+use alloc::rc::Rc;
+use alloc::sync::Arc;
+use core::cell::Cell;
+use std::io;
 use std::path::Path;
 
 use eframe::egui::accesskit::Role;
@@ -6,14 +10,39 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, FRAME, app_with, fixture, inline, platform, prepare, settle};
-use crate::test_support::RecordingDesktop;
-use crate::ui::Start;
+use crate::system::desktop::Desktop;
+use crate::test_support::{FakeClock, RecordingDesktop};
+use crate::ui::{Platform, Start};
 
 const HUMAN_PAUSE_FRAMES: usize = 30;
 
+// A shell that fails while `failing` is set.
+#[derive(Debug)]
+struct Flaky {
+    failing: Rc<Cell<bool>>,
+}
+
+impl Flaky {
+    fn started(&self) -> io::Result<()> {
+        if self.failing.get() { Err(io::Error::other("no shell")) } else { Ok(()) }
+    }
+}
+
+impl Desktop for Flaky {
+    fn open(&self, _path: &Path) -> io::Result<()> {
+        self.started()
+    }
+
+    fn reveal(&self, _path: &Path) -> io::Result<()> {
+        self.started()
+    }
+}
+
 fn open_recording(dir: &Path, desktop: &RecordingDesktop) -> Harness<'static, EverythingApp> {
     prepare(dir, &[&dir.join("data")]);
-    let app = app_with(dir, inline(dir), Start::Normal, platform(desktop.clone(), None));
+    let clock = FakeClock::default();
+    let shown = platform(desktop.clone(), None, &clock);
+    let app = app_with(dir, inline(dir, &clock), Start::Normal, shown);
     let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
     settle(&mut harness);
     harness
@@ -91,9 +120,35 @@ fn open_and_open_in_explorer_hand_the_full_path_to_the_shell() {
 }
 
 #[test]
-fn a_shell_that_cannot_start_is_reported() {
+fn two_clicks_with_a_pause_between_them_open_nothing() {
     let dir = fixture();
-    let mut harness = open_recording(dir.path(), &RecordingDesktop::failing());
+    let desktop = RecordingDesktop::default();
+    let mut harness = open_recording(dir.path(), &desktop);
+    harness.get_by_label("song.mp3").click();
+    settle(&mut harness);
+    harness.run_steps(HUMAN_PAUSE_FRAMES);
+    harness.get_by_label("song.mp3").click();
+    settle(&mut harness);
+    assert_eq!(desktop.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn a_shell_that_cannot_start_is_reported_until_it_starts_again() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let failing = Rc::new(Cell::new(true));
+    let clock = FakeClock::default();
+    let desktop = Box::new(Flaky { failing: Rc::clone(&failing) });
+    let shown = Platform { clock: Arc::new(clock.clone()), desktop, tray: None };
+    let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shown);
+    let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
+    settle(&mut harness);
     drop(menu(&mut harness, "song.mp3", "Open"));
-    assert!(harness.query_by_label_contains("could not start Explorer: no shell").is_some());
+    let problem = "could not start Explorer: no shell";
+    assert!(harness.query_by_label_contains(problem).is_some());
+    drop(menu(&mut harness, "song.mp3", "Copy name"));
+    assert!(harness.query_by_label_contains(problem).is_some(), "a copy says nothing of it");
+    failing.set(false);
+    drop(menu(&mut harness, "song.mp3", "Open in Explorer"));
+    assert!(harness.query_by_label_contains(problem).is_none());
 }

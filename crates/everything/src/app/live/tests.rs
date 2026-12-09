@@ -1,7 +1,8 @@
+use core::ops::Range;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
 
-use super::{Due, Live};
+use super::{Due, Live, MAX_PENDING};
 use crate::test_support::FakeFeed;
 
 const TEN_MINUTES: Option<Duration> = Some(Duration::from_mins(10));
@@ -48,11 +49,28 @@ fn updates_are_spaced_by_twice_their_cost_but_at_least_two_seconds() {
     feed.changed(&PathBuf::from("C:\\a"));
     let _first = live.due(seconds(1), None);
     assert_eq!(relisted(live.due(seconds(2), None)).len(), 1);
+    live.relisted(seconds(3));
     feed.changed(&PathBuf::from("C:\\b"));
     assert_eq!(live.due(seconds(5), None), Due::Wait(seconds(6)), "the update took 3 s");
     assert_eq!(relisted(live.due(seconds(11), None)).len(), 1);
+    live.relisted(Duration::ZERO);
     feed.changed(&PathBuf::from("C:\\c"));
     assert_eq!(live.due(millis(11_100), None), Due::Wait(millis(1_900)), "two seconds at least");
+}
+
+#[test]
+fn a_refused_start_is_retried_as_a_full_rescan_only_while_changes_are_followed() {
+    let (mut live, _feed) = following(true);
+    live.refused(seconds(10));
+    assert_eq!(live.due(seconds(11), None), Due::Wait(seconds(1)), "two seconds later");
+    assert_eq!(live.due(seconds(12), None), Due::Rescan);
+    live.wait(seconds(20), true);
+    live.scanned(seconds(80));
+    live.refused(seconds(90));
+    assert_eq!(live.due(seconds(91), None), Due::Wait(seconds(109)), "120 s after a 60 s scan");
+    live.unfollow();
+    live.refused(seconds(300));
+    assert_eq!(live.due(seconds(400), None), Due::Idle, "periodic rescans cover it");
 }
 
 #[test]
@@ -126,6 +144,30 @@ fn changes_lost_during_a_full_scan_rescan_only_after_twice_its_duration() {
     live.scanned(millis(300_500));
     feed.overflow();
     assert_eq!(live.due(seconds(301), None), Due::Wait(millis(1_500)), "at least two seconds");
+}
+
+fn changed(feed: &FakeFeed, numbers: Range<usize>) {
+    for number in numbers {
+        feed.changed(&PathBuf::from(format!("C:\\{number}")));
+    }
+}
+
+#[test]
+fn more_changed_folders_than_the_cap_are_replaced_by_one_full_rescan() {
+    let (mut live, feed) = following(true);
+    let half = MAX_PENDING.div_euclid(2);
+    changed(&feed, 0..half);
+    assert_eq!(live.due(seconds(1), None), Due::Wait(seconds(1)));
+    changed(&feed, half..MAX_PENDING.saturating_add(1));
+    assert_eq!(live.due(millis(1_500), None), Due::Rescan);
+}
+
+#[test]
+fn as_many_changed_folders_as_the_cap_are_still_relisted() {
+    let (mut live, feed) = following(true);
+    changed(&feed, 0..MAX_PENDING);
+    let _first = live.due(seconds(1), None);
+    assert_eq!(relisted(live.due(seconds(2), None)).len(), MAX_PENDING);
 }
 
 #[test]

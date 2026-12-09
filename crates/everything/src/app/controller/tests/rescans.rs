@@ -1,10 +1,10 @@
 use core::time::Duration;
 use std::path::Path;
 
-use super::{Controller, FailsAfterFirst, names, settings, store_with, watched};
+use super::{Controller, FailsAfterFirst, names, notes, settings, store_with, watched};
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
-use crate::domain::index::MAX_NAME_BYTES;
+use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::SettingsDraft;
 use crate::test_support::{FakeWatcher, HeldSpawner, tree, write_file};
 
@@ -24,7 +24,7 @@ where
     S: Spawner + 'static,
 {
     let refusing = FakeWatcher::refusing("live updates are off: not supported here");
-    watched(data, spawner, &refusing, MAX_NAME_BYTES)
+    watched(data, spawner, &refusing, NAMES_BUDGET)
 }
 
 fn jobs(spawner: &HeldSpawner) -> String {
@@ -97,7 +97,8 @@ fn a_periodic_rescan_that_cannot_start_is_reported_and_tried_again_an_interval_l
     held.run_all();
     let _wait = controller.poll(Duration::ZERO);
     assert_eq!(controller.poll(Duration::from_mins(10)), BUSY);
-    assert_eq!(controller.message(), Some("could not start the scan: no threads left"));
+    let refused = "live updates are off: not supported here";
+    assert_eq!(notes(&controller), ["could not start the scan: no threads left", refused]);
     let soon = Duration::from_secs(601);
     assert_eq!(controller.poll(soon), Some(Duration::from_secs(599)), "not retried every frame");
 }
