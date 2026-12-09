@@ -7,7 +7,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/tobiaswuerth/everything"
-version = "0.2.0"
+version = "0.2.1"
 
 [profile.release]
 lto = "thin"

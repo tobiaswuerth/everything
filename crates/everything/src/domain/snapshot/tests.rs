@@ -1,6 +1,6 @@
 use alloc::sync::Arc;
 
-use super::{Snapshot, children, folder, locate, named};
+use super::{Locator, Snapshot, children, folder, named};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
 use crate::domain::merge::{Fresh, Kind, Relisted, updated};
 use crate::domain::order::Catalog;
@@ -20,6 +20,10 @@ fn sample() -> Index {
         ("R\\music", Meta::dir(6)),
         ("R\\music.txt", Meta::file(7, 7)),
     ])
+}
+
+fn locate(snapshot: &Snapshot, path: &str) -> Option<EntryId> {
+    Locator::new(snapshot).locate(path)
 }
 
 fn snapshot_of(index: Index) -> Snapshot {
@@ -85,4 +89,18 @@ fn added_removed_and_changed_entries_read_like_indexed_ones() {
         children(&snapshot, docs).into_iter().map(|child| snapshot.name(child)).collect();
     names.sort_unstable();
     assert_eq!(names, ["new", "old"]);
+}
+
+#[test]
+fn locating_many_paths_in_one_batch_lists_each_folder_once() {
+    let names: Vec<String> = (0..500_u32).map(|number| format!("R\\big\\f{number}")).collect();
+    let mut rows: Vec<(&str, Meta)> = vec![("R", Meta::dir(0)), ("R\\big", Meta::dir(0))];
+    rows.extend(names.iter().map(|name| (name.as_str(), Meta::dir(0))));
+    let index = index_of(&rows);
+    let snapshot = snapshot_of(index.clone());
+    let mut locator = Locator::new(&snapshot);
+    for name in &names {
+        assert_eq!(locator.locate(name), Some(id(&index, name)));
+    }
+    assert_eq!(locator.listed(), 2, "the root and the big folder, each once");
 }

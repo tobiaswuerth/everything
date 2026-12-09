@@ -12,7 +12,7 @@ use crate::domain::index::{Index, IndexBuilder, MAX_NAME_BYTES, Meta};
 use crate::domain::merge::{compacted, updated};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
-use crate::test_support::{Locked, hidden, tree, write_file};
+use crate::test_support::{Locked, junction, tree, write_file};
 
 fn listing(index: Index, root: &Path) -> Vec<(String, Meta)> {
     relative(ScanReport::new(index, Vec::new()), root).0
@@ -38,11 +38,6 @@ fn live(snapshot: &Snapshot, changed: &[PathBuf], rules: &ExcludeRules) -> Snaps
 
 fn merged(snapshot: &Snapshot) -> Index {
     compacted(snapshot, MAX_NAME_BYTES).expect("fits").0
-}
-
-fn junction(link: &Path, target: &Path) {
-    let made = hidden("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output();
-    assert!(made.is_ok_and(|output| output.status.success()), "junction created");
 }
 
 #[test]

@@ -39,6 +39,17 @@ pub(crate) fn hidden(program: &str) -> Command {
     command
 }
 
+pub(crate) fn junction(link: &Path, target: &Path) {
+    let made = hidden("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output();
+    assert!(made.is_ok_and(|output| output.status.success()), "junction created");
+}
+
+pub(crate) fn short_path(path: &Path) -> PathBuf {
+    let command = format!("/C for %I in (\"{}\") do @echo %~sI", path.display());
+    let output = hidden("cmd").raw_arg(command).output().expect("cmd runs");
+    PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
+}
+
 pub(crate) fn tree(entries: &[&str]) -> TempDir {
     let root = tempfile::tempdir().expect("temporary folder");
     write_tree(root.path(), entries);

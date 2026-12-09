@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
+### Fixed
+
+- Live updates follow folders that Windows reports by their 8.3 short name, such as `PROGRA~1`, instead of missing the change.
+- Many changes inside one very large folder, as during a Windows update, no longer make each live update read that folder's entries once per changed path.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
@@ -43,5 +50,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.2.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.1
 [0.2.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.1.0
