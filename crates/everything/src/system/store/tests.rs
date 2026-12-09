@@ -24,7 +24,7 @@ fn a_missing_file_means_default_settings() {
 fn saved_settings_load_back_and_leave_no_temporary_files() {
     let dir = tree(&[]);
     let store = SettingsStore::in_dir(&dir.path().join("nested").join("everything"));
-    store.save(&custom()).expect("saves");
+    store.save(&Settings::default(), &custom()).expect("saves");
     assert_eq!(store.load().expect("loads"), custom());
     let folder = dir.path().join("nested").join("everything");
     let names: Vec<String> = fs::read_dir(&folder)
@@ -56,11 +56,14 @@ fn unreadable_and_unwritable_locations_are_io_errors() {
     let store = SettingsStore::in_dir(dir.path());
     let read = store.load().expect_err("a folder is not a file").to_string();
     assert!(read.starts_with("could not access "), "{read}");
-    let write = store.save(&custom()).expect_err("cannot replace a folder").to_string();
+    let write = store
+        .save(&Settings::default(), &custom())
+        .expect_err("cannot replace a folder")
+        .to_string();
     assert!(write.starts_with("could not access "), "{write}");
     assert_eq!(fs::read_dir(dir.path()).expect("listable").count(), 2);
     let below_file = SettingsStore::in_dir(&dir.path().join("blocker").join("everything"));
-    assert!(below_file.save(&custom()).is_err());
+    assert!(below_file.save(&Settings::default(), &custom()).is_err());
 }
 
 #[test]
@@ -69,7 +72,7 @@ fn the_theme_is_stored_by_name_and_unknown_names_are_rejected() {
     let store = SettingsStore::in_dir(dir.path());
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.theme_mut() = Theme::Dark;
-    store.save(&draft.parse().expect("valid")).expect("saves");
+    store.save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
     let text = fs::read_to_string(dir.path().join("settings.toml")).expect("readable");
     assert!(text.contains("theme = \"dark\""), "{text}");
     write_file(&dir.path().join("settings.toml"), b"theme = \"purple\"\n");
@@ -84,11 +87,14 @@ fn a_file_that_does_not_load_is_never_overwritten() {
     let path = dir.path().join("settings.toml");
     let broken = b"# my notes\nroots = [\"D:\\\\x\"\ntheme = \"dark\"\n";
     write_file(&path, broken);
-    let error = store.save(&custom()).expect_err("saving would lose the file").to_string();
+    let error = store
+        .save(&Settings::default(), &custom())
+        .expect_err("saving would lose the file")
+        .to_string();
     assert!(error.contains("settings.toml is not valid; fix or delete it"), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), broken);
     fs::remove_file(&path).expect("the user deletes it");
-    store.save(&custom()).expect("saves once the file is gone");
+    store.save(&Settings::default(), &custom()).expect("saves once the file is gone");
     assert_eq!(store.load().expect("loads"), custom());
 }
 
@@ -104,7 +110,7 @@ fn unknown_keys_are_reported_by_name() {
 fn a_read_only_file_is_reported_and_left_as_it_was() {
     let dir = tree(&[]);
     let store = SettingsStore::in_dir(dir.path());
-    store.save(&Settings::default()).expect("saves");
+    store.save(&Settings::default(), &Settings::default()).expect("saves");
     let path = dir.path().join("settings.toml");
     let before = fs::read(&path).expect("saved");
     let set_read_only = |read_only: bool| {
@@ -113,10 +119,22 @@ fn a_read_only_file_is_reported_and_left_as_it_was() {
         fs::set_permissions(&path, permissions).expect("attribute");
     };
     set_read_only(true);
-    let outcome = store.save(&custom());
+    let outcome = store.save(&Settings::default(), &custom());
     set_read_only(false);
     let error = outcome.expect_err("read-only").to_string();
     assert!(error.starts_with("could not access "), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), before);
     assert_eq!(fs::read_dir(dir.path()).expect("listable").count(), 1, "no temporary file is left");
+}
+
+#[test]
+fn a_file_changed_since_it_was_loaded_is_not_overwritten() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    store.save(&Settings::default(), &custom()).expect("saves");
+    let path = dir.path().join("settings.toml");
+    write_file(&path, b"theme = \"dark\"\n");
+    let error = store.save(&custom(), &Settings::default()).expect_err("changed").to_string();
+    assert!(error.contains("settings.toml was changed by another program"), "{error}");
+    assert_eq!(fs::read(&path).expect("kept"), b"theme = \"dark\"\n");
 }

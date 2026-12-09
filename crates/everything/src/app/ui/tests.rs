@@ -1,8 +1,9 @@
-use std::fs;
+mod settings;
+
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{self, Event, Key, Modifiers, Theme, ViewportCommand, ViewportId};
+use eframe::egui::{self, ViewportCommand, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -14,9 +15,7 @@ use crate::app::format::Formatter;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::store::SettingsStore;
-use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_file};
-
-const NAMES_LABEL: &str = "Excluded names (globs such as .venv or *.tmp)";
+use crate::test_support::{HeldSpawner, InlineSpawner, tree};
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))
@@ -26,7 +25,7 @@ fn prepare(dir: &Path, roots: &[&Path]) {
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.roots_mut() =
         roots.iter().map(|root| root.display().to_string()).collect::<Vec<_>>().join("\n");
-    store(dir).save(&draft.parse().expect("valid")).expect("saves");
+    store(dir).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
 }
 
 fn open(dir: &Path) -> Harness<'static, EverythingApp> {
@@ -152,115 +151,6 @@ fn clicking_a_header_sorts_and_clicking_again_reverses() {
     assert_eq!(row_order(&harness, &files), ["report-old.txt", "Report.txt", "song.mp3"]);
 }
 
-fn replace_excluded_names(harness: &mut Harness<'_, EverythingApp>, text: &str) {
-    harness.get_by_label("Settings").click();
-    settle(harness);
-    harness.get_by_role_and_label(Role::MultilineTextInput, NAMES_LABEL).focus();
-    settle(harness);
-    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
-    settle(harness);
-    harness.get_by_role_and_label(Role::MultilineTextInput, NAMES_LABEL).type_text(text);
-    settle(harness);
-}
-
-#[test]
-fn saving_an_excluded_name_rescans_and_survives_a_restart() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    replace_excluded_names(&mut harness, "music");
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label("Save").is_none(), "the dialog closes");
-    assert!(!visible(&harness, "song.mp3"));
-    assert!(visible(&harness, "site.py"), ".venv is no longer excluded");
-    drop(harness);
-    let restarted = open(dir.path());
-    assert!(!visible(&restarted, "song.mp3"));
-    assert!(visible(&restarted, "site.py"));
-}
-
-#[test]
-fn a_long_exclusion_list_keeps_save_within_reach() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    let names: Vec<String> = (0..60_u32).map(|number| format!("cache-{number}")).collect();
-    replace_excluded_names(&mut harness, &format!("music\n{}", names.join("\n")));
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label("Save").is_none(), "the dialog closes");
-    assert!(!visible(&harness, "song.mp3"));
-}
-
-#[test]
-fn saving_over_a_settings_file_that_does_not_load_is_refused() {
-    let dir = fixture();
-    let path = dir.path().join("appdata").join("settings.toml");
-    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
-    let broken = "# my notes\nroots = [\"D:\\\\x\"\n";
-    write_file(&path, broken.as_bytes());
-    let mut harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
-    let complaint = "is not valid; fix or delete it";
-    assert_eq!(harness.query_all_by_label_contains(complaint).count(), 1, "the status bar says so");
-    harness.get_by_label("Settings").click();
-    settle(&mut harness);
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert_eq!(harness.query_all_by_label_contains(complaint).count(), 2, "the dialog says so too");
-    assert!(harness.query_by_label("Save").is_some(), "the dialog stays open");
-    assert_eq!(fs::read_to_string(&path).expect("kept"), broken);
-}
-
-#[test]
-fn a_long_invalid_pattern_is_shown_shortened_and_save_stays_within_reach() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    replace_excluded_names(&mut harness, &format!("[{}", "a".repeat(20_000)));
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    let error = harness.get_by_label_contains("invalid pattern \"[aaa");
-    let length = error.value().unwrap_or_default().chars().count();
-    assert!(length < 400, "shortened, but {length} characters");
-    let bottom = harness.ctx.content_rect().max.y;
-    assert!(harness.get_by_label("Save").rect().max.y <= bottom, "Save is on screen");
-    harness.get_by_label("Cancel").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label("Save").is_none());
-}
-
-#[test]
-fn a_long_invalid_pattern_in_the_file_is_shown_shortened_in_the_status_bar() {
-    let dir = fixture();
-    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
-    let toml = format!("exclude_names = [\"[{}\"]\n", "a".repeat(20_000));
-    write_file(&dir.path().join("appdata").join("settings.toml"), toml.as_bytes());
-    let harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
-    let status = harness.get_by_label_contains("invalid pattern \"[aaa");
-    let length = status.value().unwrap_or_default().chars().count();
-    assert!(length < 400, "shortened, but {length} characters");
-}
-
-#[test]
-fn an_invalid_pattern_is_shown_and_nothing_is_saved() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let before =
-        fs::read_to_string(dir.path().join("appdata").join("settings.toml")).expect("saved");
-    let mut harness = open(dir.path());
-    replace_excluded_names(&mut harness, "[");
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label_contains("invalid pattern \"[\"").is_some());
-    let after = fs::read_to_string(dir.path().join("appdata").join("settings.toml")).expect("kept");
-    assert_eq!(after, before);
-    harness.get_by_label("Cancel").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label("Save").is_none());
-    assert!(visible(&harness, "song.mp3"));
-}
-
 #[test]
 fn unreadable_locations_are_counted_in_the_status_bar() {
     let dir = fixture();
@@ -268,19 +158,6 @@ fn unreadable_locations_are_counted_in_the_status_bar() {
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let harness = open(dir.path());
     assert!(harness.query_by_label("6 objects | 1 not readable").is_some());
-}
-
-#[test]
-fn save_failures_are_shown_in_the_dialog() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    fs::remove_file(dir.path().join("appdata").join("settings.toml")).expect("remove");
-    fs::create_dir_all(dir.path().join("appdata").join("settings.toml")).expect("block the file");
-    replace_excluded_names(&mut harness, "x");
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert!(harness.query_by_label_contains("could not access").is_some());
 }
 
 #[test]
@@ -308,23 +185,6 @@ fn overlapping_roots_list_every_entry_once() {
 }
 
 #[test]
-fn typing_goes_to_the_search_box_except_while_settings_are_open() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    harness.get_by_label("Settings").click();
-    settle(&mut harness);
-    harness.event(Event::Text("zzz".to_owned()));
-    settle(&mut harness);
-    assert!(harness.query_by_label("6 objects").is_some(), "the search box stays untouched");
-    harness.get_by_label("Cancel").click();
-    settle(&mut harness);
-    harness.event(Event::Text("song".to_owned()));
-    settle(&mut harness);
-    assert!(harness.query_by_label("1 objects").is_some(), "the search box has focus again");
-}
-
-#[test]
 fn hovering_the_unreadable_count_lists_the_locations() {
     let dir = fixture();
     let missing = dir.path().join("missing");
@@ -342,26 +202,6 @@ fn a_minimized_start_still_indexes_and_lists_everything() {
     let harness = open_started(dir.path(), Box::new(InlineSpawner), Start::Minimized);
     assert!(harness.query_by_label("6 objects").is_some());
     assert!(visible(&harness, "song.mp3"));
-}
-
-#[test]
-fn the_theme_starts_light_switches_to_dark_on_save_and_stays_dark() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let mut harness = open(dir.path());
-    assert_eq!(harness.ctx.theme(), Theme::Light);
-    harness.get_by_label("Settings").click();
-    settle(&mut harness);
-    harness.get_by_label("Dark").click();
-    settle(&mut harness);
-    assert_eq!(harness.ctx.theme(), Theme::Light, "nothing changes before Save");
-    harness.get_by_label("Save").click();
-    settle(&mut harness);
-    assert_eq!(harness.ctx.theme(), Theme::Dark);
-    assert!(visible(&harness, "song.mp3"));
-    drop(harness);
-    let restarted = open(dir.path());
-    assert_eq!(restarted.ctx.theme(), Theme::Dark);
 }
 
 #[test]

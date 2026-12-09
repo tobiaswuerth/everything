@@ -1,4 +1,5 @@
 use core::time::Duration;
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::mpsc;
@@ -39,7 +40,7 @@ fn settings(root: &Path, names: &str) -> Settings {
 
 fn store_with(dir: &Path, settings: &Settings) -> SettingsStore {
     let store = SettingsStore::in_dir(&dir.join("appdata"));
-    store.save(settings).expect("saves");
+    store.save(&Settings::default(), settings).expect("saves");
     store
 }
 
@@ -190,4 +191,26 @@ fn changing_only_the_theme_saves_without_rescanning() {
     assert_eq!(store.load().expect("loads").theme(), Theme::Dark);
     controller.apply_settings(settings(&root, "*.log")).expect("applies");
     assert_eq!(format!("{spawner:?}"), "HeldSpawner(2 jobs)");
+}
+
+#[test]
+fn settings_fixed_by_hand_while_running_are_adopted_instead_of_overwritten() {
+    let data = tree(&["files/a.txt", "appdata/"]);
+    let path = data.path().join("appdata").join("settings.toml");
+    write_file(&path, b"roots = [\"unclosed\"\n");
+    let store = SettingsStore::in_dir(&data.path().join("appdata"));
+    let spawner = HeldSpawner::default();
+    let mut controller = Controller::new(store.clone(), Box::new(spawner.clone()), MAX_NAME_BYTES);
+    fs::remove_file(&path).expect("the user removes the broken file");
+    let fixed = settings(&data.path().join("files"), "*.log");
+    store.save(&Settings::default(), &fixed).expect("and writes a fixed one");
+    let before = fs::read(&path).expect("fixed file");
+    let mut draft = SettingsDraft::new(controller.settings());
+    *draft.theme_mut() = Theme::Dark;
+    let error = controller.apply_settings(draft.parse().expect("valid")).expect_err("changed");
+    assert!(error.to_string().contains("was changed by another program"), "{error}");
+    assert_eq!(controller.settings(), &fixed);
+    assert_eq!(fs::read(&path).expect("kept"), before);
+    assert_eq!(controller.message(), None);
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(2 jobs)", "the fixed roots are scanned");
 }

@@ -86,3 +86,5 @@ semicolon_outside_block = "allow"
 separated_literal_suffix = "allow"
 # Contradicts the function size and complexity limits, which require extracting functions.
 single_call_fn = "allow"
+# Contradicts rest_pattern_accessible_field, which is kept: naming every field shows a new field in each pattern.
+unneeded_field_pattern = "allow"

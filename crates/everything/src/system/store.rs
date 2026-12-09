@@ -14,6 +14,7 @@ const FILE_NAME: &str = "settings.toml";
 
 #[derive(Debug)]
 pub(crate) enum StoreError {
+    Changed { current: Settings, path: PathBuf },
     Io { path: PathBuf, source: io::Error },
     Parse { path: PathBuf, message: String },
 }
@@ -21,6 +22,11 @@ pub(crate) enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Changed { current: _, path } => write!(
+                formatter,
+                "{} was changed by another program; open Settings again to edit its current contents",
+                path.display()
+            ),
             Self::Io { path, source } => {
                 write!(formatter, "could not access {}: {source}", path.display())
             }
@@ -43,10 +49,6 @@ pub(crate) struct SettingsStore {
 }
 
 impl SettingsStore {
-    fn ensure_replaceable(&self) -> Result<(), StoreError> {
-        self.load().map(drop)
-    }
-
     pub(crate) fn in_dir(dir: &Path) -> Self {
         Self { dir: dir.to_path_buf(), path: dir.join(FILE_NAME) }
     }
@@ -67,8 +69,11 @@ impl SettingsStore {
         })
     }
 
-    pub(crate) fn save(&self, settings: &Settings) -> Result<(), StoreError> {
-        self.ensure_replaceable()?;
+    pub(crate) fn save(&self, expected: &Settings, settings: &Settings) -> Result<(), StoreError> {
+        let current = self.load()?;
+        if current != *expected {
+            return Err(StoreError::Changed { current, path: self.path.clone() });
+        }
         self.write(settings).map_err(|source| self.io_error(source))
     }
 

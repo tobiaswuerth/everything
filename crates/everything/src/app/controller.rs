@@ -49,14 +49,19 @@ pub(crate) struct Controller {
 
 impl Controller {
     pub(crate) fn apply_settings(&mut self, settings: Settings) -> Result<(), StoreError> {
-        self.store.save(&settings)?;
-        let rescan = !self.settings.scans_like(&settings);
-        self.settings = settings;
+        let outcome = self.store.save(&self.settings, &settings);
+        let next = match &outcome {
+            Ok(()) => settings,
+            Err(StoreError::Changed { current, path: _ }) => current.clone(),
+            Err(_) => return outcome,
+        };
+        let rescan = !self.settings.scans_like(&next);
+        self.settings = next;
         self.message = None;
         if rescan {
             self.start_scan();
         }
-        Ok(())
+        outcome
     }
 
     pub(crate) fn message(&self) -> Option<&str> {
