@@ -3,7 +3,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use proptest::prelude::*;
 
 use super::{Catalog, Column, Direction, keyed_order};
-use crate::domain::index::{EntryId, Index, Meta};
+use crate::domain::index::{EntryId, Index, Meta, fold};
 use crate::test_support::{flat_index, index_of, random_tree};
 
 fn rank_path(index: &Index, ranks: &[usize], id: EntryId) -> Vec<usize> {
@@ -155,6 +155,17 @@ proptest! {
         });
         let times = ascending_by(catalog.order(Column::Modified), |id| index.meta(id).modified());
         prop_assert!(names && sizes && times);
+    }
+}
+
+proptest! {
+    #[test]
+    fn names_that_fold_alike_follow_their_exact_spelling(
+        names in prop::collection::vec("[aAbB\u{e4}\u{c4}\u{3c2}\u{3c3}]{1,2}", 0..30)
+    ) {
+        let catalog = Catalog::new(flat_index(names.iter().map(|name| (name.as_str(), Meta::file(0, 0)))));
+        let index = catalog.index();
+        prop_assert!(ascending_by(catalog.order(Column::Name), |id| (fold(index.name(id)), index.name(id))));
     }
 }
 

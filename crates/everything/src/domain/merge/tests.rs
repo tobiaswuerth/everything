@@ -7,12 +7,16 @@ use super::{
     Fresh, Kind, MergeError, Relisted, Renumbering, compacted, live, needs_compaction, settled,
     updated,
 };
-use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
 use crate::test_support::{
     Step, build, changed, flat_index, index_of, initial, listing, relists, root,
 };
+
+// Names that differ only in case or in the form of a letter fold alike, so their order rests on
+// the exact name.
+const NAMES: &str = "[aAbB\u{e4}\u{c4}\u{3c2}\u{3c3}]{1,2}";
 
 fn merged(
     old: &Index,
@@ -44,7 +48,7 @@ fn file(name: &str, size: u64, modified: i64) -> Fresh {
 }
 
 fn merged_index(old: &Index, relisted: Vec<Relisted>) -> Index {
-    merged(old, relisted, MAX_NAME_BYTES).expect("fits").0
+    merged(old, relisted, NAMES_BUDGET).expect("fits").0
 }
 
 #[test]
@@ -129,7 +133,7 @@ fn a_merge_beyond_the_name_limit_is_an_error() {
         merged(&old, Vec::new(), 4).map(|(index, _)| index.len()),
         Err(MergeError::Build(BuildError::Full))
     );
-    let (unchanged, renumbering) = merged(&old, Vec::new(), MAX_NAME_BYTES).expect("fits");
+    let (unchanged, renumbering) = merged(&old, Vec::new(), NAMES_BUDGET).expect("fits");
     assert_eq!(listing(&unchanged), listing(&old));
     assert!(
         old.ids()
@@ -146,7 +150,7 @@ fn kept_folders_must_be_folders_listed_by_their_own_folder() {
         let relisted =
             vec![Relisted::new(if wrong == music { docs } else { music }, Meta::dir(0), fresh)];
         assert_eq!(
-            merged(&old, relisted, MAX_NAME_BYTES).map(|(index, _)| index.len()),
+            merged(&old, relisted, NAMES_BUDGET).map(|(index, _)| index.len()),
             Err(MergeError::Misplaced)
         );
     }
@@ -154,7 +158,7 @@ fn kept_folders_must_be_folders_listed_by_their_own_folder() {
     let fresh = vec![Fresh::new("song.mp3", Meta::dir(0), Kind::Kept(song))];
     let relisted = vec![Relisted::new(music, Meta::dir(0), fresh)];
     assert_eq!(
-        merged(&old, relisted, MAX_NAME_BYTES).map(|(index, _)| index.len()),
+        merged(&old, relisted, NAMES_BUDGET).map(|(index, _)| index.len()),
         Err(MergeError::Misplaced),
         "a file"
     );
@@ -175,7 +179,7 @@ fn files_keep_their_identity_only_where_they_were_files_of_that_folder() {
         Fresh::new("elsewhere", Meta::file(1, 1), Kind::File(Some(song))),
     ];
     let (result, renumbering) =
-        merged(&old, vec![Relisted::new(docs, Meta::dir(2), fresh)], MAX_NAME_BYTES).expect("fits");
+        merged(&old, vec![Relisted::new(docs, Meta::dir(2), fresh)], NAMES_BUDGET).expect("fits");
     let path = |old_id| renumbering.get(old_id).map(|new| result.path(new));
     assert_eq!(path(first), Some("R\\docs\\a.txt".to_owned()), "a changed file is still itself");
     assert_eq!(path(id(&old, "R\\docs\\old")), None, "a folder that became a file is new");
@@ -185,27 +189,27 @@ fn files_keep_their_identity_only_where_they_were_files_of_that_folder() {
 }
 
 fn rounds() -> impl Strategy<Value = Vec<Vec<Step>>> {
-    let step = (0..4_u8, 0..50_usize, "[a-e]{1,2}", 0..9_u64);
+    let step = (0..4_u8, 0..50_usize, NAMES, 0..9_u64);
     prop::collection::vec(prop::collection::vec(step, 0..6), 1..4)
 }
 
 proptest! {
     #[test]
     fn applying_relists_in_rounds_equals_indexing_the_changed_tree(
-        names in prop::collection::vec("[a-d]{1,2}", 1..12),
+        names in prop::collection::vec(NAMES, 1..12),
         rounds in rounds()
     ) {
         let mut model = initial(&names);
         let before = model.clone();
         let (index, original) = build(&model, &root());
-        let mut snapshot = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
+        let mut snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
         let mut removed = BTreeSet::new();
         for round in &rounds {
             let (folders, gone) = changed(&mut model, round);
             removed.extend(gone);
             snapshot = updated(&snapshot, relists(&snapshot, &model, &folders)).expect("applies");
         }
-        let (result, renumbering) = compacted(&snapshot, MAX_NAME_BYTES).expect("fits");
+        let (result, renumbering) = compacted(&snapshot, NAMES_BUDGET).expect("fits");
         prop_assert_eq!(listing(&result), listing(&build(&model, &root()).0));
         for (path, &was) in &original {
             let now = renumbering.get(was).map(|new| result.path(new));
@@ -225,7 +229,7 @@ fn a_listing_cannot_claim_a_file_of_another_folder() {
     let (first, music) = (id(&old, "R\\docs\\a.txt"), id(&old, "R\\music"));
     let fresh = vec![Fresh::new("claimed", Meta::file(1, 1), Kind::File(Some(first)))];
     let relisted = vec![Relisted::new(music, Meta::dir(6), fresh)];
-    let (result, renumbering) = merged(&old, relisted, MAX_NAME_BYTES).expect("fits");
+    let (result, renumbering) = merged(&old, relisted, NAMES_BUDGET).expect("fits");
     let now = renumbering.get(first).map(|new| result.path(new));
     assert_eq!(now, Some("R\\docs\\a.txt".to_owned()));
 }
@@ -242,7 +246,7 @@ fn relisted_docs(count: usize) -> Snapshot {
     let old = sample();
     let docs = id(&old, "R\\docs");
     let fresh: Vec<Fresh> = (0..count).map(|number| file(&format!("f{number}"), 1, 1)).collect();
-    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), NAMES_BUDGET);
     updated(&start, vec![Relisted::new(docs, Meta::dir(2), fresh)]).expect("applies")
 }
 
@@ -251,13 +255,13 @@ fn a_delta_is_merged_into_a_new_index_once_it_outgrows_its_share() {
     let at_limit = relisted_docs(253);
     assert_eq!(at_limit.delta().sizes().0, 256, "three removed, 253 added, the folder unchanged");
     assert!(!needs_compaction(&at_limit), "a delta of 256 changes stays a delta");
-    let (kept, none) = settled(at_limit, MAX_NAME_BYTES).expect("fits");
+    let (kept, none) = settled(at_limit, NAMES_BUDGET).expect("fits");
     assert!(none.is_none());
     assert_eq!(kept.delta().sizes().0, 256);
     let over = relisted_docs(254);
     assert!(needs_compaction(&over));
     let docs = id(&sample(), "R\\docs");
-    let (merged, renumbering) = settled(over, MAX_NAME_BYTES).expect("fits");
+    let (merged, renumbering) = settled(over, NAMES_BUDGET).expect("fits");
     assert!(renumbering.is_some_and(|moved| moved.get(docs).is_some()));
     assert_eq!(merged.delta().sizes().0, 0);
     assert_eq!(merged.main().index().len(), 4 + 254, "root, docs, music, its song, and the files");
@@ -267,11 +271,11 @@ fn a_delta_is_merged_into_a_new_index_once_it_outgrows_its_share() {
 fn a_listing_of_something_that_is_no_folder_is_ignored() {
     let old = sample();
     let song = id(&old, "R\\music\\song.mp3");
-    let start = Snapshot::new(Arc::new(Catalog::new(old.clone())), MAX_NAME_BYTES);
+    let start = Snapshot::new(Arc::new(Catalog::new(old.clone())), NAMES_BUDGET);
     let relisted = vec![Relisted::new(song, Meta::file(1, 1), vec![file("inside", 1, 1)])];
     let next = updated(&start, relisted).expect("applies");
     assert_eq!(next.delta().sizes().0, 0);
-    assert_eq!(listing(&compacted(&next, MAX_NAME_BYTES).expect("fits").0), listing(&old));
+    assert_eq!(listing(&compacted(&next, NAMES_BUDGET).expect("fits").0), listing(&old));
 }
 
 #[test]
@@ -279,7 +283,7 @@ fn a_large_index_takes_a_delta_of_one_sixty_fourth_of_its_size() {
     let names: Vec<String> = (0..20_000_u32).map(|number| format!("n{number}")).collect();
     let big = flat_index(names.iter().map(|name| (name.as_str(), Meta::file(0, 0))));
     let top = big.ids().find(|&id| big.parent(id).is_none()).expect("a root");
-    let start = Snapshot::new(Arc::new(Catalog::new(big)), MAX_NAME_BYTES);
+    let start = Snapshot::new(Arc::new(Catalog::new(big)), NAMES_BUDGET);
     let share = start.main().index().len().div_euclid(64);
     let with = |count: usize| {
         let index = start.main().index();
@@ -314,13 +318,13 @@ fn names_that_would_not_fit_the_merged_index_are_refused_right_away() {
 fn files_created_and_deleted_again_are_purged_from_the_delta() {
     let old = sample();
     let (docs, song) = (id(&old, "R\\docs"), id(&old, "R\\music\\song.mp3"));
-    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), NAMES_BUDGET);
     let created: Vec<Fresh> =
         (0..5_000_u32).map(|number| file(&format!("t{number}"), 1, 1)).collect();
     let full = updated(&start, vec![Relisted::new(docs, Meta::dir(2), created)]).expect("applies");
     let keep = |name: &str| Fresh::new(name, Meta::file(1, 1), Kind::File(None));
     let emptied = vec![Relisted::new(docs, Meta::dir(2), vec![keep("stays.txt")])];
-    let (next, renumbered) = live(&full, emptied, MAX_NAME_BYTES).expect("fits");
+    let (next, renumbered) = live(&full, emptied, NAMES_BUDGET).expect("fits");
     let moves = renumbered.expect("purged");
     assert_eq!(next.delta().sizes(), (4, 0), "three old entries gone, one file added");
     assert_eq!(moves.get(song), Some(song), "indexed entries keep their ids");
@@ -335,12 +339,12 @@ fn files_created_and_deleted_again_are_purged_from_the_delta() {
 fn a_few_dead_entries_stay_until_there_are_enough_to_purge() {
     let old = sample();
     let docs = id(&old, "R\\docs");
-    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), NAMES_BUDGET);
     let created: Vec<Fresh> =
         (0..100_u32).map(|number| file(&format!("t{number}"), 1, 1)).collect();
     let full = updated(&start, vec![Relisted::new(docs, Meta::dir(2), created)]).expect("applies");
     let (next, renumbered) =
-        live(&full, vec![Relisted::new(docs, Meta::dir(2), Vec::new())], MAX_NAME_BYTES)
+        live(&full, vec![Relisted::new(docs, Meta::dir(2), Vec::new())], NAMES_BUDGET)
             .expect("fits");
     assert!(renumbered.is_none());
     assert_eq!(next.delta().sizes(), (3, 100));

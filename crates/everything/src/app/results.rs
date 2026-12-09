@@ -1,10 +1,10 @@
 use alloc::sync::Arc;
 
 use super::selection::Selection;
-use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
+use crate::domain::index::{EntryId, Index, NAMES_BUDGET};
 use crate::domain::merge::Renumbering;
 use crate::domain::order::{Catalog, Column, Direction};
-use crate::domain::rows::{Matches, sorted};
+use crate::domain::rows::{Matches, Rows, sorted};
 use crate::domain::search::Query;
 use crate::domain::snapshot::Snapshot;
 
@@ -25,7 +25,7 @@ pub(crate) struct Results {
     generation: u64,
     matches: Matches,
     query: Query,
-    rows: Vec<EntryId>,
+    rows: Rows,
     selection: Selection,
     snapshot: Arc<Snapshot>,
 }
@@ -43,9 +43,9 @@ impl Results {
             generation: 0,
             matches: Matches::default(),
             query: Query::parse(""),
-            rows: Vec::new(),
+            rows: Rows::Listed(Vec::new()),
             selection: Selection::default(),
-            snapshot: Arc::new(Snapshot::new(empty, MAX_NAME_BYTES)),
+            snapshot: Arc::new(Snapshot::new(empty, NAMES_BUDGET)),
         }
     }
 

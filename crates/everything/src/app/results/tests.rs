@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use super::{Change, Results};
 use crate::app::selection::Pick;
-use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{EntryId, Index, Meta, NAMES_BUDGET};
 use crate::domain::merge::{Fresh, Kind, Relisted, compacted, updated};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
@@ -24,7 +24,7 @@ fn click(results: &mut Results, name: &str, pick: Pick) {
 }
 
 fn shown(index: Index) -> Arc<Snapshot> {
-    Arc::new(Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES))
+    Arc::new(Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET))
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn live_updates_keep_the_selection_on_its_files_and_a_new_index_clears_it() {
     assert_eq!(selected(&mut results), ["c"], "b is gone, c is still c");
     click(&mut results, "a", Pick::Range);
     assert_eq!(selected(&mut results), ["a", "c"], "the anchor stayed on c");
-    let (merged, renumbering) = compacted(&next, MAX_NAME_BYTES).expect("fits");
+    let (merged, renumbering) = compacted(&next, NAMES_BUDGET).expect("fits");
     results.replace(shown(merged), Change::Renumbered(&renumbering));
     assert_eq!(selected(&mut results), ["a", "c"], "merged into a new index, same files");
     assert_eq!(results.generation(), 3);

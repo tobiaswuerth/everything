@@ -1,10 +1,11 @@
+use core::char::ToLowercase;
 use core::error::Error;
 use core::fmt;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) const MAX_NAME_BYTES: u32 = u32::MAX;
+pub(crate) const NAMES_BUDGET: u32 = u32::MAX;
 pub(crate) const SEPARATOR: char = '\\';
 const NO_PARENT: u32 = u32::MAX;
 
@@ -82,6 +83,10 @@ pub(crate) struct Names {
 }
 
 impl Names {
+    pub(crate) const fn budget_used(&self) -> usize {
+        if self.folded.len() > self.text.len() { self.folded.len() } else { self.text.len() }
+    }
+
     pub(crate) fn folded(&self, id: EntryId) -> &str {
         let start = self.folded_start(id.slot());
         let end = self.folded_start(id.slot().saturating_add(1)).saturating_sub(1);
@@ -110,10 +115,6 @@ impl Names {
 
     pub(crate) const fn len(&self) -> usize {
         self.text_starts.len().saturating_sub(1)
-    }
-
-    pub(crate) const fn longest_text(&self) -> usize {
-        if self.folded.len() > self.text.len() { self.folded.len() } else { self.text.len() }
     }
 
     pub(crate) fn name(&self, id: EntryId) -> &str {
@@ -164,7 +165,7 @@ pub(crate) struct Index {
 
 impl Index {
     pub(crate) fn empty() -> Self {
-        IndexBuilder::new(MAX_NAME_BYTES).finish()
+        IndexBuilder::new(NAMES_BUDGET).finish()
     }
 
     pub(crate) fn folder(&self, id: EntryId) -> String {
@@ -218,7 +219,16 @@ pub(crate) struct IndexBuilder {
 
 impl IndexBuilder {
     pub(crate) fn finish(self) -> Index {
-        self.index
+        let mut index = self.index;
+        index.dirs.shrink_to_fit();
+        index.modified.shrink_to_fit();
+        index.parents.shrink_to_fit();
+        index.sizes.shrink_to_fit();
+        index.names.folded.shrink_to_fit();
+        index.names.folded_starts.shrink_to_fit();
+        index.names.text.shrink_to_fit();
+        index.names.text_starts.shrink_to_fit();
+        index
     }
 
     pub(crate) const fn index(&self) -> &Index {
@@ -278,16 +288,20 @@ impl IndexBuilder {
         Ok(EntryId(id))
     }
 
-    pub(crate) fn reserve_like(&mut self, other: &Index) {
-        let names = &other.names;
-        self.index.dirs.reserve(other.len());
-        self.index.modified.reserve(other.len());
-        self.index.parents.reserve(other.len());
-        self.index.sizes.reserve(other.len());
-        self.index.names.folded.reserve(names.folded.len());
-        self.index.names.folded_starts.reserve(other.len());
-        self.index.names.text.reserve(names.text.len());
-        self.index.names.text_starts.reserve(other.len());
+    pub(crate) fn reserve_like(&mut self, sources: &[&Index]) {
+        let total = |size: fn(&Index) -> usize| -> usize {
+            sources.iter().map(|&source| size(source)).fold(0, usize::saturating_add)
+        };
+        let entries = total(Index::len);
+        let index = &mut self.index;
+        index.dirs.reserve_exact(entries);
+        index.modified.reserve_exact(entries);
+        index.parents.reserve_exact(entries);
+        index.sizes.reserve_exact(entries);
+        index.names.folded.reserve_exact(total(|source| source.names.folded.len()));
+        index.names.folded_starts.reserve_exact(entries);
+        index.names.text.reserve_exact(total(|source| source.names.text.len()));
+        index.names.text_starts.reserve_exact(entries);
     }
 }
 
@@ -334,8 +348,21 @@ pub(crate) fn fold(text: &str) -> String {
 
 fn folded_chars(text: &str) -> impl Iterator<Item = char> + '_ {
     text.chars()
-        .flat_map(char::to_lowercase)
+        .flat_map(folded_char)
         .map(|character| if character == '\0' { char::REPLACEMENT_CHARACTER } else { character })
+}
+
+// Windows compares names by their upper case letters: letters sharing one, like final and medial
+// sigma, are equal. A letter whose upper case takes several letters, like sharp s, stays itself.
+fn folded_char(character: char) -> ToLowercase {
+    if character.is_ascii() {
+        return character.to_lowercase();
+    }
+    let mut upper = character.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(single), None) => single.to_lowercase(),
+        _ => character.to_lowercase(),
+    }
 }
 
 pub(crate) fn widen(value: u32) -> usize {
