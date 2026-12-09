@@ -177,6 +177,13 @@ impl EverythingApp {
 }
 
 impl eframe::App for EverythingApp {
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        let now = Duration::try_from_secs_f64(ctx.input(|input| input.time)).unwrap_or_default();
+        if let Some(wait) = self.controller.poll(now) {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.startup = match self.startup {
             Startup::Shown => Startup::Shown,
@@ -192,10 +199,6 @@ impl eframe::App for EverythingApp {
         if !self.styled {
             theme::install(ui.ctx());
             self.styled = true;
-        }
-        let now = Duration::try_from_secs_f64(ui.input(|input| input.time)).unwrap_or_default();
-        if let Some(wait) = self.controller.poll(now) {
-            ui.ctx().request_repaint_after(wait);
         }
         theme::apply(ui.ctx(), self.controller.settings().theme());
         let bar = theme::bar(ui);
