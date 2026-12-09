@@ -1,21 +1,14 @@
 use std::fs;
-use std::io;
-use std::path::Path;
 
 use super::SettingsStore;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
-use crate::test_support::{tree, write_tree};
+use crate::test_support::{tree, write_file};
 
 fn custom() -> Settings {
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.roots_mut() = "D:\\data".to_owned();
     *draft.exclude_names_mut() = "*.tmp".to_owned();
     draft.parse().expect("valid")
-}
-
-fn overwrite(path: &Path, bytes: &[u8]) {
-    let mut file = fs::File::create(path).expect("open");
-    io::Write::write_all(&mut file, bytes).expect("write");
 }
 
 #[test]
@@ -46,8 +39,7 @@ fn saved_settings_load_back_and_leave_no_temporary_files() {
 #[test]
 fn missing_keys_take_their_defaults() {
     let dir = tree(&[]);
-    write_tree(dir.path(), &["settings.toml"]);
-    drop(fs::File::create(dir.path().join("settings.toml")).expect("truncate"));
+    write_file(&dir.path().join("settings.toml"), b"");
     assert_eq!(SettingsStore::in_dir(dir.path()).load().expect("loads"), Settings::default());
 }
 
@@ -80,7 +72,7 @@ fn the_theme_is_stored_by_name_and_unknown_names_are_rejected() {
     store.save(&draft.parse().expect("valid")).expect("saves");
     let text = fs::read_to_string(dir.path().join("settings.toml")).expect("readable");
     assert!(text.contains("theme = \"dark\""), "{text}");
-    overwrite(&dir.path().join("settings.toml"), b"theme = \"purple\"\n");
+    write_file(&dir.path().join("settings.toml"), b"theme = \"purple\"\n");
     let error = store.load().expect_err("unknown theme").to_string();
     assert!(error.contains("fix or delete it"), "{error}");
 }
@@ -91,7 +83,7 @@ fn a_file_that_does_not_load_is_never_overwritten() {
     let store = SettingsStore::in_dir(dir.path());
     let path = dir.path().join("settings.toml");
     let broken = b"# my notes\nroots = [\"D:\\\\x\"\ntheme = \"dark\"\n";
-    overwrite(&path, broken);
+    write_file(&path, broken);
     let error = store.save(&custom()).expect_err("saving would lose the file").to_string();
     assert!(error.contains("settings.toml is not valid; fix or delete it"), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), broken);
@@ -103,7 +95,7 @@ fn a_file_that_does_not_load_is_never_overwritten() {
 #[test]
 fn unknown_keys_are_reported_by_name() {
     let dir = tree(&[]);
-    overwrite(&dir.path().join("settings.toml"), b"exclude_name = [\"*.tmp\"]\n");
+    write_file(&dir.path().join("settings.toml"), b"exclude_name = [\"*.tmp\"]\n");
     let error = SettingsStore::in_dir(dir.path()).load().expect_err("a typo").to_string();
     assert!(error.contains("unknown field `exclude_name`"), "{error}");
 }

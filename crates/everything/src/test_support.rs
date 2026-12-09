@@ -105,6 +105,11 @@ pub(crate) fn tree(entries: &[&str]) -> TempDir {
     root
 }
 
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) {
+    let mut file = fs::File::create(path).expect("create file");
+    io::Write::write_all(&mut file, bytes).expect("write file");
+}
+
 pub(crate) fn write_tree(root: &Path, entries: &[&str]) {
     for entry in entries {
         let path = root.join(entry.trim_end_matches('/'));
@@ -112,8 +117,7 @@ pub(crate) fn write_tree(root: &Path, entries: &[&str]) {
             fs::create_dir_all(&path).expect("create folder");
         } else {
             fs::create_dir_all(path.parent().expect("files have a folder")).expect("create folder");
-            let mut file = fs::File::create(&path).expect("create file");
-            io::Write::write_all(&mut file, entry.as_bytes()).expect("write file");
+            write_file(&path, entry.as_bytes());
         }
     }
 }

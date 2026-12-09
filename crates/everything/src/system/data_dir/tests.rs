@@ -1,10 +1,9 @@
 use core::iter;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{random_suffix, resolve};
-use crate::test_support::write_tree;
+use crate::test_support::{write_file, write_tree};
 
 const MARKER: &str = ".everything-index";
 
@@ -97,7 +96,7 @@ fn giving_up_after_many_taken_names_is_an_error() {
 fn an_unusable_appdata_folder_is_an_error() {
     let appdata = tempfile::tempdir().expect("temporary folder");
     let file = appdata.path().join("not-a-folder");
-    drop(fs::File::create(&file).expect("create"));
+    write_file(&file, b"");
     drop(resolved(&file, &["a"]).expect_err("a file is no folder"));
     drop(resolved(&appdata.path().join("missing"), &["a"]).expect_err("missing folder"));
 }

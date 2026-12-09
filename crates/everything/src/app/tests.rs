@@ -2,7 +2,6 @@ use core::cell::RefCell;
 use core::error::Error;
 use core::iter;
 use std::ffi::OsString;
-use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,6 +9,7 @@ use std::process::ExitCode;
 use super::cli::Start;
 use super::{Outputs, run};
 use crate::system::store::SettingsStore;
+use crate::test_support::write_file;
 
 struct Closed;
 
@@ -70,7 +70,7 @@ fn without_arguments_the_window_opens_with_the_data_folder() {
 fn a_data_folder_that_cannot_be_prepared_is_an_error() {
     let appdata = tempfile::tempdir().expect("temporary folder");
     let file = appdata.path().join("file");
-    drop(fs::File::create(&file).expect("create"));
+    write_file(&file, b"");
     let started = start(&[], file.to_str(), &Ok(()));
     assert!(same(started.code, ExitCode::FAILURE));
     assert!(

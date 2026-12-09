@@ -1,5 +1,4 @@
 use core::time::Duration;
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::mpsc;
@@ -9,7 +8,7 @@ use super::{Controller, Job, Spawner, ThreadSpawner};
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::store::SettingsStore;
-use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_tree};
+use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_file, write_tree};
 
 #[derive(Debug)]
 struct DroppingSpawner;
@@ -144,8 +143,7 @@ fn invalid_patterns_in_the_file_stop_the_scan_with_a_message() {
     let data = tree(&[]);
     write_tree(data.path(), &["appdata/"]);
     let path = data.path().join("appdata").join("settings.toml");
-    let mut file = fs::File::create(path).expect("create");
-    io::Write::write_all(&mut file, b"exclude_names = [\"[\"]\n").expect("write");
+    write_file(&path, b"exclude_names = [\"[\"]\n");
     let store = SettingsStore::in_dir(&data.path().join("appdata"));
     let controller = Controller::new(store, Box::new(InlineSpawner), MAX_NAME_BYTES);
     assert!(controller.message().is_some_and(|message| message.starts_with("invalid pattern")));

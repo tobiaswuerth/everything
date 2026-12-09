@@ -1,5 +1,4 @@
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
@@ -15,7 +14,7 @@ use crate::app::format::Formatter;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::store::SettingsStore;
-use crate::test_support::{HeldSpawner, InlineSpawner, tree};
+use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_file};
 
 const NAMES_LABEL: &str = "Excluded names (globs such as .venv or *.tmp)";
 
@@ -200,9 +199,7 @@ fn saving_over_a_settings_file_that_does_not_load_is_refused() {
     let path = dir.path().join("appdata").join("settings.toml");
     fs::create_dir_all(dir.path().join("appdata")).expect("folder");
     let broken = "# my notes\nroots = [\"D:\\\\x\"\n";
-    fs::File::create(&path)
-        .and_then(|mut file| io::Write::write_all(&mut file, broken.as_bytes()))
-        .expect("write");
+    write_file(&path, broken.as_bytes());
     let mut harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
     let complaint = "is not valid; fix or delete it";
     assert_eq!(harness.query_all_by_label_contains(complaint).count(), 1, "the status bar says so");
