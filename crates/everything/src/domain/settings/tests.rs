@@ -1,7 +1,7 @@
 use alloc::collections::BTreeSet;
 use core::time::Duration;
 
-use super::{Settings, SettingsDraft, Theme};
+use super::{Roots, Settings, SettingsDraft, Theme};
 
 fn owned(items: &[&str]) -> Vec<String> {
     items.iter().map(|&item| item.to_owned()).collect()
@@ -11,7 +11,7 @@ fn scanning(roots: &[&str], names: &[&str], paths: &[&str], theme: Theme) -> Set
     Settings {
         exclude_names: owned(names),
         exclude_paths: owned(paths),
-        roots: owned(roots),
+        roots: Roots(owned(roots)),
         theme,
         ..Settings::default()
     }
@@ -134,4 +134,20 @@ fn closing_the_window_keeps_it_running_in_the_tray_by_default_and_can_be_turned_
     assert!(!off.close_to_tray());
     assert!(off.scans_like(&settings), "closing behaviour does not change what is scanned");
     assert_eq!(SettingsDraft::new(&off).parse(), Ok(off));
+}
+
+#[test]
+fn folders_to_index_must_be_full_paths() {
+    let parsed = |roots: &str| {
+        let mut draft = SettingsDraft::new(&Settings::default());
+        *draft.roots_mut() = roots.to_owned();
+        draft.parse()
+    };
+    for wrong in ["docs", "C:relative", "\\rooted", "C:\\a\0b"] {
+        let error = parsed(wrong).expect_err("not a full path").to_string();
+        assert!(error.contains("must be a full path such as D:\\Data"), "{error}");
+        assert!(error.contains(&wrong.escape_debug().to_string()), "{error}");
+    }
+    let right = parsed("D:\\\nD:\\Data\n\\\\server\\share\\docs\nD:/Data").expect("full paths");
+    assert_eq!(right.roots().len(), 4);
 }

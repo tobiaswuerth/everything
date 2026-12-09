@@ -39,7 +39,7 @@ Click **Settings** to edit, one entry per line:
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| Folders to index | Roots to scan; repeated or nested folders are scanned once | all drives `C:` to `Z:` |
+| Folders to index | Full paths of the roots to scan, such as `D:\Data`; repeated or nested folders are scanned once | all drives `C:` to `Z:` |
 | Excluded names | Globs matched against each file and folder name | `.venv`, `__pycache__`, `node_modules` |
 | Excluded paths | Globs matched against full paths | none |
 | Rescan every N minutes | Where live updates are unavailable, scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |

@@ -2,6 +2,7 @@ use core::error::Error;
 use core::ops::RangeInclusive;
 use core::time::Duration;
 use core::{fmt, iter};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,7 @@ pub(crate) enum Theme {
 pub(crate) enum DraftError {
     Minutes(MinutesError),
     Pattern(PatternError),
+    Root(RootError),
 }
 
 impl fmt::Display for DraftError {
@@ -33,6 +35,7 @@ impl fmt::Display for DraftError {
         match self {
             Self::Minutes(error) => error.fmt(formatter),
             Self::Pattern(error) => error.fmt(formatter),
+            Self::Root(error) => error.fmt(formatter),
         }
     }
 }
@@ -48,6 +51,12 @@ impl From<MinutesError> for DraftError {
 impl From<PatternError> for DraftError {
     fn from(error: PatternError) -> Self {
         Self::Pattern(error)
+    }
+}
+
+impl From<RootError> for DraftError {
+    fn from(error: RootError) -> Self {
+        Self::Root(error)
     }
 }
 
@@ -67,6 +76,32 @@ impl Error for MinutesError {}
 #[serde(try_from = "u32")]
 struct Minutes(u32);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RootError(String);
+
+impl fmt::Display for RootError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let root = self.0.escape_debug();
+        write!(formatter, "the folder to index \"{root}\" must be a full path such as D:\\Data")
+    }
+}
+
+impl Error for RootError {}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<String>")]
+struct Roots(Vec<String>);
+
+impl TryFrom<Vec<String>> for Roots {
+    type Error = RootError;
+
+    fn try_from(roots: Vec<String>) -> Result<Self, RootError> {
+        let full = |root: &String| Path::new(root).is_absolute() && !root.contains('\0');
+        let wrong = roots.iter().find(|root| !full(root)).cloned();
+        wrong.map_or(Ok(Self(roots)), |root| Err(RootError(root)))
+    }
+}
+
 impl TryFrom<u32> for Minutes {
     type Error = MinutesError;
 
@@ -83,7 +118,7 @@ pub(crate) struct Settings {
     exclude_paths: Vec<String>,
     rescan: bool,
     rescan_minutes: Minutes,
-    roots: Vec<String>,
+    roots: Roots,
     theme: Theme,
 }
 
@@ -95,7 +130,7 @@ impl Default for Settings {
             exclude_paths: Vec::new(),
             rescan: true,
             rescan_minutes: Minutes(DEFAULT_RESCAN_MINUTES),
-            roots: Vec::new(),
+            roots: Roots::default(),
             theme: Theme::default(),
         }
     }
@@ -111,7 +146,7 @@ impl Settings {
     }
 
     pub(crate) fn roots(&self) -> &[String] {
-        &self.roots
+        &self.roots.0
     }
 
     pub(crate) fn rules(&self) -> Result<ExcludeRules, PatternError> {
@@ -119,7 +154,7 @@ impl Settings {
     }
 
     pub(crate) fn scan_key(&self) -> String {
-        [&self.roots, &self.exclude_names, &self.exclude_paths]
+        [&self.roots.0, &self.exclude_names, &self.exclude_paths]
             .into_iter()
             .flat_map(|list| {
                 let items = list.iter().map(|item| format!("{}:{item}", item.len()));
@@ -169,7 +204,7 @@ impl SettingsDraft {
             exclude_paths: settings.exclude_paths.join("\n"),
             rescan: settings.rescan,
             rescan_minutes: settings.rescan_minutes.0,
-            roots: settings.roots.join("\n"),
+            roots: settings.roots.0.join("\n"),
             theme: settings.theme,
         }
     }
@@ -181,7 +216,7 @@ impl SettingsDraft {
             exclude_paths: lines(&self.exclude_paths),
             rescan: self.rescan,
             rescan_minutes: Minutes::try_from(self.rescan_minutes)?,
-            roots: lines(&self.roots),
+            roots: Roots::try_from(lines(&self.roots))?,
             theme: self.theme,
         };
         drop(settings.rules()?);

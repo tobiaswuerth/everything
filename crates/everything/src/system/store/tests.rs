@@ -189,3 +189,12 @@ fn a_rescan_interval_out_of_range_in_the_file_is_reported() {
     let message = error.to_string();
     assert!(message.contains("the rescan interval must be 1 to 1440 minutes, not 0"), "{message}");
 }
+
+#[test]
+fn a_folder_to_index_that_is_no_full_path_in_the_file_is_reported() {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), b"roots = ['docs']\n");
+    let error = SettingsStore::in_dir(dir.path()).load().expect_err("relative").to_string();
+    assert!(error.contains("fix or delete it"), "{error}");
+    assert!(error.contains("must be a full path such as D:\\Data"), "{error}");
+}
