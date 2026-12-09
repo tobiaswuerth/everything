@@ -305,7 +305,8 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
             let platform =
                 Platform { desktop: Box::new(Explorer::new()), tray: tray.ok().map(boxed) };
             let watcher = Box::new(NotifyWatcher::new(wake));
-            let indexer = Indexer::new(cache, Box::new(ThreadSpawner), watcher, MAX_NAME_BYTES);
+            let indexer =
+                Indexer::new(cache, Box::new(ThreadSpawner::new()?), watcher, MAX_NAME_BYTES);
             let controller = Controller::new(store, indexer);
             let formatter = Formatter::system();
             let app = EverythingApp::new(controller, layout_store, formatter, start, platform);

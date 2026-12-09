@@ -208,7 +208,12 @@ fn really_watched(data: &Path) -> (Controller, Receiver<()>) {
         let _: Option<()> = signal.send(()).ok();
     });
     let watcher = Box::new(NotifyWatcher::new(wake));
-    let indexer = Indexer::new(cache(data), Box::new(ThreadSpawner), watcher, MAX_NAME_BYTES);
+    let indexer = Indexer::new(
+        cache(data),
+        Box::new(ThreadSpawner::new().expect("threads")),
+        watcher,
+        MAX_NAME_BYTES,
+    );
     (Controller::new(store, indexer), woken)
 }
 
