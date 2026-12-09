@@ -171,11 +171,23 @@ fn more_than_ten_thousand_exclude_patterns_in_a_list_are_rejected() {
 }
 
 #[test]
-fn exclude_lists_of_more_than_200_000_characters_are_rejected() {
-    let full = vec!["[a-z]".repeat(200); 200].join("\n");
+fn exclude_lists_of_more_than_100_000_characters_are_rejected() {
+    let full = vec!["[a-z]".repeat(200); 100].join(
+        "
+",
+    );
     drop(excluding(&full, "").expect("at the limit"));
-    let expected = "the excluded names hold 200001 characters; remove some, at most 200000 fit";
-    assert_eq!(excluding(&format!("{full}\nx"), ""), Err(expected.to_owned()));
+    let expected = "the excluded names hold 100001 characters; remove some, at most 100000 fit";
+    assert_eq!(
+        excluding(
+            &format!(
+                "{full}
+x"
+            ),
+            ""
+        ),
+        Err(expected.to_owned())
+    );
 }
 
 #[test]
