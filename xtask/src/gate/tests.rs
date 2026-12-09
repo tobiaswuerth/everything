@@ -214,3 +214,23 @@ fn a_closed_output_is_an_error() {
     let checked = execute(Task::Check, &mut FakeShell::default(), root.path(), &mut BrokenWriter);
     assert_eq!(checked, Err("closed".to_owned()));
 }
+
+#[test]
+fn the_coverage_folder_is_marked_as_a_cache_so_stale_binaries_can_be_cleaned() {
+    let root = workspace();
+    let mut shell = FakeShell::smoke_ready();
+    assert_eq!(execute(Task::Coverage, &mut shell, root.path(), &mut Vec::new()), Ok(()));
+    let tag = fs::read_to_string(root.path().join("target/coverage/CACHEDIR.TAG")).expect("tag");
+    assert!(tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"), "{tag}");
+}
+
+#[test]
+fn a_coverage_folder_that_cannot_be_marked_stops_coverage() {
+    let root = workspace();
+    fs::create_dir_all(root.path().join("target")).expect("target");
+    write_file(&root.path().join("target/coverage"), b"");
+    let mut shell = FakeShell::smoke_ready();
+    let outcome = execute(Task::Coverage, &mut shell, root.path(), &mut Vec::new());
+    assert!(outcome.is_err_and(|error| error.contains("coverage")), "a clear error");
+    assert_eq!(names(&shell), ["capture coverage environment"], "nothing is cleaned or built");
+}

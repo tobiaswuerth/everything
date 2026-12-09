@@ -1,5 +1,5 @@
-use std::fs;
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -10,6 +10,7 @@ use crate::smoke;
 #[cfg(test)]
 mod tests;
 
+const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# Build output of the gate's coverage run; cargo clean may delete it.\n";
 const COVERAGE_TARGET: &str = "target/coverage";
 const PROPTEST_SEED: &str = "20261209";
 const REPORT_ARGS: [&str; 7] = [
@@ -80,9 +81,10 @@ fn coverage(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(
             .with_env("CARGO_TARGET_DIR", &target_text),
     )?;
     let instrument = Instrument { environment: parse_environment(&listing), target: target_text };
+    mark_cache_dir(&target)?;
     let home = fresh_dir(&gate_dir(root, "home"))?;
     let steps = [
-        cargo("coverage clean", &["llvm-cov", "clean", "--profraw-only"]),
+        cargo("coverage clean", &["llvm-cov", "clean", "--workspace"]),
         cargo("coverage build", &["build", "--workspace", "--locked", "--bins"]),
         tests_step(&home),
     ];
@@ -218,6 +220,14 @@ pub(crate) fn parse_environment(listing: &str) -> Vec<(String, String)> {
 
 const fn identity(step: Step) -> Step {
     step
+}
+
+fn mark_cache_dir(target: &Path) -> Result<(), String> {
+    let tag = target.join("CACHEDIR.TAG");
+    let problem =
+        |error: io::Error| format!("could not mark {} as a cache: {error}", tag.display());
+    fs::create_dir_all(target).map_err(problem)?;
+    File::create(&tag).and_then(|mut file| file.write_all(CACHE_TAG.as_bytes())).map_err(problem)
 }
 
 fn gate_dir(root: &Path, name: &str) -> PathBuf {
