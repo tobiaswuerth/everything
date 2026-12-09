@@ -172,6 +172,9 @@ fn short_aliases_in_reported_paths_become_long_names() {
     assert_eq!(long_form(&tilde), tilde, "a real name with a tilde stays");
     let gone = data.join("GONE~1").join("z.txt");
     assert_eq!(long_form(&gone), gone, "an alias that no longer exists stays");
+    junction(&data.join("plain-link"), &data.join("a~b"));
+    let linked = data.join("plain-link").join("y.txt");
+    assert_eq!(long_form(&linked), linked, "only names with a tilde are looked up");
 }
 
 #[test]
