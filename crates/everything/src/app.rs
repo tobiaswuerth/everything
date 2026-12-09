@@ -1,6 +1,7 @@
 pub(crate) mod cli;
 pub(crate) mod controller;
 mod format;
+pub(crate) mod indexer;
 mod results;
 mod selection;
 mod ui;

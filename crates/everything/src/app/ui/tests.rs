@@ -13,10 +13,11 @@ use egui_kittest::kittest::Queryable as _;
 use super::EverythingApp;
 use crate::app::cli::Start;
 use crate::app::controller::Controller;
-use crate::app::controller::Spawner;
 use crate::app::format::Formatter;
+use crate::app::indexer::Spawner;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
+use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::test_support::{HeldSpawner, InlineSpawner, RecordingDesktop, tree};
 
@@ -49,7 +50,8 @@ fn app_with_desktop(
     start: Start,
     desktop: RecordingDesktop,
 ) -> EverythingApp {
-    let controller = Controller::new(store(dir), spawner, MAX_NAME_BYTES);
+    let cache = IndexCache::in_dir(&dir.join("appdata"));
+    let controller = Controller::new(store(dir), cache, spawner, MAX_NAME_BYTES);
     let layouts = LayoutStore::in_dir(&dir.join("appdata"));
     EverythingApp::new(controller, layouts, Formatter::utc(), start, Box::new(desktop))
 }
@@ -195,8 +197,24 @@ fn progress_is_shown_while_indexing_and_results_replace_it() {
     prepare(dir.path(), &[&dir.path().join("data")]);
     let spawner = HeldSpawner::default();
     let mut harness = open_with(dir.path(), Box::new(spawner.clone()));
-    assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)");
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(2 jobs)", "loading and scanning");
     assert!(harness.query_by_label("Indexing\u{2026} 0 entries so far").is_some());
+    spawner.run_all();
+    settle(&mut harness);
+    assert!(harness.query_by_label("6 objects").is_some());
+}
+
+#[test]
+fn a_saved_index_is_listed_while_the_scan_updates_it() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    drop(open(dir.path()));
+    let spawner = HeldSpawner::default();
+    let mut harness = open_with(dir.path(), Box::new(spawner.clone()));
+    spawner.run(0);
+    settle(&mut harness);
+    let updating = "6 objects | updating the index\u{2026} 0 entries so far";
+    assert!(harness.query_by_label(updating).is_some());
     spawner.run_all();
     settle(&mut harness);
     assert!(harness.query_by_label("6 objects").is_some());

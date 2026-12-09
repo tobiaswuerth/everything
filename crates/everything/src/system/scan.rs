@@ -68,6 +68,10 @@ impl ScanReport {
     pub(crate) fn into_parts(self) -> (Index, Vec<String>) {
         (self.index, self.unreadable)
     }
+
+    pub(crate) const fn new(index: Index, unreadable: Vec<String>) -> Self {
+        Self { index, unreadable }
+    }
 }
 
 #[derive(Debug)]

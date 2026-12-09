@@ -1,48 +1,18 @@
-use alloc::sync::Arc;
-use core::fmt;
-use std::io;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
-
+use super::indexer::{Indexer, Spawner, Update};
 use super::results::Results;
-use crate::domain::order::Catalog;
 use crate::domain::settings::Settings;
-use crate::system::roots::roots_or_drives;
-use crate::system::scan::{Progress, ScanError, ScanReport, scan};
+use crate::system::cache::IndexCache;
 use crate::system::store::{SettingsStore, StoreError};
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) type Job = Box<dyn FnOnce() + Send>;
-
-pub(crate) trait Spawner: fmt::Debug {
-    fn spawn(&self, job: Job) -> io::Result<()>;
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ThreadSpawner;
-
-impl Spawner for ThreadSpawner {
-    fn spawn(&self, job: Job) -> io::Result<()> {
-        thread::Builder::new().name("scan".to_owned()).spawn(job).map(|_detached| ())
-    }
-}
-
-#[derive(Debug)]
-struct RunningScan {
-    outcome: Receiver<Result<ScanReport, ScanError>>,
-    progress: Arc<Progress>,
-}
-
 #[derive(Debug)]
 pub(crate) struct Controller {
+    indexer: Indexer,
     message: Option<String>,
-    name_limit: u32,
     results: Results,
-    scan: Option<RunningScan>,
     settings: Settings,
-    spawner: Box<dyn Spawner>,
     store: SettingsStore,
     unreadable: Vec<String>,
 }
@@ -59,52 +29,51 @@ impl Controller {
         self.settings = next;
         self.message = None;
         if rescan {
-            self.start_scan();
+            self.start_scan(false);
         }
         outcome
+    }
+
+    pub(crate) const fn indexer(&self) -> &Indexer {
+        &self.indexer
     }
 
     pub(crate) fn message(&self) -> Option<&str> {
         self.message.as_deref()
     }
 
-    pub(crate) fn new(store: SettingsStore, spawner: Box<dyn Spawner>, name_limit: u32) -> Self {
+    pub(crate) fn new(
+        store: SettingsStore,
+        cache: IndexCache,
+        spawner: Box<dyn Spawner>,
+        name_limit: u32,
+    ) -> Self {
         let (settings, message) = match store.load() {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
         };
         let mut controller = Self {
+            indexer: Indexer::new(cache, spawner, name_limit),
             message,
-            name_limit,
             results: Results::new(),
-            scan: None,
             settings,
-            spawner,
             store,
             unreadable: Vec::new(),
         };
-        controller.start_scan();
+        controller.start_scan(true);
         controller
     }
 
     pub(crate) fn poll(&mut self) {
-        let Some(running) = self.scan.as_ref() else {
-            return;
-        };
-        match running.outcome.try_recv() {
-            Err(TryRecvError::Empty) => return,
-            Ok(Ok(report)) => {
-                let (index, unreadable) = report.into_parts();
-                self.results.replace_catalog(Catalog::new(index));
-                self.unreadable = unreadable;
-            }
-            Ok(Err(error)) => self.message = Some(error.to_string()),
-            Err(TryRecvError::Disconnected) => {
-                self.message =
-                    Some("the scan stopped unexpectedly; change a setting to retry".to_owned());
+        while let Some(update) = self.indexer.next() {
+            match update {
+                Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
+                Update::Found { catalog, fresh: _, unreadable } => {
+                    self.results.replace_catalog(catalog);
+                    self.unreadable = unreadable;
+                }
             }
         }
-        self.scan = None;
     }
 
     pub(crate) const fn results(&self) -> &Results {
@@ -115,48 +84,17 @@ impl Controller {
         &mut self.results
     }
 
-    pub(crate) fn scanned(&self) -> Option<u64> {
-        self.scan.as_ref().map(|running| running.progress.entries())
-    }
-
     pub(crate) const fn settings(&self) -> &Settings {
         &self.settings
     }
 
-    fn start_scan(&mut self) {
-        if let Some(previous) = self.scan.take() {
-            previous.progress.cancel();
-        }
-        let rules = match self.settings.rules() {
-            Ok(rules) => rules,
-            Err(error) => {
-                self.message = Some(error.to_string());
-                return;
-            }
-        };
-        let roots = roots_or_drives(self.settings.roots());
-        let limit = self.name_limit;
-        let progress = Arc::new(Progress::default());
-        let shared = Arc::clone(&progress);
-        let (sender, outcome) = mpsc::channel();
-        let job: Job = Box::new(move || {
-            let _: Option<()> = sender.send(scan(&roots, &rules, &shared, limit)).ok();
-        });
-        match self.spawner.spawn(job) {
-            Ok(()) => self.scan = Some(RunningScan { outcome, progress }),
-            Err(error) => self.message = Some(format!("could not start the scan: {error}")),
+    fn start_scan(&mut self, load: bool) {
+        if let Err(message) = self.indexer.start(&self.settings, load) {
+            self.message = Some(message);
         }
     }
 
     pub(crate) fn unreadable(&self) -> &[String] {
         &self.unreadable
-    }
-}
-
-impl Drop for Controller {
-    fn drop(&mut self) {
-        if let Some(running) = self.scan.as_ref() {
-            running.progress.cancel();
-        }
     }
 }

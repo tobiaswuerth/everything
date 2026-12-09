@@ -8,11 +8,13 @@ use std::path::Path;
 use eframe::egui::{self, CentralPanel, Context, Panel, TextEdit, Ui, ViewportCommand};
 
 use super::cli::Start;
-use super::controller::{Controller, ThreadSpawner};
+use super::controller::Controller;
 use super::format::{Formatter, count};
+use super::indexer::ThreadSpawner;
 use super::selection::Selection;
 use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
+use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
 use crate::system::fonts;
 use crate::system::store::{LayoutStore, SettingsStore};
@@ -140,10 +142,17 @@ impl EverythingApp {
     }
 
     fn status_bar(&self, ui: &mut Ui) {
-        let mut parts = vec![self.controller.scanned().map_or_else(
-            || format!("{} objects", count(self.controller.results().rows().len())),
-            |entries| format!("Indexing\u{2026} {} entries so far", count(entries)),
-        )];
+        let results = self.controller.results();
+        let shown = format!("{} objects", count(results.rows().len()));
+        let mut parts = match (self.controller.indexer().scanned(), results.generation()) {
+            (None, _) => vec![shown],
+            (Some(entries), 0) => {
+                vec![format!("Indexing\u{2026} {} entries so far", count(entries))]
+            }
+            (Some(entries), _) => {
+                vec![shown, format!("updating the index\u{2026} {} entries so far", count(entries))]
+            }
+        };
         let unreadable = self.controller.unreadable();
         if !unreadable.is_empty() {
             parts.push(format!("{} not readable", count(unreadable.len())));
@@ -183,7 +192,7 @@ impl eframe::App for EverythingApp {
         }
         self.controller.poll();
         theme::apply(ui.ctx(), self.controller.settings().theme());
-        if self.controller.scanned().is_some() {
+        if self.controller.indexer().busy() {
             ui.ctx().request_repaint_after(SCAN_REPAINT);
         }
         let bar = theme::bar(ui);
@@ -236,6 +245,7 @@ fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilde
 pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
     let store = SettingsStore::in_dir(dir);
     let layout_store = LayoutStore::in_dir(dir);
+    let cache = IndexCache::in_dir(dir);
     let viewport = placed(
         egui::ViewportBuilder::default().with_title(APP_NAME).with_inner_size([960.0, 600.0]),
         start,
@@ -247,7 +257,8 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
         Box::new(move |creation| {
             let (files, font_problem) = fonts::windows_fonts().into_parts();
             theme::install_fonts(&creation.egui_ctx, files);
-            let controller = Controller::new(store, Box::new(ThreadSpawner), MAX_NAME_BYTES);
+            let spawner = Box::new(ThreadSpawner);
+            let controller = Controller::new(store, cache, spawner, MAX_NAME_BYTES);
             let desktop = Box::new(Explorer::new());
             let formatter = Formatter::system();
             let app = EverythingApp::new(controller, layout_store, formatter, start, desktop);

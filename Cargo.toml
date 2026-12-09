@@ -88,3 +88,5 @@ separated_literal_suffix = "allow"
 single_call_fn = "allow"
 # Contradicts rest_pattern_accessible_field, which is kept: naming every field shows a new field in each pattern.
 unneeded_field_pattern = "allow"
+# Contradicts big_endian_bytes and host_endian_bytes, which are kept: together they forbid every byte order, and the index file needs one.
+little_endian_bytes = "allow"

@@ -1,3 +1,5 @@
+use core::iter;
+
 use serde::{Deserialize, Serialize};
 
 use super::filter::{ExcludeRules, PatternError};
@@ -44,10 +46,19 @@ impl Settings {
         ExcludeRules::new(&self.exclude_names, &self.exclude_paths)
     }
 
+    pub(crate) fn scan_key(&self) -> String {
+        [&self.roots, &self.exclude_names, &self.exclude_paths]
+            .into_iter()
+            .flat_map(|list| {
+                let items = list.iter().map(|item| format!("{}:{item}", item.len()));
+                iter::once(list.len().to_string()).chain(items)
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub(crate) fn scans_like(&self, other: &Self) -> bool {
-        self.roots == other.roots
-            && self.exclude_names == other.exclude_names
-            && self.exclude_paths == other.exclude_paths
+        self.scan_key() == other.scan_key()
     }
 
     pub(crate) const fn theme(&self) -> Theme {

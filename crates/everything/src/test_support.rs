@@ -10,7 +10,7 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-use crate::app::controller::{Job, Spawner};
+use crate::app::indexer::{Job, Spawner};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
 use crate::system::desktop::Desktop;
 
@@ -32,6 +32,11 @@ pub(crate) struct HeldSpawner {
 }
 
 impl HeldSpawner {
+    pub(crate) fn run(&self, position: usize) {
+        let job = self.jobs.borrow_mut().remove(position);
+        job();
+    }
+
     pub(crate) fn run_all(&self) {
         let jobs: Vec<Job> = self.jobs.borrow_mut().drain(..).collect();
         for job in jobs {

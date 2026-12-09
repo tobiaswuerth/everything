@@ -1,10 +1,12 @@
+use alloc::sync::Arc;
+
 use crate::domain::index::{EntryId, Index};
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::search::{Query, sorted};
 
 #[derive(Debug)]
 pub(crate) struct Results {
-    catalog: Catalog,
+    catalog: Arc<Catalog>,
     column: Column,
     direction: Direction,
     generation: u64,
@@ -14,7 +16,7 @@ pub(crate) struct Results {
 }
 
 impl Results {
-    pub(crate) const fn catalog(&self) -> &Catalog {
+    pub(crate) fn catalog(&self) -> &Catalog {
         &self.catalog
     }
 
@@ -24,7 +26,7 @@ impl Results {
 
     pub(crate) fn new() -> Self {
         Self {
-            catalog: Catalog::new(Index::empty()),
+            catalog: Arc::new(Catalog::new(Index::empty())),
             column: Column::Name,
             direction: Direction::Ascending,
             generation: 0,
@@ -43,7 +45,7 @@ impl Results {
         self.rows = sorted(&self.catalog, &self.matches, self.column, self.direction);
     }
 
-    pub(crate) fn replace_catalog(&mut self, catalog: Catalog) {
+    pub(crate) fn replace_catalog(&mut self, catalog: Arc<Catalog>) {
         self.catalog = catalog;
         self.generation = self.generation.saturating_add(1);
         self.refresh_matches();

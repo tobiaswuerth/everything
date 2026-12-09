@@ -31,6 +31,10 @@ impl Error for BuildError {}
 pub(crate) struct EntryId(u32);
 
 impl EntryId {
+    pub(crate) const fn from_raw(raw: u32) -> Self {
+        Self(raw)
+    }
+
     pub(crate) const fn raw(self) -> u32 {
         self.0
     }

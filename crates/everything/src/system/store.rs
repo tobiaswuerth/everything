@@ -1,13 +1,13 @@
 use core::error::Error;
 use core::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::process;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::atomic;
 use crate::domain::layout::Layout;
 use crate::domain::settings::Settings;
 
@@ -49,13 +49,12 @@ impl Error for StoreError {}
 
 #[derive(Clone, Debug)]
 struct TomlFile {
-    dir: PathBuf,
     path: PathBuf,
 }
 
 impl TomlFile {
     fn in_dir(dir: &Path, name: &str) -> Self {
-        Self { dir: dir.to_path_buf(), path: dir.join(name) }
+        Self { path: dir.join(name) }
     }
 
     fn io_error(&self, source: io::Error) -> StoreError {
@@ -89,11 +88,7 @@ impl TomlFile {
         T: Serialize,
     {
         let text = toml::to_string(value).map_err(io::Error::other)?;
-        fs::create_dir_all(&self.dir)?;
-        let temporary = self.path.with_extension(format!("toml.{}.tmp", process::id()));
-        write_synced(&temporary, text.as_bytes())
-            .and_then(|()| fs::rename(&temporary, &self.path))
-            .inspect_err(|_| drop(fs::remove_file(&temporary)))
+        atomic::replace(&self.path, |writer| writer.write_all(text.as_bytes()))
     }
 }
 
@@ -137,9 +132,4 @@ impl LayoutStore {
     pub(crate) fn save(&self, layout: &Layout) -> Result<(), StoreError> {
         self.file.write(layout)
     }
-}
-fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }

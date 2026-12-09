@@ -1,4 +1,19 @@
+use alloc::collections::BTreeSet;
+
 use super::{Settings, SettingsDraft, Theme};
+
+fn owned(items: &[&str]) -> Vec<String> {
+    items.iter().map(|&item| item.to_owned()).collect()
+}
+
+fn scanning(roots: &[&str], names: &[&str], paths: &[&str], theme: Theme) -> Settings {
+    Settings {
+        exclude_names: owned(names),
+        exclude_paths: owned(paths),
+        roots: owned(roots),
+        theme,
+    }
+}
 
 #[test]
 fn defaults_index_every_drive_and_skip_tool_caches() {
@@ -55,4 +70,23 @@ fn only_roots_and_exclusions_decide_whether_a_rescan_is_needed() {
     assert!(!base.scans_like(&changed(|draft| *draft.roots_mut() = "X:\\other".to_owned())));
     assert!(!base.scans_like(&changed(|draft| draft.exclude_names_mut().push_str("\n*.tmp"))));
     assert!(!base.scans_like(&changed(|draft| *draft.exclude_paths_mut() = "X:\\tmp".to_owned())));
+}
+
+#[test]
+fn the_scan_key_changes_exactly_when_what_is_scanned_changes() {
+    let base = scanning(&["C:\\a"], &[".venv"], &[], Theme::Light);
+    let restyled = scanning(&["C:\\a"], &[".venv"], &[], Theme::Dark);
+    assert_eq!(base.scan_key(), restyled.scan_key());
+    assert!(base.scans_like(&restyled));
+    let others = [
+        scanning(&["C:\\a", "D:\\"], &[".venv"], &[], Theme::Light),
+        scanning(&["C:\\a"], &[], &[".venv"], Theme::Light),
+        scanning(&[], &["C:\\a", ".venv"], &[], Theme::Light),
+        scanning(&["C:\\a\n1\n5:.venv"], &[], &[], Theme::Light),
+        scanning(&["C:\\a"], &[".venv", ""], &[], Theme::Light),
+    ];
+    let mut keys: Vec<String> = others.iter().map(Settings::scan_key).collect();
+    keys.push(base.scan_key());
+    assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), keys.len(), "{keys:?}");
+    assert!(others.iter().all(|other| !base.scans_like(other)));
 }

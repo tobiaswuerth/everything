@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The index of the last scan is saved in `index.bin` and listed right away on the next start while a fresh scan updates it in the background; the status bar shows the update's progress.
 - Selectable rows (click, Ctrl+click, Shift+click) with a context menu to open an item, show it in Explorer, or copy the names or full paths of the selection. Double-click opens an item.
 - Right-click a column header to show, hide, reorder or reset columns. Column order, visibility and widths are kept in `layout.toml`.
 
@@ -24,6 +25,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- The index of the last scan is saved in `index.bin` and listed right away on the next start while a fresh scan updates it in the background; the status bar shows the update's progress.
 - Selectable rows (click, Ctrl+click, Shift+click) with a context menu to open an item, show it in Explorer, or copy the names or full paths of the selection. Double-click opens an item.
 - Search as you type over file and folder names: case-insensitive, every space-separated term must match, and a term containing `\` or `/` matches the full path.
 - Sortable Name, Path, Size and Date Modified columns; clicking a header again reverses the order.
