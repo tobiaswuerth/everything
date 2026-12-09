@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use super::{Task, execute, main, parse, parse_environment};
-use crate::test_support::FakeShell;
+use crate::test_support::{FakeShell, write_file};
 
 struct BrokenWriter;
 
@@ -28,18 +28,13 @@ fn workspace() -> tempfile::TempDir {
         ("crates/everything/src/main.rs", "fn main() {}\n"),
         ("xtask/src/main.rs", "fn main() {}\n"),
     ] {
-        let full = root.path().join(path);
-        fs::create_dir_all(full.parent().expect("has a folder")).expect("folder");
-        let mut file = fs::File::create(full).expect("create");
-        file.write_all(text.as_bytes()).expect("write");
+        write_file(&root.path().join(path), text.as_bytes());
     }
     root
 }
 
 fn release_build(root: &Path) {
-    let release = root.join("target").join("release");
-    fs::create_dir_all(&release).expect("folder");
-    drop(fs::File::create(release.join("everything.exe")).expect("fake build"));
+    write_file(&root.join("target").join("release").join("everything.exe"), b"");
 }
 
 fn names(shell: &FakeShell) -> Vec<&str> {

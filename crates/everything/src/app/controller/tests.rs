@@ -9,7 +9,7 @@ use super::{Controller, Job, Spawner, ThreadSpawner};
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::store::SettingsStore;
-use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_file, write_tree};
+use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_file};
 
 #[derive(Debug)]
 struct DroppingSpawner;
@@ -142,7 +142,6 @@ fn broken_settings_files_are_reported_and_defaults_used() {
 #[test]
 fn invalid_patterns_in_the_file_stop_the_scan_with_a_message() {
     let data = tree(&[]);
-    write_tree(data.path(), &["appdata/"]);
     let path = data.path().join("appdata").join("settings.toml");
     write_file(&path, b"exclude_names = [\"[\"]\n");
     let store = SettingsStore::in_dir(&data.path().join("appdata"));
@@ -195,7 +194,7 @@ fn changing_only_the_theme_saves_without_rescanning() {
 
 #[test]
 fn settings_fixed_by_hand_while_running_are_adopted_instead_of_overwritten() {
-    let data = tree(&["files/a.txt", "appdata/"]);
+    let data = tree(&["files/a.txt"]);
     let path = data.path().join("appdata").join("settings.toml");
     write_file(&path, b"roots = [\"unclosed\"\n");
     let store = SettingsStore::in_dir(&data.path().join("appdata"));

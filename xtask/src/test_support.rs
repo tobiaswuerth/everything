@@ -1,5 +1,8 @@
 use core::time::Duration;
 use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::Path;
 
 use crate::runner::{Shell, Step};
 
@@ -86,4 +89,10 @@ impl Shell for FakeShell {
     fn wait(&mut self, _pid: u32, _timeout: Duration) -> Option<i32> {
         if self.closes > self.close_after { self.exit_code } else { self.early_exit }
     }
+}
+
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().expect("files have a folder")).expect("create folder");
+    let mut file = fs::File::create(path).expect("create file");
+    io::Write::write_all(&mut file, bytes).expect("write file");
 }

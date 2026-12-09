@@ -73,7 +73,6 @@ fn a_long_invalid_pattern_is_shown_shortened_and_save_stays_within_reach() {
 #[test]
 fn a_long_invalid_pattern_in_the_file_is_shown_shortened_in_the_status_bar() {
     let dir = fixture();
-    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
     let toml = format!("exclude_names = [\"[{}\"]\n", "a".repeat(20_000));
     write_file(&dir.path().join("appdata").join("settings.toml"), toml.as_bytes());
     let harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
@@ -86,7 +85,6 @@ fn a_long_invalid_pattern_in_the_file_is_shown_shortened_in_the_status_bar() {
 fn saving_over_a_settings_file_that_does_not_load_is_refused() {
     let dir = fixture();
     let path = dir.path().join("appdata").join("settings.toml");
-    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
     let broken = "# my notes\nroots = [\"D:\\\\x\"\n";
     write_file(&path, broken.as_bytes());
     let mut harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
@@ -105,7 +103,6 @@ fn saving_over_a_settings_file_that_does_not_load_is_refused() {
 fn a_settings_file_fixed_while_the_dialog_is_open_is_kept_and_used() {
     let dir = fixture();
     let path = dir.path().join("appdata").join("settings.toml");
-    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
     write_file(&path, b"roots = [\"unclosed\"\n");
     let mut harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
     harness.get_by_label("Settings").click();

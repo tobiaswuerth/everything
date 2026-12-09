@@ -1,8 +1,5 @@
-use std::fs;
-use std::io;
-use std::path::Path;
-
 use super::{Source, check, check_sources};
+use crate::test_support::write_file;
 
 fn findings(files: &[(&str, &str)]) -> Vec<String> {
     let sources: Vec<Source> =
@@ -162,26 +159,19 @@ fn contained_libraries_stay_in_their_owning_module() {
     assert_eq!(one("crates/everything/src/app/controller.rs", "use toml;\n").len(), 1);
 }
 
-fn write(root: &Path, path: &str, text: &str) {
-    let full = root.join(path);
-    fs::create_dir_all(full.parent().expect("has a folder")).expect("folder");
-    let mut file = fs::File::create(full).expect("create");
-    io::Write::write_all(&mut file, text.as_bytes()).expect("write");
-}
-
 #[test]
 fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
     let root = tempfile::tempdir().expect("temporary folder");
-    write(root.path(), "crates/everything/src/domain/a.rs", "use std::fs;\n");
-    write(root.path(), "crates/everything/src/notes.txt", "not rust");
-    write(root.path(), "xtask/src/main.rs", "fn main() {}\n");
+    write_file(&root.path().join("crates/everything/src/domain/a.rs"), b"use std::fs;\n");
+    write_file(&root.path().join("crates/everything/src/notes.txt"), b"not rust");
+    write_file(&root.path().join("xtask/src/main.rs"), b"fn main() {}\n");
     let found: Vec<String> =
         check(root.path()).expect("reads").iter().map(ToString::to_string).collect();
     assert_eq!(
         found,
         ["crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs"]
     );
-    write(root.path(), "xtask/src/broken.rs", "fn (");
+    write_file(&root.path().join("xtask/src/broken.rs"), b"fn (");
     assert!(check(root.path()).is_err_and(|error| error.starts_with("xtask/src/broken.rs: ")));
     drop(check(&root.path().join("missing")).expect_err("no such folder"));
 }
