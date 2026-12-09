@@ -1,0 +1,4 @@
+exclude_names = [".venv", "__pycache__", "node_modules"]
+exclude_paths = ['C:\Windows', '**\.git']
+roots = ['D:\Projects', 'E:\']
+theme = "dark"

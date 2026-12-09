@@ -1,3 +1,5 @@
+use core::time::Duration;
+
 use super::indexer::{Indexer, Spawner, Update};
 use super::results::Results;
 use crate::domain::settings::Settings;
@@ -7,8 +9,11 @@ use crate::system::store::{SettingsStore, StoreError};
 #[cfg(test)]
 mod tests;
 
+const BUSY_POLL: Duration = Duration::from_millis(100);
+
 #[derive(Debug)]
 pub(crate) struct Controller {
+    finished: Option<Duration>,
     indexer: Indexer,
     message: Option<String>,
     results: Results,
@@ -29,7 +34,7 @@ impl Controller {
         self.settings = next;
         self.message = None;
         if rescan {
-            self.start_scan(false);
+            self.rescan();
         }
         outcome
     }
@@ -52,20 +57,24 @@ impl Controller {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
         };
-        let mut controller = Self {
-            indexer: Indexer::new(cache, spawner, name_limit),
-            message,
+        let mut indexer = Indexer::new(cache, spawner, name_limit);
+        let failure = indexer.start(&settings, true).err();
+        Self {
+            finished: None,
+            indexer,
+            message: failure.or(message),
             results: Results::new(),
             settings,
             store,
             unreadable: Vec::new(),
-        };
-        controller.start_scan(true);
-        controller
+        }
     }
 
-    pub(crate) fn poll(&mut self) {
+    pub(crate) fn poll(&mut self, now: Duration) -> Option<Duration> {
         while let Some(update) = self.indexer.next() {
+            if update.ends_scan() {
+                self.finished = Some(now);
+            }
             match update {
                 Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
                 Update::Found { catalog, fresh: _, unreadable } => {
@@ -73,6 +82,22 @@ impl Controller {
                     self.unreadable = unreadable;
                 }
             }
+        }
+        if self.indexer.busy() {
+            return Some(BUSY_POLL);
+        }
+        let due = self.finished?.saturating_add(self.settings.rescan_interval()?);
+        if now < due {
+            return Some(due.saturating_sub(now));
+        }
+        self.finished = Some(now);
+        self.rescan();
+        Some(BUSY_POLL)
+    }
+
+    pub(crate) fn rescan(&mut self) {
+        if let Err(message) = self.indexer.start(&self.settings, false) {
+            self.message = Some(message);
         }
     }
 
@@ -86,12 +111,6 @@ impl Controller {
 
     pub(crate) const fn settings(&self) -> &Settings {
         &self.settings
-    }
-
-    fn start_scan(&mut self, load: bool) {
-        if let Err(message) = self.indexer.start(&self.settings, load) {
-            self.message = Some(message);
-        }
     }
 
     pub(crate) fn unreadable(&self) -> &[String] {

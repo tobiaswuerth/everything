@@ -1,4 +1,5 @@
 use alloc::collections::BTreeSet;
+use core::time::Duration;
 
 use super::{Settings, SettingsDraft, Theme};
 
@@ -12,6 +13,7 @@ fn scanning(roots: &[&str], names: &[&str], paths: &[&str], theme: Theme) -> Set
         exclude_paths: owned(paths),
         roots: owned(roots),
         theme,
+        ..Settings::default()
     }
 }
 
@@ -89,4 +91,35 @@ fn the_scan_key_changes_exactly_when_what_is_scanned_changes() {
     keys.push(base.scan_key());
     assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), keys.len(), "{keys:?}");
     assert!(others.iter().all(|other| !base.scans_like(other)));
+}
+
+#[test]
+fn rescans_default_to_every_ten_minutes_and_can_be_changed_or_turned_off() {
+    let settings = Settings::default();
+    assert_eq!(settings.rescan_interval(), Some(Duration::from_mins(10)));
+    let mut draft = SettingsDraft::new(&settings);
+    *draft.rescan_minutes_mut() = 1440;
+    let daily = draft.parse().expect("valid");
+    assert_eq!(daily.rescan_interval(), Some(Duration::from_hours(24)));
+    *draft.rescan_mut() = false;
+    let off = draft.parse().expect("valid");
+    assert_eq!(off.rescan_interval(), None);
+    assert!(off.scans_like(&settings), "when to rescan does not change what is scanned");
+    assert_eq!(SettingsDraft::new(&off).parse(), Ok(off));
+}
+
+#[test]
+fn rescan_intervals_outside_one_minute_to_one_day_are_rejected() {
+    let mut draft = SettingsDraft::new(&Settings::default());
+    for minutes in [0, 1441, u32::MAX] {
+        *draft.rescan_minutes_mut() = minutes;
+        let error = draft.parse().expect_err("out of range");
+        let expected = format!("the rescan interval must be 1 to 1440 minutes, not {minutes}");
+        assert_eq!(error.to_string(), expected);
+    }
+    *draft.rescan_minutes_mut() = 1;
+    assert_eq!(
+        draft.parse().map(|settings| settings.rescan_interval()),
+        Ok(Some(Duration::from_mins(1)))
+    );
 }

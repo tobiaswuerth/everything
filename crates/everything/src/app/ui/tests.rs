@@ -1,4 +1,5 @@
 mod look;
+mod rescan;
 mod rows;
 mod settings;
 mod table;

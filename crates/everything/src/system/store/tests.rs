@@ -1,3 +1,4 @@
+use core::time::Duration;
 use std::fs;
 
 use super::{LayoutStore, SettingsStore};
@@ -166,4 +167,24 @@ fn a_partial_layout_file_is_completed_and_a_damaged_one_reported() {
     write_file(&path, b"columns = 5\n");
     let error = store.load().expect_err("damaged").to_string();
     assert!(error.contains("layout.toml is not valid; fix or delete it"), "{error}");
+}
+
+#[test]
+fn a_settings_file_written_by_version_0_1_0_loads_with_the_new_defaults() {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), include_bytes!("fixtures/settings-0.1.0.toml"));
+    let loaded = SettingsStore::in_dir(dir.path()).load().expect("loads");
+    assert_eq!(loaded.roots(), ["D:\\Projects", "E:\\"]);
+    assert_eq!(loaded.theme(), Theme::Dark);
+    assert!(loaded.rules().expect("valid").excludes_path("C:\\Windows"));
+    assert_eq!(loaded.rescan_interval(), Some(Duration::from_mins(10)));
+}
+
+#[test]
+fn a_rescan_interval_out_of_range_in_the_file_is_reported() {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), b"rescan = false\nrescan_minutes = 0\n");
+    let error = SettingsStore::in_dir(dir.path()).load().expect_err("out of range");
+    let message = error.to_string();
+    assert!(message.contains("the rescan interval must be 1 to 1440 minutes, not 0"), "{message}");
 }

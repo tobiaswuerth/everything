@@ -1,12 +1,12 @@
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{
-    self, Align, Align2, Context, Grid, Layout as Flow, RichText, ScrollArea, TextEdit, Ui, Vec2,
-    vec2,
+    self, Align, Align2, Context, DragValue, Grid, Layout as Flow, RichText, ScrollArea, TextEdit,
+    Ui, Vec2, vec2,
 };
 
 use super::{clipped, theme};
 use crate::app::controller::Controller;
-use crate::domain::settings::{Settings, SettingsDraft, Theme};
+use crate::domain::settings::{RESCAN_MINUTES, Settings, SettingsDraft, Theme};
 use crate::system::store::StoreError;
 
 const DIALOG_WIDTH: f32 = 540.0;
@@ -59,6 +59,18 @@ fn field(grid: &mut Ui, label: &str, hint: &str, text: &mut String) {
     grid.end_row();
 }
 
+fn rescan_row(grid: &mut Ui, settings: &mut SettingsDraft) {
+    let label = grid.label("Rescan").id;
+    drop(grid.horizontal(|row| {
+        drop(row.checkbox(settings.rescan_mut(), "every"));
+        let enabled = *settings.rescan_mut();
+        let minutes = DragValue::new(settings.rescan_minutes_mut()).range(RESCAN_MINUTES);
+        drop(row.add_enabled(enabled, minutes).labelled_by(label));
+        drop(row.label("minutes"));
+    }));
+    grid.end_row();
+}
+
 fn heading(ui: &mut Ui, title: &str) {
     drop(ui.label(RichText::new(title).strong()));
 }
@@ -96,6 +108,7 @@ pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Contro
                 field(grid, "Excluded names", names, draft.settings.exclude_names_mut());
                 let paths = "One glob per line, such as C:\\Windows";
                 field(grid, "Excluded paths", paths, draft.settings.exclude_paths_mut());
+                rescan_row(grid, &mut draft.settings);
             },
         ));
         heading(ui, "Appearance");

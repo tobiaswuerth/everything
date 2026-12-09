@@ -5,7 +5,7 @@ mod theme;
 use core::time::Duration;
 use std::path::Path;
 
-use eframe::egui::{self, CentralPanel, Context, Panel, TextEdit, Ui, ViewportCommand};
+use eframe::egui::{self, Button, CentralPanel, Context, Panel, TextEdit, Ui, ViewportCommand};
 
 use super::cli::Start;
 use super::controller::Controller;
@@ -29,7 +29,6 @@ const LINE_BREAK: &str = "\r\n";
 const MAX_LISTED_UNREADABLE: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
-const SCAN_REPAINT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Startup {
@@ -122,6 +121,10 @@ impl EverythingApp {
         if ui.button("Settings").clicked() {
             self.draft = Some(Draft::new(self.controller.settings()));
         }
+        let idle = self.controller.indexer().scanned().is_none();
+        if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
+            self.controller.rescan();
+        }
         let response = ui.add(
             TextEdit::singleline(&mut self.query).hint_text("Search").desired_width(f32::INFINITY),
         );
@@ -190,11 +193,11 @@ impl eframe::App for EverythingApp {
             theme::install(ui.ctx());
             self.styled = true;
         }
-        self.controller.poll();
-        theme::apply(ui.ctx(), self.controller.settings().theme());
-        if self.controller.indexer().busy() {
-            ui.ctx().request_repaint_after(SCAN_REPAINT);
+        let now = Duration::try_from_secs_f64(ui.input(|input| input.time)).unwrap_or_default();
+        if let Some(wait) = self.controller.poll(now) {
+            ui.ctx().request_repaint_after(wait);
         }
+        theme::apply(ui.ctx(), self.controller.settings().theme());
         let bar = theme::bar(ui);
         drop(
             Panel::top("search")

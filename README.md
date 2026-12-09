@@ -14,7 +14,9 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Search as you type**: case-insensitive substring match on names. Space-separated terms must all match (`report 2024`). A term containing `\` or `/` matches against the full path (`docs\rep`).
 - **Sortable columns**: Name, Path, Size, Date Modified. Click a header to sort, click again to reverse. Every sort order is precomputed once, so results come back already sorted. Right-click a header to show, hide or reorder columns; drag a column edge to resize it. Column layout and widths are kept between sessions.
 - **Row actions**: click, Ctrl+click and Shift+click select rows. Right-click a row to open it, show it in Explorer, or copy the names or full paths of the selected rows; double-click opens it.
-- **Instant start**: the index of the last scan is saved and listed right away on the next start, while a fresh scan updates it in the background. Changing the folders or exclusions starts a new scan. skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
+- **Instant start**: the index of the last scan is saved and listed right away on the next start, while a fresh scan updates it in the background. Changing the folders or exclusions starts a new scan.
+- **Rescan**: the Rescan button scans again at any time. By default a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
+- **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
 - **Portable**: one `everything.exe`, no installer, no service, no background process.
@@ -38,11 +40,12 @@ Click **Settings** to edit, one entry per line:
 | Folders to index | Roots to scan; repeated or nested folders are scanned once | all drives `C:` to `Z:` |
 | Excluded names | Globs matched against each file and folder name | `.venv`, `__pycache__`, `node_modules` |
 | Excluded paths | Globs matched against full paths | none |
+| Rescan every N minutes | Scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |
 | Theme | Light or Dark | Light |
 
 Settings are stored in `%APPDATA%\everything-index\settings.toml`. If a folder of that name already belongs to something else, a folder named `everything-index-<random suffix>` is used instead. The marker file `.everything-index` identifies the folder as ours. Delete `settings.toml` to reset the settings. The same folder holds `layout.toml` (column order and widths) and `index.bin`, the saved index with the names, sizes and dates of every indexed file; delete `index.bin` to start without it.
 
-You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
+You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
 
 ## Build from source
 

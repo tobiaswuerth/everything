@@ -37,7 +37,7 @@ pub(crate) enum Update {
 }
 
 impl Update {
-    const fn ends_scan(&self) -> bool {
+    pub(crate) const fn ends_scan(&self) -> bool {
         matches!(self, Self::Failed(_) | Self::Found { catalog: _, fresh: true, unreadable: _ })
     }
 

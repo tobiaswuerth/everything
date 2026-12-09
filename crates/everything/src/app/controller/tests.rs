@@ -1,3 +1,5 @@
+mod rescans;
+
 use core::time::Duration;
 use std::fs;
 use std::io;
@@ -50,6 +52,10 @@ fn cache(dir: &Path) -> IndexCache {
     IndexCache::in_dir(&dir.join("appdata"))
 }
 
+fn polled(controller: &mut Controller) {
+    let _wait = controller.poll(Duration::ZERO);
+}
+
 fn names(controller: &Controller) -> Vec<String> {
     let results = controller.results();
     let mut names: Vec<String> =
@@ -65,7 +71,7 @@ fn the_configured_roots_are_scanned_on_start() {
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(InlineSpawner), MAX_NAME_BYTES);
     assert_eq!(controller.indexer().scanned(), Some(1));
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(controller.indexer().scanned(), None);
     assert_eq!(
         names(&controller),
@@ -73,7 +79,7 @@ fn the_configured_roots_are_scanned_on_start() {
     );
     assert_eq!(controller.unreadable().len(), 0);
     assert_eq!(controller.message(), None);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller).len(), 2);
 }
 
@@ -84,11 +90,11 @@ fn applied_settings_are_saved_and_rescanned() {
     let store = store_with(data.path(), &settings(&root, ""));
     let mut controller =
         Controller::new(store.clone(), cache(data.path()), Box::new(InlineSpawner), MAX_NAME_BYTES);
-    controller.poll();
+    polled(&mut controller);
     controller.results_mut().set_query("a");
     let updated = settings(&root, "*.log");
     controller.apply_settings(updated.clone()).expect("applies");
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(controller.settings(), &updated);
     assert_eq!(store.load().expect("loads"), updated);
     assert_eq!(names(&controller), [root.display().to_string(), "a.txt".to_owned()]);
@@ -116,7 +122,7 @@ fn a_running_scan_reports_progress_until_its_result_arrives() {
     let spawner = HeldSpawner::default();
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(spawner), MAX_NAME_BYTES);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(controller.indexer().scanned(), Some(0));
     assert_eq!(names(&controller).len(), 0);
 }
@@ -135,7 +141,7 @@ fn a_scan_that_cannot_start_or_dies_says_so() {
     assert_eq!(failing.indexer().scanned(), None);
     let mut dropped =
         Controller::new(store, cache(data.path()), Box::new(DroppingSpawner), MAX_NAME_BYTES);
-    dropped.poll();
+    polled(&mut dropped);
     assert_eq!(dropped.message(), Some("the scan stopped unexpectedly; change a setting to retry"));
     assert_eq!(dropped.indexer().scanned(), None);
 }
@@ -145,7 +151,7 @@ fn a_full_index_is_reported_instead_of_partial_results() {
     let data = tree(&["files/a-long-enough-name.txt"]);
     let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
     let mut controller = Controller::new(store, cache(data.path()), Box::new(InlineSpawner), 8);
-    controller.poll();
+    polled(&mut controller);
     assert!(controller.message().is_some_and(|message| message.starts_with("the index is full")));
     assert_eq!(names(&controller).len(), 0);
 }
@@ -186,7 +192,7 @@ fn a_newer_scan_replaces_one_still_running() {
         Controller::new(store, cache(data.path()), Box::new(spawner.clone()), MAX_NAME_BYTES);
     controller.apply_settings(settings(&root, "*.log")).expect("applies");
     spawner.run_all();
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller), [root.display().to_string(), "a.txt".to_owned()]);
 }
 
@@ -255,7 +261,7 @@ fn scanned_once(data: &Path, root: &Path) -> SettingsStore {
     let store = store_with(data, &settings(root, ""));
     let mut first =
         Controller::new(store.clone(), cache(data), Box::new(InlineSpawner), MAX_NAME_BYTES);
-    first.poll();
+    polled(&mut first);
     fs::remove_file(root.join("old.txt")).expect("removed after the first run");
     write_file(&root.join("new.txt"), b"");
     store
@@ -274,11 +280,11 @@ fn a_saved_index_is_listed_until_the_scan_replaces_it_and_saves_it_again() {
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(spawner.clone()), MAX_NAME_BYTES);
     spawner.run(0);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller), listed(&root, "old.txt"));
     assert_eq!(controller.indexer().scanned(), Some(0));
     spawner.run(0);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller), listed(&root, "new.txt"));
     assert!(!controller.indexer().busy());
     let key = settings(&root, "").scan_key();
@@ -296,7 +302,7 @@ fn a_saved_index_that_arrives_after_the_scan_is_ignored() {
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(spawner.clone()), MAX_NAME_BYTES);
     spawner.run(1);
-    controller.poll();
+    polled(&mut controller);
     assert!(controller.indexer().busy(), "the load job is still running");
     assert_eq!(controller.indexer().scanned(), None);
     let mut stale = IndexBuilder::new(MAX_NAME_BYTES);
@@ -305,7 +311,7 @@ fn a_saved_index_that_arrives_after_the_scan_is_ignored() {
     let key = settings(&root, "").scan_key();
     cache(data.path()).save(&key, &stale.finish(), &[]).expect("an older index");
     spawner.run(0);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller), listed(&root, "new.txt"));
     assert!(!controller.indexer().busy());
 }
@@ -320,7 +326,7 @@ fn a_saved_index_for_other_settings_is_ignored() {
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(spawner.clone()), MAX_NAME_BYTES);
     spawner.run(0);
-    controller.poll();
+    polled(&mut controller);
     assert_eq!(names(&controller), Vec::<String>::new());
     assert_eq!(controller.message(), None);
 }
@@ -333,7 +339,7 @@ fn a_damaged_saved_index_is_reported_and_replaced_by_the_scan() {
     write_file(&data.path().join("appdata").join("index.bin"), b"garbage");
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(InlineSpawner), MAX_NAME_BYTES);
-    controller.poll();
+    polled(&mut controller);
     let message = controller.message().unwrap_or_default();
     assert!(message.starts_with("the saved index was not used, the scan rebuilds it: "));
     assert!(message.contains("is damaged"), "{message}");
@@ -350,7 +356,7 @@ fn an_index_that_cannot_be_saved_is_reported() {
     fs::create_dir_all(data.path().join("appdata").join("index.bin")).expect("blocked");
     let mut controller =
         Controller::new(store, cache(data.path()), Box::new(InlineSpawner), MAX_NAME_BYTES);
-    controller.poll();
+    polled(&mut controller);
     let message = controller.message().unwrap_or_default();
     assert!(message.starts_with("the index could not be saved: could not access "), "{message}");
     assert_eq!(names(&controller), listed(&root, "a.txt"));
