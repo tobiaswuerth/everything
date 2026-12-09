@@ -1,9 +1,9 @@
 use proptest::prelude::*;
 
 use super::{Query, sorted};
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, fold};
+use crate::domain::index::{EntryId, Index, Meta, fold};
 use crate::domain::order::{Catalog, Column, Direction};
-use crate::test_support::{index_of, random_tree, sorted_paths};
+use crate::test_support::{flat_index, index_of, random_tree, sorted_paths};
 
 fn sample() -> Index {
     index_of(&[
@@ -86,22 +86,13 @@ fn results_follow_the_chosen_column_and_direction() {
     );
 }
 
-fn flat_index(names: &[String]) -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
-    let root = builder.push(None, "R:", Meta::dir(0)).expect("root fits");
-    for name in names {
-        let _id = builder.push(Some(root), name, Meta::file(0, 0)).expect("fits");
-    }
-    builder.finish()
-}
-
 proptest! {
     #[test]
     fn matching_agrees_with_a_naive_scan(
         names in prop::collection::vec("[abcAB\u{e4}\u{c4} ]{0,6}", 0..60),
         text in "[abcAB\u{e4} ]{0,5}",
     ) {
-        let index = flat_index(&names);
+        let index = flat_index(names.iter().map(|name| (name.as_str(), Meta::file(0, 0))));
         let terms: Vec<String> = text.split_whitespace().map(fold).collect();
         let expected: Vec<EntryId> = index
             .ids()

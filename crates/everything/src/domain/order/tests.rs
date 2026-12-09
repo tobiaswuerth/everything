@@ -1,8 +1,8 @@
 use proptest::prelude::*;
 
 use super::{Catalog, Column, Direction};
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
-use crate::test_support::{index_of, random_tree};
+use crate::domain::index::{EntryId, Index, Meta};
+use crate::test_support::{flat_index, index_of, random_tree};
 
 fn rank_path(index: &Index, ranks: &[usize], id: EntryId) -> Vec<usize> {
     let mut path = vec![ranks[id.slot()]];
@@ -121,15 +121,6 @@ fn an_empty_catalog_has_empty_orders() {
     assert!(Column::ALL.iter().all(|&column| catalog.order(column).is_empty()));
 }
 
-fn flat_index(files: &[(String, u64, i64)]) -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
-    let root = builder.push(None, "R:", Meta::dir(0)).expect("root fits");
-    for (name, size, modified) in files {
-        let _id = builder.push(Some(root), name, Meta::file(*size, *modified)).expect("fits");
-    }
-    builder.finish()
-}
-
 fn is_permutation(index: &Index, order: &[EntryId]) -> bool {
     let mut sorted = order.to_vec();
     sorted.sort_unstable();
@@ -149,7 +140,9 @@ proptest! {
     fn every_order_is_a_sorted_permutation(
         files in prop::collection::vec(("[a-zA-Z]{0,4}", 0..5_u64, -3..3_i64), 0..30)
     ) {
-        let catalog = Catalog::new(flat_index(&files));
+        let catalog = Catalog::new(flat_index(
+            files.iter().map(|(name, size, modified)| (name.as_str(), Meta::file(*size, *modified))),
+        ));
         let index = catalog.index();
         for column in Column::ALL {
             prop_assert!(is_permutation(index, catalog.order(column)));

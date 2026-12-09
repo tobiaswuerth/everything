@@ -13,6 +13,8 @@ use tempfile::TempDir;
 use crate::app::controller::{Job, Spawner};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 #[derive(Debug)]
 pub(crate) struct InlineSpawner;
 
@@ -52,8 +54,20 @@ impl Spawner for HeldSpawner {
 
 pub(crate) fn hidden(program: &str) -> Command {
     let mut command = Command::new(program);
-    let _: &mut Command = command.creation_flags(0x0800_0000);
+    let _: &mut Command = command.creation_flags(CREATE_NO_WINDOW);
     command
+}
+
+pub(crate) fn flat_index<'name, I>(files: I) -> Index
+where
+    I: IntoIterator<Item = (&'name str, Meta)>,
+{
+    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let root = builder.push(None, "R:", Meta::dir(0)).expect("root fits");
+    for (name, meta) in files {
+        let _id = builder.push(Some(root), name, meta).expect("fits");
+    }
+    builder.finish()
 }
 
 pub(crate) fn index_of(entries: &[(&str, Meta)]) -> Index {
