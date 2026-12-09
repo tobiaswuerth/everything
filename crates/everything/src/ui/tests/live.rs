@@ -5,14 +5,14 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::rows::{chosen, menu};
-use super::{EverythingApp, fixture, open_watched, prepare, settle, visible};
+use super::{EverythingApp, FRAME, fixture, open_watched, prepare, settle, visible};
 use crate::test_support::{FakeWatcher, InlineSpawner, write_file};
 
 const TWO_SECONDS: usize = 120;
 
 fn watched(dir: &Path, watcher: &FakeWatcher) -> Harness<'static, EverythingApp> {
     prepare(dir, &[&dir.join("data")]);
-    open_watched(dir, Box::new(InlineSpawner), watcher)
+    open_watched(dir, Box::new(InlineSpawner), watcher, FRAME)
 }
 
 fn created(dir: &Path, watcher: &FakeWatcher, relative: &str) {

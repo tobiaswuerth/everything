@@ -1,7 +1,4 @@
 [profile.default]
 fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 1 }
-
-[[profile.default.overrides]]
-filter = 'test(patterns_too_large_to_compile_are_rejected)'
-slow-timeout = { period = "30s", terminate-after = 1 }
+leak-timeout = { period = "1s", result = "fail" }

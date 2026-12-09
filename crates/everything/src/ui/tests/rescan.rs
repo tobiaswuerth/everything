@@ -11,8 +11,9 @@ use super::{
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::test_support::{FakeWatcher, HeldSpawner, write_file};
 
-const FIFTY_SECONDS: usize = 3_000;
-const FIFTEEN_SECONDS: usize = 900;
+const FIFTY_SECONDS: usize = 200;
+const FIFTEEN_SECONDS: usize = 60;
+const QUARTER_SECOND: f32 = 0.25;
 
 fn rescan_disabled(harness: &Harness<'_, EverythingApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, "Rescan").accesskit_node().is_disabled()
@@ -48,7 +49,8 @@ fn without_live_updates_rescans_follow_the_interval_from_settings() {
     store(dir.path()).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
     let spawner = HeldSpawner::default();
     let refusing = FakeWatcher::refusing("live updates are off: not supported here");
-    let mut harness = open_watched(dir.path(), Box::new(spawner.clone()), &refusing);
+    let mut harness =
+        open_watched(dir.path(), Box::new(spawner.clone()), &refusing, QUARTER_SECOND);
     spawner.run_all();
     settle(&mut harness);
     harness.input_mut().focused = false;

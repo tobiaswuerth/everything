@@ -80,10 +80,11 @@ fn open_watched(
     dir: &Path,
     spawner: Box<dyn Spawner>,
     watcher: &FakeWatcher,
+    step: f32,
 ) -> Harness<'static, EverythingApp> {
     let shown = platform(RecordingDesktop::default(), None);
     let app = app_with(dir, indexer(dir, spawner, watcher), Start::Normal, shown);
-    let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
+    let mut harness = Harness::builder().with_step_dt(step).build_eframe(move |_creation| app);
     settle(&mut harness);
     harness
 }
