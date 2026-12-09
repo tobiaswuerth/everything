@@ -1,22 +1,15 @@
-use alloc::collections::BTreeSet;
 use core::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
+use notify::event::{CreateKind, EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use super::wake::Wake;
+use crate::domain::changes::Changes;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Debug)]
-enum Change {
-    Folders(Vec<PathBuf>),
-    Overflow,
-}
-
-pub(crate) type Changes = (BTreeSet<PathBuf>, bool);
 
 pub(crate) trait Feed: fmt::Debug {
     fn drain(&self) -> Changes;
@@ -45,12 +38,12 @@ impl Watching {
 #[derive(Debug)]
 struct NotifyFeed {
     _watcher: RecommendedWatcher,
-    changes: Receiver<Change>,
+    changes: Receiver<Changes>,
 }
 
 impl Feed for NotifyFeed {
     fn drain(&self) -> Changes {
-        drained(self.changes.try_iter())
+        self.changes.try_iter().collect()
     }
 }
 
@@ -82,35 +75,32 @@ impl Watcher for NotifyWatcher {
     }
 }
 
-fn change_of(outcome: notify::Result<Event>) -> Change {
-    match outcome {
-        Ok(event) if !event.need_rescan() => {
-            Change::Folders(event.paths.iter().map(|path| folder_of(path)).collect())
-        }
-        Ok(_) | Err(_) => Change::Overflow,
+fn arrives(kind: EventKind) -> bool {
+    match kind {
+        EventKind::Create(made) => made != CreateKind::File,
+        EventKind::Modify(ModifyKind::Name(renamed)) => renamed != RenameMode::From,
+        EventKind::Any
+        | EventKind::Access(_)
+        | EventKind::Modify(_)
+        | EventKind::Remove(_)
+        | EventKind::Other => false,
     }
 }
 
-fn drained<I>(changes: I) -> Changes
-where
-    I: IntoIterator<Item = Change>,
-{
-    changes.into_iter().fold((BTreeSet::new(), false), |(mut folders, overflowed), change| {
-        match change {
-            Change::Folders(paths) => {
-                folders.extend(paths);
-                (folders, overflowed)
-            }
-            Change::Overflow => (folders, true),
+fn change_of(outcome: notify::Result<Event>) -> Changes {
+    match outcome {
+        Ok(event) if !event.need_rescan() => {
+            let arrived = arrives(event.kind);
+            let change = |path: PathBuf| {
+                if arrived { Changes::arrival(path) } else { Changes::entry(&path) }
+            };
+            event.paths.into_iter().map(change).collect()
         }
-    })
+        Ok(_) | Err(_) => Changes::lost(),
+    }
 }
 
-fn folder_of(path: &Path) -> PathBuf {
-    path.parent().unwrap_or(path).to_path_buf()
-}
-
-fn forward(sender: &Sender<Change>, wake: &Wake, event: notify::Result<Event>) {
+fn forward(sender: &Sender<Changes>, wake: &Wake, event: notify::Result<Event>) {
     let _: Option<()> = sender.send(change_of(event)).ok();
     wake.wake();
 }

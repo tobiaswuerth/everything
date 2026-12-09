@@ -4,6 +4,7 @@ use std::fs::{self, DirEntry};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use super::{Progress, ScanError, admitted, meta_of, scan};
+use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::EntryId;
 use crate::domain::merge::{Fresh, Kind, Relisted};
@@ -14,6 +15,7 @@ mod tests;
 
 #[derive(Debug)]
 struct Lister<'list> {
+    changes: &'list Changes,
     limit: u32,
     progress: &'list Progress,
     rules: &'list ExcludeRules,
@@ -31,7 +33,9 @@ impl Lister<'_> {
         let previous = known.get(name.as_str()).copied();
         let kind = match previous {
             _ if !metadata.is_dir() => Kind::File(previous),
-            Some(kept) if self.snapshot.meta(kept).is_dir() => Kind::Kept(kept),
+            Some(kept) if self.snapshot.meta(kept).is_dir() && !self.changes.arrived(&path) => {
+                Kind::Kept(kept)
+            }
             Some(_) | None => {
                 Kind::New(scan(&[path], self.rules, self.progress, self.limit)?.into_parts().0)
             }
@@ -73,16 +77,16 @@ fn folder_path(snapshot: &Snapshot, folder: EntryId) -> PathBuf {
 
 pub(crate) fn relist(
     snapshot: &Snapshot,
-    folders: &[PathBuf],
+    changes: &Changes,
     rules: &ExcludeRules,
     progress: &Progress,
     limit: u32,
 ) -> Result<Vec<Relisted>, ScanError> {
-    let targets: BTreeSet<EntryId> = folders
-        .iter()
+    let targets: BTreeSet<EntryId> = changes
+        .folders()
         .filter(|folder| !excluded(rules, folder))
         .filter_map(|folder| locate(snapshot, &folder.to_string_lossy()))
         .collect();
-    let lister = Lister { limit, progress, rules, snapshot };
+    let lister = Lister { changes, limit, progress, rules, snapshot };
     targets.into_iter().filter_map(|folder| lister.relisted(folder).transpose()).collect()
 }

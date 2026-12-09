@@ -1,14 +1,15 @@
-use alloc::collections::{BTreeSet, VecDeque};
+use alloc::collections::VecDeque;
 use alloc::rc::Rc;
-use core::cell::{Cell, RefCell};
+use core::cell::RefCell;
 use core::{fmt, mem};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::app::jobs::{Job, Spawner};
+use crate::domain::changes::Changes;
 use crate::system::desktop::Desktop;
 use crate::system::tray::{Tray, TrayCommand};
-use crate::system::watch::{Changes, Feed, Watcher, Watching};
+use crate::system::watch::{Feed, Watcher, Watching};
 
 #[derive(Debug)]
 pub(crate) struct InlineSpawner;
@@ -120,24 +121,21 @@ impl Tray for FakeTray {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FakeFeed {
-    folders: Rc<RefCell<BTreeSet<PathBuf>>>,
-    overflowed: Rc<Cell<bool>>,
-}
+pub(crate) struct FakeFeed(Rc<RefCell<Changes>>);
 
 impl FakeFeed {
     pub(crate) fn changed(&self, folder: &Path) {
-        let _new: bool = self.folders.borrow_mut().insert(folder.to_path_buf());
+        self.0.borrow_mut().merge(Changes::listing(folder.to_path_buf()));
     }
 
     pub(crate) fn overflow(&self) {
-        self.overflowed.set(true);
+        self.0.borrow_mut().merge(Changes::lost());
     }
 }
 
 impl Feed for FakeFeed {
     fn drain(&self) -> Changes {
-        (mem::take(&mut *self.folders.borrow_mut()), self.overflowed.replace(false))
+        mem::take(&mut *self.0.borrow_mut())
     }
 }
 

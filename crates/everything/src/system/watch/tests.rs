@@ -1,17 +1,18 @@
-use alloc::collections::BTreeSet;
 use core::slice;
 use core::time::Duration;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
-use notify::event::{EventKind, Flag};
+use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Error, Event};
 
-use super::{Change, Feed, NotifyWatcher, Watcher as _, change_of, drained, unavailable};
+use super::{Feed, NotifyWatcher, Watcher as _, change_of, unavailable};
+use crate::domain::changes::Changes;
 use crate::system::wake::Wake;
 use crate::test_support::{tree, write_file};
 
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(5);
 
 fn signalled() -> (Wake, Receiver<()>) {
     let (signal, signals) = mpsc::channel();
@@ -21,40 +22,77 @@ fn signalled() -> (Wake, Receiver<()>) {
     (wake, signals)
 }
 
-fn waited(feed: &dyn Feed, woken: &Receiver<()>, wanted: &Path) -> bool {
-    (0..100).any(|_| woken.recv_timeout(PATIENCE).is_ok() && feed.drain().0.contains(wanted))
+fn waited<F>(feed: &dyn Feed, woken: &Receiver<()>, seen: F) -> bool
+where
+    F: Fn(&Changes) -> bool,
+{
+    let mut all = Changes::default();
+    while woken.recv_timeout(PATIENCE).is_ok() {
+        all.merge(feed.drain());
+        if seen(&all) {
+            return true;
+        }
+    }
+    false
+}
+
+fn listed(folder: &Path) -> impl Fn(&Changes) -> bool + '_ {
+    move |changes| changes.folders().any(|changed| changed == folder)
 }
 
 #[test]
-fn an_event_names_the_folder_whose_listing_changed() {
+fn an_event_names_the_folders_whose_listings_changed() {
     let event = Event::new(EventKind::Any)
         .add_path(PathBuf::from("C:\\data\\docs\\a.txt"))
         .add_path(PathBuf::from("C:\\"));
-    let folders = match change_of(Ok(event)) {
-        Change::Folders(folders) => folders,
-        Change::Overflow => Vec::new(),
-    };
-    assert_eq!(folders, [PathBuf::from("C:\\data\\docs"), PathBuf::from("C:\\")]);
+    let changes = change_of(Ok(event));
+    let folders: Vec<&Path> = changes.folders().collect();
+    assert_eq!(folders, [Path::new("C:\\"), Path::new("C:\\data\\docs")]);
+    assert!(!changes.arrived(Path::new("C:\\data\\docs\\a.txt")));
+}
+
+#[test]
+fn created_and_renamed_in_folders_arrive_and_other_changes_only_name_their_folder() {
+    let path = || PathBuf::from("C:\\data\\docs");
+    let event = |kind| change_of(Ok(Event::new(kind).add_path(path())));
+    let arrival = Changes::arrival(path());
+    assert_eq!(event(EventKind::Create(CreateKind::Folder)), arrival);
+    assert_eq!(event(EventKind::Create(CreateKind::Any)), arrival);
+    assert_eq!(event(EventKind::Modify(ModifyKind::Name(RenameMode::To))), arrival);
+    assert_eq!(event(EventKind::Modify(ModifyKind::Name(RenameMode::Any))), arrival);
+    let listing = Changes::entry(&path());
+    assert_eq!(event(EventKind::Create(CreateKind::File)), listing, "a file is read anew anyway");
+    assert_eq!(event(EventKind::Modify(ModifyKind::Name(RenameMode::From))), listing);
+    assert_eq!(event(EventKind::Modify(ModifyKind::Any)), listing);
+    assert_eq!(event(EventKind::Remove(RemoveKind::Folder)), listing);
+    assert_eq!(event(EventKind::Any), listing);
+    let both = Event::new(EventKind::Modify(ModifyKind::Name(RenameMode::Both)))
+        .add_path(PathBuf::from("C:\\data\\old"))
+        .add_path(path());
+    let moved = [Changes::arrival(PathBuf::from("C:\\data\\old")), arrival];
+    assert_eq!(change_of(Ok(both)), moved.into_iter().collect());
 }
 
 #[test]
 fn an_overflow_or_a_watcher_error_asks_for_a_full_rescan() {
     let overflow = Event::new(EventKind::Any).set_flag(Flag::Rescan);
-    assert!(matches!(change_of(Ok(overflow)), Change::Overflow));
-    assert!(matches!(change_of(Err(Error::generic("buffer lost"))), Change::Overflow));
-    let changes = drained([
-        Change::Folders(vec![PathBuf::from("C:\\a")]),
-        Change::Overflow,
-        Change::Folders(vec![PathBuf::from("C:\\a"), PathBuf::from("C:\\b")]),
-    ]);
-    let (folders, overflowed) = changes;
-    assert_eq!(
-        folders.into_iter().collect::<Vec<_>>(),
-        [PathBuf::from("C:\\a"), PathBuf::from("C:\\b")]
-    );
-    assert!(overflowed);
-    assert_eq!(drained([]), (BTreeSet::new(), false));
+    assert_eq!(change_of(Ok(overflow)), Changes::lost());
+    assert_eq!(change_of(Err(Error::generic("buffer lost"))), Changes::lost());
     assert_eq!(unavailable(Error::generic("no threads")), "live updates are off: no threads");
+}
+
+#[test]
+fn a_folder_renamed_away_and_made_again_arrives_under_both_names() {
+    let dir = tree(&["data/docs/a.txt"]);
+    let root = dir.path().join("data");
+    let (wake, woken) = signalled();
+    let watching = NotifyWatcher::new(wake).watch(slice::from_ref(&root)).expect("watches");
+    let (feed, _problems) = watching.into_parts();
+    fs::rename(root.join("docs"), root.join("old")).expect("renamed");
+    fs::create_dir_all(root.join("docs")).expect("made again");
+    let (docs, old) = (root.join("docs"), root.join("old"));
+    let both = |changes: &Changes| changes.arrived(&docs) && changes.arrived(&old);
+    assert!(waited(feed.as_ref(), &woken, both), "both arrivals are reported");
 }
 
 #[test]
@@ -66,7 +104,7 @@ fn files_created_below_a_watched_root_are_reported_by_folder() {
     let (feed, problems) = watching.into_parts();
     assert_eq!(problems, Vec::<String>::new());
     write_file(&root.join("docs").join("new.txt"), b"x");
-    assert!(waited(feed.as_ref(), &woken, &root.join("docs")), "the change arrives");
+    assert!(waited(feed.as_ref(), &woken, listed(&root.join("docs"))), "the change arrives");
 }
 
 #[test]
@@ -81,6 +119,6 @@ fn a_root_that_cannot_be_watched_is_reported_and_the_others_are_still_watched() 
     assert_eq!(problems.len(), 1);
     assert!(problems[0].starts_with(&format!("live updates are off for {}: ", missing.display())));
     write_file(&root.join("late.txt"), b"x");
-    assert!(waited(feed.as_ref(), &woken, &root));
+    assert!(waited(feed.as_ref(), &woken, listed(&root)));
     assert!(format!("{feed:?}").contains("NotifyFeed"));
 }

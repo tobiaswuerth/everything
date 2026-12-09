@@ -201,18 +201,26 @@ where
     })
 }
 
-#[test]
-fn the_real_watcher_and_worker_threads_list_a_new_file() {
-    let data = tree(&["files/docs/a.txt"]);
-    let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
+fn really_watched(data: &Path) -> (Controller, Receiver<()>) {
+    let store = store_with(data, &settings(&data.join("files"), ""));
     let (signal, woken) = mpsc::channel();
     let wake = Wake::new(move || {
         let _: Option<()> = signal.send(()).ok();
     });
     let watcher = Box::new(NotifyWatcher::new(wake));
-    let indexer =
-        Indexer::new(cache(data.path()), Box::new(ThreadSpawner), watcher, MAX_NAME_BYTES);
-    let mut controller = Controller::new(store, indexer);
+    let indexer = Indexer::new(cache(data), Box::new(ThreadSpawner), watcher, MAX_NAME_BYTES);
+    (Controller::new(store, indexer), woken)
+}
+
+fn paths(controller: &Controller) -> Vec<String> {
+    let results = controller.results();
+    results.rows().iter().map(|&id| results.snapshot().path(id)).collect()
+}
+
+#[test]
+fn the_real_watcher_and_worker_threads_list_a_new_file() {
+    let data = tree(&["files/docs/a.txt"]);
+    let (mut controller, woken) = really_watched(data.path());
     let mut now = Duration::ZERO;
     let listed =
         |name: &'static str| move |shown: &Controller| names(shown).contains(&name.to_owned());
@@ -220,4 +228,23 @@ fn the_real_watcher_and_worker_threads_list_a_new_file() {
     write_file(&data.path().join("files").join("docs").join("b.txt"), b"");
     assert!(polled_until(&mut controller, &mut now, &woken, listed("b.txt")), "updated live");
     assert_eq!(controller.message(), None);
+}
+
+#[test]
+fn a_folder_renamed_away_and_made_again_is_listed_as_it_is_on_disk() {
+    let data = tree(&["files/docs/a.txt"]);
+    let (mut controller, woken) = really_watched(data.path());
+    let mut now = Duration::ZERO;
+    let root = data.path().join("files");
+    let (stale, moved) = (root.join("docs").join("a.txt"), root.join("old").join("a.txt"));
+    let listed = |path: &Path| {
+        let text = path.display().to_string();
+        move |shown: &Controller| paths(shown).contains(&text)
+    };
+    assert!(polled_until(&mut controller, &mut now, &woken, listed(&stale)), "scanned");
+    fs::rename(root.join("docs"), root.join("old")).expect("renamed away");
+    fs::create_dir_all(root.join("docs")).expect("made again");
+    assert!(polled_until(&mut controller, &mut now, &woken, listed(&moved)), "updated live");
+    assert!(!listed(&stale)(&controller), "the folder made again is empty");
+    assert!(listed(&root.join("docs"))(&controller));
 }

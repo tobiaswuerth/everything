@@ -1,8 +1,7 @@
-use alloc::collections::BTreeSet;
 use core::mem;
 use core::time::Duration;
-use std::path::PathBuf;
 
+use crate::domain::changes::Changes;
 use crate::system::watch::Feed;
 
 #[cfg(test)]
@@ -14,7 +13,7 @@ const QUIET: Duration = Duration::from_secs(1);
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Due {
     Idle,
-    Relist(Vec<PathBuf>),
+    Relist(Changes),
     Rescan,
     Wait(Duration),
 }
@@ -23,8 +22,7 @@ pub(crate) enum Due {
 pub(crate) struct Live {
     complete: bool,
     feed: Option<Box<dyn Feed>>,
-    overflowed: bool,
-    pending: BTreeSet<PathBuf>,
+    pending: Changes,
     ready: Duration,
     relisting: Option<Duration>,
     scanned: Option<Duration>,
@@ -34,12 +32,11 @@ pub(crate) struct Live {
 impl Live {
     fn collect(&mut self, now: Duration) {
         let Some(feed) = self.feed.as_ref() else { return };
-        let (folders, overflowed) = feed.drain();
-        self.overflowed = self.overflowed || overflowed;
-        if !folders.is_empty() {
+        let changes = feed.drain();
+        if changes.folders().next().is_some() {
             let _first: &mut Duration = self.since.get_or_insert(now);
         }
-        self.pending.extend(folders);
+        self.pending.merge(changes);
     }
 
     pub(crate) fn due(&mut self, now: Duration, interval: Option<Duration>) -> Due {
@@ -48,9 +45,9 @@ impl Live {
         let fallback = interval.filter(|_| !self.complete);
         let periodic =
             self.scanned.zip(fallback).map(|(scanned, every)| scanned.saturating_add(every));
-        if mem::take(&mut self.overflowed) || periodic.is_some_and(|due| now >= due) {
+        if self.pending.was_lost() || periodic.is_some_and(|due| now >= due) {
             self.scanned = Some(now);
-            self.pending.clear();
+            self.pending = Changes::default();
             self.since = None;
             return Due::Rescan;
         }
@@ -58,7 +55,7 @@ impl Live {
         if relist.is_some_and(|due| now >= due) {
             self.since = None;
             self.relisting = Some(now);
-            return Due::Relist(mem::take(&mut self.pending).into_iter().collect());
+            return Due::Relist(mem::take(&mut self.pending));
         }
         let next = periodic.into_iter().chain(relist).min();
         next.map_or(Due::Idle, |due| Due::Wait(due.saturating_sub(now)))
@@ -84,8 +81,7 @@ impl Live {
     pub(crate) fn unfollow(&mut self) {
         self.complete = false;
         self.feed = None;
-        self.overflowed = false;
-        self.pending.clear();
+        self.pending = Changes::default();
         self.since = None;
     }
 }

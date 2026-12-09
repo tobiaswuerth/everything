@@ -1,5 +1,5 @@
 use core::time::Duration;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{Due, Live};
 use crate::test_support::FakeFeed;
@@ -23,7 +23,7 @@ fn following(complete: bool) -> (Live, FakeFeed) {
 
 fn relisted(due: Due) -> Vec<PathBuf> {
     match due {
-        Due::Relist(folders) => folders,
+        Due::Relist(changes) => changes.folders().map(Path::to_path_buf).collect(),
         Due::Idle | Due::Rescan | Due::Wait(_) => Vec::new(),
     }
 }

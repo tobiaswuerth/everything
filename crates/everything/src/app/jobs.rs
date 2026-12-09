@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::thread;
 
+use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::Index;
 use crate::domain::merge::{self, Renumbering};
@@ -77,7 +78,7 @@ impl Plan {
 
 #[derive(Debug)]
 pub(crate) struct Relisting {
-    folders: Vec<PathBuf>,
+    changes: Changes,
     limit: u32,
     rules: ExcludeRules,
     snapshot: Arc<Snapshot>,
@@ -86,11 +87,11 @@ pub(crate) struct Relisting {
 impl Relisting {
     pub(crate) const fn new(
         snapshot: Arc<Snapshot>,
-        folders: Vec<PathBuf>,
+        changes: Changes,
         limit: u32,
         rules: ExcludeRules,
     ) -> Self {
-        Self { folders, limit, rules, snapshot }
+        Self { changes, limit, rules, snapshot }
     }
 }
 
@@ -113,8 +114,8 @@ pub(crate) fn load(cache: IndexCache, key: String, limit: u32, sender: Sender<Up
 
 pub(crate) fn relist(relisting: Relisting, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
     Box::new(move || {
-        let Relisting { folders, limit, rules, snapshot } = relisting;
-        let update = scan::relist::relist(&snapshot, &folders, &rules, &progress, limit)
+        let Relisting { changes, limit, rules, snapshot } = relisting;
+        let update = scan::relist::relist(&snapshot, &changes, &rules, &progress, limit)
             .map_err(|error| error.to_string())
             .and_then(|fresh| {
                 merge::live(&snapshot, fresh, limit).map_err(|error| error.to_string())

@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use super::jobs::{self, Job, Plan, Relisting, Spawner, Update};
 use super::live::{Due, Live};
+use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::settings::Settings;
 use crate::domain::snapshot::Snapshot;
@@ -111,11 +112,11 @@ impl Indexer {
         }
     }
 
-    fn relist(&mut self, folders: Vec<PathBuf>, snapshot: &Arc<Snapshot>) -> Result<(), String> {
+    fn relist(&mut self, changes: Changes, snapshot: &Arc<Snapshot>) -> Result<(), String> {
         let (sender, updates) = mpsc::channel();
         let progress = Arc::new(Progress::default());
         let rules = self.rules.clone();
-        let relisting = Relisting::new(Arc::clone(snapshot), folders, self.name_limit, rules);
+        let relisting = Relisting::new(Arc::clone(snapshot), changes, self.name_limit, rules);
         let job = jobs::relist(relisting, Arc::clone(&progress), sender);
         self.launch(vec![job], false, progress, updates)
     }
@@ -169,7 +170,7 @@ impl Indexer {
             Due::Idle => Ok(None),
             Due::Wait(wait) => Ok(Some(wait)),
             Due::Rescan => self.start(settings, false).map(|()| Some(BUSY_POLL)),
-            Due::Relist(folders) => self.relist(folders, snapshot).map(|()| Some(BUSY_POLL)),
+            Due::Relist(changes) => self.relist(changes, snapshot).map(|()| Some(BUSY_POLL)),
         }
     }
 }
