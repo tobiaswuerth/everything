@@ -5,12 +5,14 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::{EverythingApp, fixture, open, open_with, prepare, settle, store, visible};
+use super::{
+    EverythingApp, fixture, open, open_watched, open_with, prepare, settle, store, visible,
+};
 use crate::domain::settings::{Settings, SettingsDraft};
-use crate::test_support::{HeldSpawner, write_file};
+use crate::test_support::{FakeWatcher, HeldSpawner, write_file};
 
-const FIFTY_SECONDS: usize = 200;
-const FIFTEEN_SECONDS: usize = 60;
+const FIFTY_SECONDS: usize = 3_000;
+const FIFTEEN_SECONDS: usize = 900;
 
 fn rescan_disabled(harness: &Harness<'_, EverythingApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, "Rescan").accesskit_node().is_disabled()
@@ -38,14 +40,15 @@ fn the_rescan_button_scans_again_and_waits_while_a_scan_runs() {
 }
 
 #[test]
-fn rescans_follow_the_interval_from_settings() {
+fn without_live_updates_rescans_follow_the_interval_from_settings() {
     let dir = fixture();
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.roots_mut() = dir.path().join("data").display().to_string();
     *draft.rescan_minutes_mut() = 1;
     store(dir.path()).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
     let spawner = HeldSpawner::default();
-    let mut harness = open_with(dir.path(), Box::new(spawner.clone()));
+    let refusing = FakeWatcher::refusing("live updates are off: not supported here");
+    let mut harness = open_watched(dir.path(), Box::new(spawner.clone()), &refusing);
     spawner.run_all();
     settle(&mut harness);
     harness.input_mut().focused = false;

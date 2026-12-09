@@ -32,16 +32,16 @@ impl Drop for Locked {
     }
 }
 
-fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
+pub(super) fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
     let owned: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
     ExcludeRules::new(&owned, paths).expect("valid rules")
 }
 
-fn run(roots: &[PathBuf], rules: &ExcludeRules) -> ScanReport {
+pub(super) fn run(roots: &[PathBuf], rules: &ExcludeRules) -> ScanReport {
     scan(roots, rules, &Progress::default(), MAX_NAME_BYTES).expect("scan succeeds")
 }
 
-fn relative(report: ScanReport, root: &Path) -> (Vec<(String, Meta)>, Vec<String>) {
+pub(super) fn relative(report: ScanReport, root: &Path) -> (Vec<(String, Meta)>, Vec<String>) {
     let (index, unreadable) = report.into_parts();
     let prefix = root_name(root);
     let mut entries: Vec<(String, Meta)> = index

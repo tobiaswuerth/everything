@@ -1,19 +1,17 @@
+use alloc::sync::Arc;
 use core::time::Duration;
 
-use super::indexer::{Indexer, Spawner, Update};
+use super::indexer::{BUSY_POLL, Indexer};
+use super::jobs::Update;
 use super::results::Results;
 use crate::domain::settings::Settings;
-use crate::system::cache::IndexCache;
 use crate::system::store::{SettingsStore, StoreError};
 
 #[cfg(test)]
 mod tests;
 
-const BUSY_POLL: Duration = Duration::from_millis(100);
-
 #[derive(Debug)]
 pub(crate) struct Controller {
-    finished: Option<Duration>,
     indexer: Indexer,
     message: Option<String>,
     results: Results,
@@ -47,20 +45,13 @@ impl Controller {
         self.message.as_deref()
     }
 
-    pub(crate) fn new(
-        store: SettingsStore,
-        cache: IndexCache,
-        spawner: Box<dyn Spawner>,
-        name_limit: u32,
-    ) -> Self {
+    pub(crate) fn new(store: SettingsStore, mut indexer: Indexer) -> Self {
         let (settings, message) = match store.load() {
             Ok(settings) => (settings, None),
             Err(error) => (Settings::default(), Some(error.to_string())),
         };
-        let mut indexer = Indexer::new(cache, spawner, name_limit);
         let failure = indexer.start(&settings, true).err();
         Self {
-            finished: None,
             indexer,
             message: failure.or(message),
             results: Results::new(),
@@ -71,28 +62,23 @@ impl Controller {
     }
 
     pub(crate) fn poll(&mut self, now: Duration) -> Option<Duration> {
-        while let Some(update) = self.indexer.next() {
-            if update.ends_scan() {
-                self.finished = Some(now);
-            }
+        while let Some(update) = self.indexer.next(now) {
             match update {
+                Update::Changed { catalog, renumbering } => {
+                    self.results.replace_catalog(catalog, Some(&renumbering));
+                }
                 Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
                 Update::Found { catalog, fresh: _, unreadable } => {
-                    self.results.replace_catalog(catalog);
+                    self.results.replace_catalog(catalog, None);
                     self.unreadable = unreadable;
                 }
             }
         }
-        if self.indexer.busy() {
-            return Some(BUSY_POLL);
-        }
-        let due = self.finished?.saturating_add(self.settings.rescan_interval()?);
-        if now < due {
-            return Some(due.saturating_sub(now));
-        }
-        self.finished = Some(now);
-        self.rescan();
-        Some(BUSY_POLL)
+        let catalog = Arc::clone(self.results.catalog());
+        self.indexer.tick(now, &self.settings, &catalog).unwrap_or_else(|message| {
+            self.message = Some(message);
+            Some(BUSY_POLL)
+        })
     }
 
     pub(crate) fn rescan(&mut self) {

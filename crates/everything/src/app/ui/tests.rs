@@ -1,3 +1,4 @@
+mod live;
 mod look;
 mod rescan;
 mod rows;
@@ -16,13 +17,18 @@ use super::{EverythingApp, Platform};
 use crate::app::cli::Start;
 use crate::app::controller::Controller;
 use crate::app::format::Formatter;
-use crate::app::indexer::Spawner;
+use crate::app::indexer::Indexer;
+use crate::app::jobs::Spawner;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
-use crate::test_support::{FakeTray, HeldSpawner, InlineSpawner, RecordingDesktop, tree};
+use crate::test_support::{
+    FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop, tree,
+};
+
+const FRAME: f32 = 1.0 / 60.0;
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))
@@ -44,7 +50,17 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
 }
 
 fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
-    app_with(dir, spawner, start, platform(RecordingDesktop::default(), None))
+    let indexer = indexer(dir, spawner, &FakeWatcher::default());
+    app_with(dir, indexer, start, platform(RecordingDesktop::default(), None))
+}
+
+fn inline(dir: &Path) -> Indexer {
+    indexer(dir, Box::new(InlineSpawner), &FakeWatcher::default())
+}
+
+fn indexer(dir: &Path, spawner: Box<dyn Spawner>, watcher: &FakeWatcher) -> Indexer {
+    let cache = IndexCache::in_dir(&dir.join("appdata"));
+    Indexer::new(cache, spawner, Box::new(watcher.clone()), MAX_NAME_BYTES)
 }
 
 fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>) -> Platform {
@@ -54,16 +70,22 @@ fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>) -> Platform {
     }
 }
 
-fn app_with(
-    dir: &Path,
-    spawner: Box<dyn Spawner>,
-    start: Start,
-    platform: Platform,
-) -> EverythingApp {
-    let cache = IndexCache::in_dir(&dir.join("appdata"));
-    let controller = Controller::new(store(dir), cache, spawner, MAX_NAME_BYTES);
+fn app_with(dir: &Path, indexer: Indexer, start: Start, platform: Platform) -> EverythingApp {
+    let controller = Controller::new(store(dir), indexer);
     let layouts = LayoutStore::in_dir(&dir.join("appdata"));
     EverythingApp::new(controller, layouts, Formatter::utc(), start, platform)
+}
+
+fn open_watched(
+    dir: &Path,
+    spawner: Box<dyn Spawner>,
+    watcher: &FakeWatcher,
+) -> Harness<'static, EverythingApp> {
+    let shown = platform(RecordingDesktop::default(), None);
+    let app = app_with(dir, indexer(dir, spawner, watcher), Start::Normal, shown);
+    let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
+    settle(&mut harness);
+    harness
 }
 
 fn open_started(

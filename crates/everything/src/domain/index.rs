@@ -180,6 +180,10 @@ impl Index {
         self.parents.get(id.slot()).copied().filter(|&raw| raw != NO_PARENT).map(EntryId)
     }
 
+    pub(crate) fn parent_raw(&self, id: EntryId) -> u32 {
+        self.parents.get(id.slot()).copied().unwrap_or(NO_PARENT)
+    }
+
     pub(crate) fn path(&self, id: EntryId) -> String {
         PathBuffer::default().original(self, id).to_owned()
     }

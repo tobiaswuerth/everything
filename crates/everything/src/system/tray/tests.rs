@@ -6,12 +6,13 @@ use tray_icon::dpi::PhysicalPosition;
 use tray_icon::menu::{MenuEvent, MenuId};
 use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};
 
-use super::{TrayCommand, Wake, icon_handler, image, menu_handler};
+use super::{TrayCommand, icon_handler, image, menu_handler};
+use crate::system::wake::Wake;
 
 fn counting() -> (Wake, Arc<AtomicUsize>) {
     let count = Arc::new(AtomicUsize::new(0));
     let shared = Arc::clone(&count);
-    let wake: Wake = Arc::new(move || {
+    let wake = Wake::new(move || {
         let _before = shared.fetch_add(1, Ordering::Relaxed);
     });
     (wake, count)

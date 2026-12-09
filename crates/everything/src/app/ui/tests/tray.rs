@@ -4,16 +4,16 @@ use eframe::egui::{ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{EverythingApp, app_with, fixture, platform, prepare, settle, store, visible};
+use super::{EverythingApp, app_with, fixture, inline, platform, prepare, settle, store, visible};
 use crate::app::cli::Start;
 use crate::app::ui::waker;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::TrayCommand;
-use crate::test_support::{FakeTray, InlineSpawner, RecordingDesktop};
+use crate::test_support::{FakeTray, RecordingDesktop};
 
 fn docked(dir: &Path, tray: &FakeTray, start: Start) -> Harness<'static, EverythingApp> {
     let shared = platform(RecordingDesktop::default(), Some(tray.clone()));
-    let app = app_with(dir, Box::new(InlineSpawner), start, shared);
+    let app = app_with(dir, inline(dir), start, shared);
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
     harness
@@ -106,7 +106,7 @@ fn without_a_tray_closing_quits() {
     prepare(dir.path(), &[&dir.path().join("data")]);
     let app = app_with(
         dir.path(),
-        Box::new(InlineSpawner),
+        inline(dir.path()),
         Start::Normal,
         platform(RecordingDesktop::default(), None),
     );
@@ -134,7 +134,7 @@ fn a_tray_click_wakes_the_window_up() {
     let mut idle = Harness::new_ui(|_ui| {});
     let _frames = idle.run();
     assert!(!idle.ctx.has_requested_repaint(), "nothing is pending");
-    waker(idle.ctx.clone())();
+    waker(idle.ctx.clone()).wake();
     assert!(idle.ctx.has_requested_repaint());
 }
 

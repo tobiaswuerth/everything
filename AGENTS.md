@@ -13,11 +13,12 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 - Supported platform: Windows x64 only, Rust 1.100.0 pinned in `rust-toolchain.toml` (oldest = newest supported toolchain).
 - Branch coverage is not measured: it needs a nightly toolchain.
 - Duplicate crate versions (owner decision 2026-12-09): clippy's `multiple_crate_versions` is off because it cannot be limited to Windows; cargo-deny fails on any duplicate in the Windows build except the five upstream ones listed in `deny.toml`.
+- Live updates (owner decision 2026-12-09): a directory watcher (notify, ReadDirectoryChangesW) for every user instead of the NTFS USN journal, whose reader needs administrator rights and so could never be covered by the gate, which runs without them. CC0-1.0, notify's license, is allowed in `deny.toml` for it.
 - Lints switched off in `Cargo.toml`, `clippy.toml` and `.github/zizmor.yml` each contradict a kept lint or a rule of the owner; the reason is next to each.
 
 ## Layers
 
-`crates/everything/src` is layered by folder: `domain` (pure: index, search, sort orders, exclude rules, settings and column layout models) <- `system` (file system and shell: scanner, settings and layout stores, data folder, roots, Explorer, system fonts, tray icon) <- `app` (controller, egui UI, formatting, row selection) <- `main.rs`. `xtask` enforces the direction, that `domain` does no I/O, and that eframe/egui_extras/egui_kittest (app/ui), globset (domain/filter), jiff (app/format), toml (system/store), tray_icon (system/tray) and syn/quote/proc_macro2 (xtask/src/code) stay in their owning module.
+`crates/everything/src` is layered by folder: `domain` (pure: index, folder tree, merging relisted folders into the index, search, sort orders, exclude rules, settings and column layout models) <- `system` (file system and shell: scanner and relisting, directory watcher, settings and layout stores, data folder, roots, Explorer, system fonts, tray icon) <- `app` (controller, egui UI, formatting, row selection) <- `main.rs`. `xtask` enforces the direction, that `domain` does no I/O, and that eframe/egui_extras/egui_kittest (app/ui), globset (domain/filter), jiff (app/format), notify (system/watch), toml (system/store), tray_icon (system/tray) and syn/quote/proc_macro2 (xtask/src/code) stay in their owning module.
 
 ## Files the app owns
 

@@ -1,6 +1,7 @@
 use alloc::collections::BTreeSet;
 
 use crate::domain::index::EntryId;
+use crate::domain::merge::Renumbering;
 
 #[cfg(test)]
 mod tests;
@@ -15,7 +16,6 @@ pub(crate) enum Pick {
 #[derive(Debug, Default)]
 pub(crate) struct Selection {
     anchor: Option<EntryId>,
-    generation: u64,
     ids: BTreeSet<EntryId>,
 }
 
@@ -57,10 +57,9 @@ impl Selection {
         rows.iter().copied().filter(|id| self.ids.contains(id)).collect()
     }
 
-    pub(crate) fn sync(&mut self, generation: u64) {
-        if generation != self.generation {
-            *self = Self { generation, ..Self::default() };
-        }
+    pub(crate) fn renumber(&mut self, renumbering: &Renumbering) {
+        self.ids = self.ids.iter().filter_map(|&id| renumbering.get(id)).collect();
+        self.anchor = self.anchor.and_then(|id| renumbering.get(id));
     }
 }
 

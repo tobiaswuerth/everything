@@ -9,6 +9,7 @@ use egui_extras::{Column as Width, TableBuilder, TableRow};
 use crate::app::format::{Formatter, size};
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
+
 use crate::domain::index::{EntryId, Index};
 use crate::domain::layout::{Layout, MIN_WIDTH, Side};
 use crate::domain::order::{Column, Direction};
@@ -114,14 +115,12 @@ fn row_menu(ui: &mut Ui, id: EntryId, action: &mut Option<RowAction>) {
 
 pub(super) fn show(
     ui: &mut Ui,
-    results: &Results,
+    results: &mut Results,
     layout: &mut Layout,
     formatter: &Formatter,
-    selection: &mut Selection,
 ) -> (Option<Column>, Option<RowAction>) {
     let (sorted_by, direction) = results.sort();
-    let index = results.catalog().index();
-    let rows = results.rows();
+    let (index, rows, selection) = results.view();
     let columns: Vec<(Column, f32)> = layout.visible().collect();
     let mut builder = TableBuilder::new(ui)
         .id_salt(layout.signature())

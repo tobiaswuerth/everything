@@ -62,3 +62,10 @@ fn name_patterns_must_not_contain_separators() {
     assert!(error.contains("add it to the excluded paths instead"), "{error}");
     drop(rules(&["a/b"], &[]).expect_err("separator in a name"));
 }
+
+#[test]
+fn the_default_rules_exclude_nothing() {
+    let rules = ExcludeRules::default();
+    assert!(!rules.excludes_name(".venv") && !rules.excludes_path("C:\\Windows"));
+    assert!(!rules.has_path_rules());
+}

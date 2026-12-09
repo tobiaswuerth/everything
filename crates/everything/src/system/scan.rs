@@ -1,3 +1,5 @@
+pub(crate) mod relist;
+
 use core::error::Error;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -105,14 +107,7 @@ struct Walker<'scan> {
 
 impl<'scan> Walker<'scan> {
     fn child(&'scan self, scope: &rayon::Scope<'scan>, entry: &DirEntry) -> Option<Child> {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if self.rules.excludes_name(&name) {
-            return None;
-        }
-        let path = entry.path();
-        if self.rules.has_path_rules() && self.rules.excludes_path(&path.to_string_lossy()) {
-            return None;
-        }
+        let (name, path) = admitted(self.rules, entry)?;
         let metadata = self.readable(entry.metadata(), &path)?;
         let dir_key = metadata.is_dir().then(|| self.spawn(scope, path));
         Some(Child { dir_key, meta: meta_of(&metadata), name })
@@ -154,6 +149,18 @@ impl<'scan> Walker<'scan> {
             .unwrap_or_else(PoisonError::into_inner)
             .push(Listing { children, key });
     }
+}
+
+fn admitted(rules: &ExcludeRules, entry: &DirEntry) -> Option<(String, PathBuf)> {
+    let name = entry.file_name().to_string_lossy().into_owned();
+    if rules.excludes_name(&name) {
+        return None;
+    }
+    let path = entry.path();
+    if rules.has_path_rules() && rules.excludes_path(&path.to_string_lossy()) {
+        return None;
+    }
+    Some((name, path))
 }
 
 fn assemble(

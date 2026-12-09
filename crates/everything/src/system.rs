@@ -7,3 +7,5 @@ pub(crate) mod roots;
 pub(crate) mod scan;
 pub(crate) mod store;
 pub(crate) mod tray;
+pub(crate) mod wake;
+pub(crate) mod watch;

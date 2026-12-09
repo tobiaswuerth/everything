@@ -1,20 +1,22 @@
-use alloc::collections::VecDeque;
+use alloc::collections::{BTreeSet, VecDeque};
 use alloc::rc::Rc;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::fmt;
+use core::mem;
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::windows::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tempfile::TempDir;
 
-use crate::app::indexer::{Job, Spawner};
+use crate::app::jobs::{Job, Spawner};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
 use crate::system::desktop::Desktop;
 use crate::system::tray::{Tray, TrayCommand};
+use crate::system::watch::{Changes, Feed, Watcher, Watching};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -127,6 +129,61 @@ impl Tray for FakeTray {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FakeFeed {
+    folders: Rc<RefCell<BTreeSet<PathBuf>>>,
+    overflowed: Rc<Cell<bool>>,
+}
+
+impl FakeFeed {
+    pub(crate) fn changed(&self, folder: &Path) {
+        let _new: bool = self.folders.borrow_mut().insert(folder.to_path_buf());
+    }
+
+    pub(crate) fn overflow(&self) {
+        self.overflowed.set(true);
+    }
+}
+
+impl Feed for FakeFeed {
+    fn drain(&self) -> Changes {
+        (mem::take(&mut *self.folders.borrow_mut()), self.overflowed.replace(false))
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FakeWatcher {
+    feed: FakeFeed,
+    problems: Vec<String>,
+    refused: Option<String>,
+    watched: Rc<RefCell<Vec<Vec<PathBuf>>>>,
+}
+
+impl FakeWatcher {
+    pub(crate) fn feed(&self) -> FakeFeed {
+        self.feed.clone()
+    }
+
+    pub(crate) fn refusing(reason: &str) -> Self {
+        Self { refused: Some(reason.to_owned()), ..Self::default() }
+    }
+
+    pub(crate) fn watched(&self) -> Vec<Vec<PathBuf>> {
+        self.watched.borrow().clone()
+    }
+
+    pub(crate) fn with_problem(problem: &str) -> Self {
+        Self { problems: vec![problem.to_owned()], ..Self::default() }
+    }
+}
+
+impl Watcher for FakeWatcher {
+    fn watch(&self, roots: &[PathBuf]) -> Result<Watching, String> {
+        self.watched.borrow_mut().push(roots.to_vec());
+        let watching = || Watching::new(Box::new(self.feed.clone()), self.problems.clone());
+        self.refused.clone().map_or_else(|| Ok(watching()), Err)
+    }
+}
 pub(crate) fn hidden(program: &str) -> Command {
     let mut command = Command::new(program);
     let _: &mut Command = command.creation_flags(CREATE_NO_WINDOW);

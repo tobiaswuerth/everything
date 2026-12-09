@@ -57,20 +57,6 @@ fn a_right_click_outside_the_selection_selects_only_that_row() {
 }
 
 #[test]
-fn a_new_index_generation_clears_the_selection() {
-    let (_index, ids) = rows(3);
-    let mut selection = Selection::default();
-    selection.sync(1);
-    selection.click(ids[2], Pick::Only, &ids);
-    selection.sync(1);
-    assert_eq!(selection.ordered(&ids), [ids[2]]);
-    selection.sync(2);
-    assert_eq!(selection.ordered(&ids), Vec::<EntryId>::new());
-    selection.click(ids[0], Pick::Range, &ids);
-    assert_eq!(selection.ordered(&ids), [ids[0]], "the old anchor is gone too");
-}
-
-#[test]
 fn a_range_whose_anchor_is_filtered_out_selects_only_the_clicked_row() {
     let (_index, ids) = rows(5);
     let mut selection = Selection::default();

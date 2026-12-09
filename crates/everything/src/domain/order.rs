@@ -4,6 +4,7 @@ use rayon::slice::ParallelSliceMut as _;
 use serde::{Deserialize, Serialize};
 
 use super::index::{EntryId, Index, Meta};
+use super::tree::Tree;
 
 #[cfg(test)]
 mod tests;
@@ -65,7 +66,7 @@ impl Catalog {
     fn compute(&self, column: Column) -> Vec<EntryId> {
         match column {
             Column::Name => name_order(&self.index),
-            Column::Path => path_order(&self.index, self.order(Column::Name), self.ranks()),
+            Column::Path => path_order(&self.index, self.ranks()),
             Column::Size => {
                 keyed_order(&self.index, self.ranks(), |meta| (!meta.is_dir(), meta.size()))
             }
@@ -85,6 +86,14 @@ impl Catalog {
         self.orders
             .get(column.slot())
             .map_or(&[], |cell| cell.get_or_init(|| self.compute(column)).as_slice())
+    }
+
+    pub(crate) fn prepared(index: Index) -> Self {
+        let catalog = Self::new(index);
+        for column in Column::ALL {
+            let _sorted = catalog.order(column);
+        }
+        catalog
     }
 
     fn ranks(&self) -> &[u32] {
@@ -115,12 +124,8 @@ fn name_order(index: &Index) -> Vec<EntryId> {
     ids
 }
 
-fn parent_raw(index: &Index, id: EntryId) -> u32 {
-    index.parent(id).map_or(u32::MAX, EntryId::raw)
-}
-
-fn path_order(index: &Index, by_name: &[EntryId], ranks: &[u32]) -> Vec<EntryId> {
-    let folders = preorder(index, by_name, ranks);
+fn path_order(index: &Index, ranks: &[u32]) -> Vec<EntryId> {
+    let folders = preorder(index, ranks);
     let mut ids: Vec<EntryId> = index.ids().collect();
     ids.par_sort_unstable_by_key(|&id| {
         (index.parent(id).map(|parent| rank(&folders, parent)), rank(ranks, id))
@@ -128,17 +133,13 @@ fn path_order(index: &Index, by_name: &[EntryId], ranks: &[u32]) -> Vec<EntryId>
     ids
 }
 
-fn preorder(index: &Index, by_name: &[EntryId], ranks: &[u32]) -> Vec<u32> {
-    let mut children: Vec<EntryId> = index.ids().filter(|&id| index.parent(id).is_some()).collect();
-    children.par_sort_unstable_by_key(|&id| (parent_raw(index, id), rank(ranks, id)));
-    let mut stack: Vec<EntryId> =
-        by_name.iter().rev().copied().filter(|&id| index.parent(id).is_none()).collect();
+fn preorder(index: &Index, ranks: &[u32]) -> Vec<u32> {
+    let tree = Tree::sorted_by(index, |id| rank(ranks, id));
+    let mut stack: Vec<EntryId> = tree.roots().iter().rev().copied().collect();
     let mut sequence = Vec::with_capacity(index.len());
     while let Some(id) = stack.pop() {
         sequence.push(id);
-        let first = children.partition_point(|&child| parent_raw(index, child) < id.raw());
-        let last = children.partition_point(|&child| parent_raw(index, child) <= id.raw());
-        stack.extend(children.get(first..last).unwrap_or_default().iter().rev());
+        stack.extend(tree.children(id).iter().rev());
     }
     ranks_of(&sequence)
 }

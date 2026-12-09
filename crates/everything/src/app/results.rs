@@ -1,8 +1,13 @@
 use alloc::sync::Arc;
 
+use super::selection::Selection;
 use crate::domain::index::{EntryId, Index};
+use crate::domain::merge::Renumbering;
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::search::{Query, sorted};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug)]
 pub(crate) struct Results {
@@ -13,10 +18,11 @@ pub(crate) struct Results {
     matches: Vec<EntryId>,
     query: Query,
     rows: Vec<EntryId>,
+    selection: Selection,
 }
 
 impl Results {
-    pub(crate) fn catalog(&self) -> &Catalog {
+    pub(crate) const fn catalog(&self) -> &Arc<Catalog> {
         &self.catalog
     }
 
@@ -33,19 +39,24 @@ impl Results {
             matches: Vec::new(),
             query: Query::parse(""),
             rows: Vec::new(),
+            selection: Selection::default(),
         }
     }
 
     fn refresh_matches(&mut self) {
         self.matches = self.query.matching(self.catalog.index());
-        self.refresh_rows();
-    }
-
-    fn refresh_rows(&mut self) {
         self.rows = sorted(&self.catalog, &self.matches, self.column, self.direction);
     }
 
-    pub(crate) fn replace_catalog(&mut self, catalog: Arc<Catalog>) {
+    pub(crate) fn replace_catalog(
+        &mut self,
+        catalog: Arc<Catalog>,
+        renumbering: Option<&Renumbering>,
+    ) {
+        match renumbering {
+            Some(moved) => self.selection.renumber(moved),
+            None => self.selection = Selection::default(),
+        }
         self.catalog = catalog;
         self.generation = self.generation.saturating_add(1);
         self.refresh_matches();
@@ -68,6 +79,10 @@ impl Results {
         self.direction =
             if column == self.column { self.direction.reversed() } else { Direction::Ascending };
         self.column = column;
-        self.refresh_rows();
+        self.rows = sorted(&self.catalog, &self.matches, self.column, self.direction);
+    }
+
+    pub(crate) fn view(&mut self) -> (&Index, &[EntryId], &mut Selection) {
+        (self.catalog.index(), &self.rows, &mut self.selection)
     }
 }

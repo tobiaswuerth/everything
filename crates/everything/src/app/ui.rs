@@ -7,21 +7,25 @@ use alloc::sync::Arc;
 use core::time::Duration;
 use std::path::Path;
 
-use eframe::egui::{self, Button, CentralPanel, Context, Panel, TextEdit, Ui, ViewportCommand};
+use eframe::egui::{
+    self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand,
+};
 
 use super::cli::Start;
 use super::controller::Controller;
 use super::format::{Formatter, count};
 use super::icon;
-use super::indexer::ThreadSpawner;
-use super::selection::Selection;
+use super::indexer::{BUSY_POLL, Indexer};
+use super::jobs::ThreadSpawner;
 use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
 use crate::system::fonts;
 use crate::system::store::{LayoutStore, SettingsStore};
-use crate::system::tray::{SystemTray, Tray, Wake};
+use crate::system::tray::{SystemTray, Tray};
+use crate::system::wake::Wake;
+use crate::system::watch::NotifyWatcher;
 use dock::Dock;
 use settings::Draft;
 use table::RowAction;
@@ -59,7 +63,6 @@ pub(crate) struct EverythingApp {
     notice: Option<String>,
     query: String,
     saved_layout: Layout,
-    selection: Selection,
     startup: Startup,
     styled: bool,
 }
@@ -91,17 +94,15 @@ impl EverythingApp {
             layout_store,
             notice,
             query: String::new(),
-            selection: Selection::default(),
             startup,
             styled: false,
         }
     }
 
     fn perform(&mut self, context: &Context, action: RowAction) {
-        let results = self.controller.results();
-        let index = results.catalog().index();
+        let (index, rows, selection) = self.controller.results_mut().view();
         let lines = |part: fn(&Index, EntryId) -> String| {
-            let selected = self.selection.ordered(results.rows());
+            let selected = selection.ordered(rows);
             selected.into_iter().map(|id| part(index, id)).collect::<Vec<_>>().join(LINE_BREAK)
         };
         let started = match action {
@@ -191,7 +192,9 @@ impl EverythingApp {
 impl eframe::App for EverythingApp {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         let now = Duration::try_from_secs_f64(ctx.input(|input| input.time)).unwrap_or_default();
-        if let Some(wait) = self.controller.poll(now) {
+        let held = Popup::is_any_open(ctx);
+        let next = if held { Some(BUSY_POLL) } else { self.controller.poll(now) };
+        if let Some(wait) = next {
             ctx.request_repaint_after(wait);
         }
         let close_to_tray = self.controller.settings().close_to_tray();
@@ -224,15 +227,13 @@ impl eframe::App for EverythingApp {
                 .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
-        self.selection.sync(self.controller.results().generation());
         let (sort, action) = CentralPanel::default()
             .show(ui, |central| {
                 table::show(
                     central,
-                    self.controller.results(),
+                    self.controller.results_mut(),
                     &mut self.layout,
                     &self.formatter,
-                    &mut self.selection,
                 )
             })
             .inner;
@@ -295,8 +296,9 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
             let tray_problem = tray.as_ref().err().cloned();
             let platform =
                 Platform { desktop: Box::new(Explorer::new()), tray: tray.ok().map(boxed) };
-            let spawner = Box::new(ThreadSpawner);
-            let controller = Controller::new(store, cache, spawner, MAX_NAME_BYTES);
+            let watcher = Box::new(NotifyWatcher::new(wake));
+            let indexer = Indexer::new(cache, Box::new(ThreadSpawner), watcher, MAX_NAME_BYTES);
+            let controller = Controller::new(store, indexer);
             let formatter = Formatter::system();
             let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
             Ok(Box::new(app.with_notice(font_problem.or(tray_problem))))
@@ -305,5 +307,5 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
 }
 
 fn waker(ctx: Context) -> Wake {
-    Arc::new(move || ctx.request_repaint())
+    Wake::new(move || ctx.request_repaint())
 }

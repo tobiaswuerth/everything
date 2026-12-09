@@ -1,62 +1,25 @@
 use alloc::sync::Arc;
-use core::{fmt, iter};
-use std::io;
+use core::iter;
+use core::time::Duration;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use super::jobs::{self, Job, Plan, Relisting, Spawner, Update};
+use super::live::{Due, Live};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::order::Catalog;
 use crate::domain::settings::Settings;
 use crate::system::cache::IndexCache;
 use crate::system::roots::roots_or_drives;
-use crate::system::scan::{Progress, scan};
+use crate::system::scan::Progress;
+use crate::system::watch::Watcher;
 
+pub(crate) const BUSY_POLL: Duration = Duration::from_millis(100);
 const STOPPED: &str = "the scan stopped unexpectedly; change a setting to retry";
 
-pub(crate) type Job = Box<dyn FnOnce() + Send>;
-
-pub(crate) trait Spawner: fmt::Debug {
-    fn spawn(&self, job: Job) -> io::Result<()>;
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ThreadSpawner;
-
-impl Spawner for ThreadSpawner {
-    fn spawn(&self, job: Job) -> io::Result<()> {
-        thread::Builder::new().name("scan".to_owned()).spawn(job).map(|_detached| ())
-    }
-}
-
 #[derive(Debug)]
-pub(crate) enum Update {
-    Failed(String),
-    Found { catalog: Arc<Catalog>, fresh: bool, unreadable: Vec<String> },
-    Problem(String),
-}
-
-impl Update {
-    pub(crate) const fn ends_scan(&self) -> bool {
-        matches!(self, Self::Failed(_) | Self::Found { catalog: _, fresh: true, unreadable: _ })
-    }
-
-    const fn is_saved_index(&self) -> bool {
-        matches!(self, Self::Found { catalog: _, fresh: false, unreadable: _ })
-    }
-}
-
-#[derive(Debug)]
-struct Plan {
-    cache: IndexCache,
-    key: String,
-    limit: u32,
-    roots: Vec<PathBuf>,
-    rules: ExcludeRules,
-}
-
-#[derive(Debug)]
-struct RunningScan {
+struct Running {
+    full: bool,
     progress: Arc<Progress>,
     scanning: bool,
     updates: Receiver<Update>,
@@ -65,44 +28,102 @@ struct RunningScan {
 #[derive(Debug)]
 pub(crate) struct Indexer {
     cache: IndexCache,
+    live: Live,
     name_limit: u32,
-    running: Option<RunningScan>,
+    rules: ExcludeRules,
+    running: Option<Running>,
     spawner: Box<dyn Spawner>,
+    watcher: Box<dyn Watcher>,
 }
 
 impl Indexer {
+    fn admit(&mut self, update: Update, now: Duration) -> Option<Update> {
+        let running = self.running.as_mut()?;
+        let scanning = running.scanning;
+        running.scanning = scanning && !update.ends_scan();
+        if scanning && running.full && update.ends_scan() {
+            self.live.scanned(now);
+        }
+        (scanning || !update.is_saved_index()).then_some(update)
+    }
+
     pub(crate) const fn busy(&self) -> bool {
         self.running.is_some()
     }
 
-    pub(crate) fn new(cache: IndexCache, spawner: Box<dyn Spawner>, name_limit: u32) -> Self {
-        Self { cache, name_limit, running: None, spawner }
+    fn follow(&mut self, roots: &[PathBuf]) -> Vec<String> {
+        match self.watcher.watch(roots) {
+            Ok(watching) => {
+                let (feed, problems) = watching.into_parts();
+                self.live.follow(feed, problems.is_empty());
+                problems
+            }
+            Err(problem) => {
+                self.live.unfollow();
+                vec![problem]
+            }
+        }
     }
 
-    pub(crate) fn next(&mut self) -> Option<Update> {
+    fn launch(
+        &mut self,
+        jobs: Vec<Job>,
+        full: bool,
+        progress: Arc<Progress>,
+        updates: Receiver<Update>,
+    ) -> Result<(), String> {
+        for job in jobs {
+            self.spawner
+                .spawn(job)
+                .map_err(|error| format!("could not start the scan: {error}"))?;
+        }
+        self.running = Some(Running { full, progress, scanning: true, updates });
+        Ok(())
+    }
+
+    pub(crate) fn new(
+        cache: IndexCache,
+        spawner: Box<dyn Spawner>,
+        watcher: Box<dyn Watcher>,
+        name_limit: u32,
+    ) -> Self {
+        let (live, rules) = (Live::default(), ExcludeRules::default());
+        Self { cache, live, name_limit, rules, running: None, spawner, watcher }
+    }
+
+    pub(crate) fn next(&mut self, now: Duration) -> Option<Update> {
         loop {
             let running = self.running.as_mut()?;
             let update = match running.updates.try_recv() {
                 Ok(update) => update,
                 Err(TryRecvError::Empty) => return None,
+                Err(TryRecvError::Disconnected) if running.scanning => {
+                    Update::Failed(STOPPED.to_owned())
+                }
                 Err(TryRecvError::Disconnected) => {
-                    let stopped = running.scanning;
                     self.running = None;
-                    return stopped.then(|| Update::Failed(STOPPED.to_owned()));
+                    return None;
                 }
             };
-            let scanning = running.scanning;
-            running.scanning = scanning && !update.ends_scan();
-            if scanning || !update.is_saved_index() {
-                return Some(update);
+            if let Some(shown) = self.admit(update, now) {
+                return Some(shown);
             }
         }
+    }
+
+    fn relist(&mut self, folders: Vec<PathBuf>, catalog: &Arc<Catalog>) -> Result<(), String> {
+        let (sender, updates) = mpsc::channel();
+        let progress = Arc::new(Progress::default());
+        let rules = self.rules.clone();
+        let relisting = Relisting::new(Arc::clone(catalog), folders, self.name_limit, rules);
+        let job = jobs::relist(relisting, Arc::clone(&progress), sender);
+        self.launch(vec![job], false, progress, updates)
     }
 
     pub(crate) fn scanned(&self) -> Option<u64> {
         self.running
             .as_ref()
-            .filter(|running| running.scanning)
+            .filter(|running| running.scanning && running.full)
             .map(|running| running.progress.entries())
     }
 
@@ -110,22 +131,46 @@ impl Indexer {
         if let Some(previous) = self.running.take() {
             previous.progress.cancel();
         }
-        let rules = settings.rules().map_err(|error| error.to_string())?;
-        let key = settings.scan_key();
-        let (sender, updates) = mpsc::channel();
-        let loading = load
-            .then(|| load_job(self.cache.clone(), key.clone(), self.name_limit, sender.clone()));
+        let rules = settings.rules().map_err(|error| {
+            self.live.unfollow();
+            error.to_string()
+        })?;
+        self.rules = rules.clone();
         let roots = roots_or_drives(settings.roots());
-        let plan = Plan { cache: self.cache.clone(), key, limit: self.name_limit, roots, rules };
-        let progress = Arc::new(Progress::default());
-        let scanning = scan_job(plan, Arc::clone(&progress), sender);
-        for job in loading.into_iter().chain(iter::once(scanning)) {
-            self.spawner
-                .spawn(job)
-                .map_err(|error| format!("could not start the scan: {error}"))?;
+        let (sender, updates) = mpsc::channel();
+        for problem in self.follow(&roots) {
+            jobs::send(&sender, Update::Problem(problem));
         }
-        self.running = Some(RunningScan { progress, scanning: true, updates });
-        Ok(())
+        let key = settings.scan_key();
+        let limit = self.name_limit;
+        let loading =
+            load.then(|| jobs::load(self.cache.clone(), key.clone(), limit, sender.clone()));
+        let progress = Arc::new(Progress::default());
+        let plan = Plan::new(self.cache.clone(), key, limit, roots, rules);
+        let scanning = jobs::scan(plan, Arc::clone(&progress), sender);
+        self.launch(
+            loading.into_iter().chain(iter::once(scanning)).collect(),
+            true,
+            progress,
+            updates,
+        )
+    }
+
+    pub(crate) fn tick(
+        &mut self,
+        now: Duration,
+        settings: &Settings,
+        catalog: &Arc<Catalog>,
+    ) -> Result<Option<Duration>, String> {
+        if self.busy() {
+            return Ok(Some(BUSY_POLL));
+        }
+        match self.live.due(now, settings.rescan_interval()) {
+            Due::Idle => Ok(None),
+            Due::Wait(wait) => Ok(Some(wait)),
+            Due::Rescan => self.start(settings, false).map(|()| Some(BUSY_POLL)),
+            Due::Relist(folders) => self.relist(folders, catalog).map(|()| Some(BUSY_POLL)),
+        }
     }
 }
 
@@ -135,42 +180,4 @@ impl Drop for Indexer {
             running.progress.cancel();
         }
     }
-}
-
-fn load_job(cache: IndexCache, key: String, limit: u32, sender: Sender<Update>) -> Job {
-    Box::new(move || {
-        let update = match cache.load(&key, limit) {
-            Ok(None) => return,
-            Ok(Some(report)) => {
-                let (index, unreadable) = report.into_parts();
-                Update::Found { catalog: Arc::new(Catalog::new(index)), fresh: false, unreadable }
-            }
-            Err(error) => Update::Problem(format!(
-                "the saved index was not used, the scan rebuilds it: {error}"
-            )),
-        };
-        send(&sender, update);
-    })
-}
-
-fn scan_job(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
-    Box::new(move || {
-        let (index, unreadable) = match scan(&plan.roots, &plan.rules, &progress, plan.limit) {
-            Ok(report) => report.into_parts(),
-            Err(error) => return send(&sender, Update::Failed(error.to_string())),
-        };
-        let catalog = Arc::new(Catalog::new(index));
-        let shown = Arc::clone(&catalog);
-        send(
-            &sender,
-            Update::Found { catalog: shown, fresh: true, unreadable: unreadable.clone() },
-        );
-        if let Err(error) = plan.cache.save(&plan.key, catalog.index(), &unreadable) {
-            send(&sender, Update::Problem(format!("the index could not be saved: {error}")));
-        }
-    })
-}
-
-fn send(sender: &Sender<Update>, update: Update) {
-    let _: Option<()> = sender.send(update).ok();
 }

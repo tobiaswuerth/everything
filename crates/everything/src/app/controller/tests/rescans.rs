@@ -1,41 +1,30 @@
 use core::time::Duration;
 use std::path::Path;
 
-use core::cell::Cell;
-use std::io;
-
-use super::{Controller, cache, names, settings, store_with};
-use crate::app::indexer::{Job, Spawner};
+use super::{Controller, FailsAfterFirst, names, settings, store_with, watched};
+use crate::app::indexer::Indexer;
+use crate::app::jobs::Spawner;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::SettingsDraft;
-use crate::test_support::{HeldSpawner, tree, write_file};
+use crate::test_support::{FakeWatcher, HeldSpawner, tree, write_file};
 
 const BUSY: Option<Duration> = Some(Duration::from_millis(100));
 
-#[derive(Debug)]
-struct FailsAfterFirst {
-    held: HeldSpawner,
-    started: Cell<u8>,
-}
-
-impl Spawner for FailsAfterFirst {
-    fn spawn(&self, job: Job) -> io::Result<()> {
-        if self.started.get() >= 2 {
-            return Err(io::Error::other("no threads left"));
-        }
-        self.started.set(self.started.get().saturating_add(1));
-        self.held.spawn(job)
-    }
-}
-
 fn finished_once(data: &Path, spawner: &HeldSpawner, at: Duration) -> Controller {
     let store = store_with(data, &settings(&data.join("files"), ""));
-    let mut controller =
-        Controller::new(store, cache(data), Box::new(spawner.clone()), MAX_NAME_BYTES);
+    let mut controller = Controller::new(store, unwatched(data, spawner.clone()));
     assert_eq!(controller.poll(Duration::ZERO), BUSY, "polled often while it scans");
     spawner.run_all();
     let _wait = controller.poll(at);
     controller
+}
+
+fn unwatched<S>(data: &Path, spawner: S) -> Indexer
+where
+    S: Spawner + 'static,
+{
+    let refusing = FakeWatcher::refusing("live updates are off: not supported here");
+    watched(data, spawner, &refusing, MAX_NAME_BYTES)
 }
 
 fn jobs(spawner: &HeldSpawner) -> String {
@@ -102,10 +91,9 @@ fn rescanning_by_hand_scans_again_without_loading_the_saved_index() {
 fn a_periodic_rescan_that_cannot_start_is_reported_and_tried_again_an_interval_later() {
     let data = tree(&["files/a.txt"]);
     let held = HeldSpawner::default();
-    let spawner = FailsAfterFirst { held: held.clone(), started: Cell::new(0) };
+    let spawner = FailsAfterFirst::new(&held);
     let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
-    let mut controller =
-        Controller::new(store, cache(data.path()), Box::new(spawner), MAX_NAME_BYTES);
+    let mut controller = Controller::new(store, unwatched(data.path(), spawner));
     held.run_all();
     let _wait = controller.poll(Duration::ZERO);
     assert_eq!(controller.poll(Duration::from_mins(10)), BUSY);

@@ -204,7 +204,7 @@ fn write_index(
 
 fn write_entry(output: &mut BufWriter<File>, index: &Index, id: EntryId) -> io::Result<()> {
     let meta = index.meta(id);
-    output.write_all(&index.parent(id).map_or(NO_PARENT, EntryId::raw).to_le_bytes())?;
+    output.write_all(&index.parent_raw(id).to_le_bytes())?;
     output.write_all(&meta.size().to_le_bytes())?;
     output.write_all(&meta.modified().to_le_bytes())?;
     output.write_all(&[if meta.is_dir() { DIR_KIND } else { FILE_KIND }])?;

@@ -3,6 +3,8 @@ pub(crate) mod controller;
 mod format;
 mod icon;
 pub(crate) mod indexer;
+pub(crate) mod jobs;
+mod live;
 mod results;
 mod selection;
 mod ui;

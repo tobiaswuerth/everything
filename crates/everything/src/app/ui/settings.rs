@@ -66,7 +66,7 @@ fn rescan_row(grid: &mut Ui, settings: &mut SettingsDraft) {
         let enabled = *settings.rescan_mut();
         let minutes = DragValue::new(settings.rescan_minutes_mut()).range(RESCAN_MINUTES);
         drop(row.add_enabled(enabled, minutes).labelled_by(label));
-        drop(row.label("minutes"));
+        drop(row.label("minutes where live updates are unavailable"));
     }));
     grid.end_row();
 }

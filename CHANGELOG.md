@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - A tray icon: closing the window keeps everything running in the notification area (on by default, a setting). Clicking the icon or choosing Show brings the window back, Exit quits. The window and the tray share a new magnifier icon.
-- A Rescan button next to Settings, and periodic rescans: by default a new scan starts 10 minutes after the last one finished. Settings turn this off or set the minutes (1 to 1440); `settings.toml` gains the keys `rescan` and `rescan_minutes`, and older files load with these defaults.
+- Live updates: a directory watcher lists files and folders created, changed, renamed or deleted below the indexed folders a second or two later, without a full scan, and selected rows stay selected. A watcher that loses changes triggers a full rescan; folders that cannot be watched are reported in the status bar.
+- A Rescan button next to Settings, and periodic rescans where live updates are unavailable: by default a new scan starts 10 minutes after the last one finished. Settings turn this off or set the minutes (1 to 1440); `settings.toml` gains the keys `rescan` and `rescan_minutes`, and older files load with these defaults.
 - The index of the last scan is saved in `index.bin` and listed right away on the next start while a fresh scan updates it in the background; the status bar shows the update's progress.
 - Selectable rows (click, Ctrl+click, Shift+click) with a context menu to open an item, show it in Explorer, or copy the names or full paths of the selection. Double-click opens an item.
 - Right-click a column header to show, hide, reorder or reset columns. Column order, visibility and widths are kept in `layout.toml`.

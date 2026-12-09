@@ -26,7 +26,7 @@ impl fmt::Display for PatternError {
 
 impl Error for PatternError {}
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ExcludeRules {
     names: GlobSet,
     paths: GlobSet,

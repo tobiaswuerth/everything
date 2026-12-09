@@ -15,7 +15,8 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Sortable columns**: Name, Path, Size, Date Modified. Click a header to sort, click again to reverse. Every sort order is precomputed once, so results come back already sorted. Right-click a header to show, hide or reorder columns; drag a column edge to resize it. Column layout and widths are kept between sessions.
 - **Row actions**: click, Ctrl+click and Shift+click select rows. Right-click a row to open it, show it in Explorer, or copy the names or full paths of the selected rows; double-click opens it.
 - **Instant start**: the index of the last scan is saved and listed right away on the next start, while a fresh scan updates it in the background. Changing the folders or exclusions starts a new scan.
-- **Rescan**: the Rescan button scans again at any time. By default a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
+- **Live updates**: a directory watcher (no administrator rights needed) reports changes below the indexed folders. The changed folders are listed again and merged into the index a second or two later, without a full scan, and selected rows stay selected. If the watcher loses changes because too many arrive at once, a full rescan runs; folders that cannot be watched are reported in the status bar.
+- **Rescan**: the Rescan button scans again at any time. Where live updates are unavailable, a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Tray**: closing the window keeps everything running in the notification area, so the index stays current; click the tray icon or choose Show to bring the window back, and Exit to quit. Settings turn this off.
@@ -41,7 +42,7 @@ Click **Settings** to edit, one entry per line:
 | Folders to index | Roots to scan; repeated or nested folders are scanned once | all drives `C:` to `Z:` |
 | Excluded names | Globs matched against each file and folder name | `.venv`, `__pycache__`, `node_modules` |
 | Excluded paths | Globs matched against full paths | none |
-| Rescan every N minutes | Scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |
+| Rescan every N minutes | Where live updates are unavailable, scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |
 | Theme | Light or Dark | Light |
 | Keep running in the tray | Closing the window hides it to the tray instead of quitting | on |
 

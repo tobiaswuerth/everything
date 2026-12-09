@@ -5,10 +5,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use super::wake::Wake;
+
 #[cfg(test)]
 mod tests;
-
-pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrayCommand {
@@ -45,9 +45,9 @@ impl SystemTray {
             .build()
             .map_err(failed)?;
         let (show, exit) = (show_item.id().clone(), exit_item.id().clone());
-        let menu_events = menu_handler(show, exit, sender.clone(), Arc::clone(wake));
+        let menu_events = menu_handler(show, exit, sender.clone(), wake.clone());
         let _previous = MenuEvent::set_event_handler(Some(Arc::new(menu_events)));
-        TrayIconEvent::set_event_handler(Some(icon_handler(sender, Arc::clone(wake))));
+        TrayIconEvent::set_event_handler(Some(icon_handler(sender, wake.clone())));
         Ok(Self { commands, icon })
     }
 }
@@ -71,7 +71,7 @@ where
 
 fn forward(sender: &Sender<TrayCommand>, wake: &Wake, command: TrayCommand) {
     let _: Option<()> = sender.send(command).ok();
-    wake();
+    wake.wake();
 }
 
 fn icon_handler(sender: Sender<TrayCommand>, wake: Wake) -> impl Fn(TrayIconEvent) + Send + Sync {

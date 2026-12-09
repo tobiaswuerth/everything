@@ -5,25 +5,31 @@ use eframe::egui::{Modifiers, OutputCommand};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{EverythingApp, app_with, fixture, platform, prepare, settle};
+use super::{EverythingApp, FRAME, app_with, fixture, inline, platform, prepare, settle};
 use crate::app::cli::Start;
-use crate::test_support::{InlineSpawner, RecordingDesktop};
+use crate::test_support::RecordingDesktop;
 
-const FRAME: f32 = 1.0 / 60.0;
 const HUMAN_PAUSE_FRAMES: usize = 30;
 
 fn open_recording(dir: &Path, desktop: &RecordingDesktop) -> Harness<'static, EverythingApp> {
     prepare(dir, &[&dir.join("data")]);
-    let app =
-        app_with(dir, Box::new(InlineSpawner), Start::Normal, platform(desktop.clone(), None));
+    let app = app_with(dir, inline(dir), Start::Normal, platform(desktop.clone(), None));
     let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
     settle(&mut harness);
     harness
 }
 
-fn menu(harness: &mut Harness<'_, EverythingApp>, row: &str, item: &str) -> Option<String> {
+pub(super) fn menu(
+    harness: &mut Harness<'_, EverythingApp>,
+    row: &str,
+    item: &str,
+) -> Option<String> {
     harness.get_by_label(row).click_secondary();
     settle(harness);
+    chosen(harness, item)
+}
+
+pub(super) fn chosen(harness: &mut Harness<'_, EverythingApp>, item: &str) -> Option<String> {
     harness.get_by_role_and_label(Role::Button, item).click();
     harness.step();
     let copied = harness.output().platform_output.commands.iter().find_map(|command| {
