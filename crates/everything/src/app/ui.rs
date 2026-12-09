@@ -8,7 +8,7 @@ use egui_extras::{Column as Width, TableBuilder, TableRow};
 
 use super::cli::Start;
 use super::controller::{Controller, ThreadSpawner};
-use super::format::{Formatter, size};
+use super::format::{Formatter, count, size};
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::order::{Column, Direction};
 use crate::domain::settings::{SettingsDraft, Theme};
@@ -160,12 +160,12 @@ impl EverythingApp {
 
     fn status_bar(&self, ui: &mut Ui) {
         let mut parts = vec![self.controller.scanned().map_or_else(
-            || format!("{} objects", self.controller.results().rows().len()),
-            |entries| format!("Indexing\u{2026} {entries} entries so far"),
+            || format!("{} objects", count(self.controller.results().rows().len())),
+            |entries| format!("Indexing\u{2026} {} entries so far", count(entries)),
         )];
         let unreadable = self.controller.unreadable();
         if !unreadable.is_empty() {
-            parts.push(format!("{} not readable", unreadable.len()));
+            parts.push(format!("{} not readable", count(unreadable.len())));
         }
         parts.extend(self.controller.message().map(clipped));
         let listed: Vec<&str> =

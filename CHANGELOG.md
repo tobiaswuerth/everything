@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Sizes are shown in B, KB, MB, GB, TB or EB with three significant digits instead of always in KB.
+- Counts group thousands with an apostrophe, such as 7'170'316 objects.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

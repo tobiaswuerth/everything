@@ -108,7 +108,19 @@ fn on_start_every_entry_is_listed_with_a_count() {
     }
     assert!(!visible(&harness, "site.py"), "default exclusions apply");
     assert!(harness.query_by_label("6 objects").is_some());
-    assert_eq!(harness.query_all_by_label("1 KB").count(), 3);
+    for size in ["19 B", "20 B", "24 B"] {
+        assert!(visible(&harness, size), "{size} is shown");
+    }
+}
+
+#[test]
+fn large_counts_are_grouped_with_apostrophes() {
+    let names: Vec<String> =
+        (0..1000_u32).map(|number| format!("many/file-{number}.txt")).collect();
+    let dir = tree(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    prepare(dir.path(), &[&dir.path().join("many")]);
+    let harness = open(dir.path());
+    assert!(harness.query_by_label("1'001 objects").is_some());
 }
 
 #[test]
