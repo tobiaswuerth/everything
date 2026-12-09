@@ -43,6 +43,10 @@ pub(crate) struct SettingsStore {
 }
 
 impl SettingsStore {
+    fn ensure_replaceable(&self) -> Result<(), StoreError> {
+        self.load().map(drop)
+    }
+
     pub(crate) fn in_dir(dir: &Path) -> Self {
         Self { dir: dir.to_path_buf(), path: dir.join(FILE_NAME) }
     }
@@ -64,6 +68,7 @@ impl SettingsStore {
     }
 
     pub(crate) fn save(&self, settings: &Settings) -> Result<(), StoreError> {
+        self.ensure_replaceable()?;
         self.write(settings).map_err(|source| self.io_error(source))
     }
 

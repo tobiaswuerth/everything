@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::path::Path;
 
 use super::SettingsStore;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
@@ -10,6 +11,11 @@ fn custom() -> Settings {
     *draft.roots_mut() = "D:\\data".to_owned();
     *draft.exclude_names_mut() = "*.tmp".to_owned();
     draft.parse().expect("valid")
+}
+
+fn overwrite(path: &Path, bytes: &[u8]) {
+    let mut file = fs::File::create(path).expect("open");
+    io::Write::write_all(&mut file, bytes).expect("write");
 }
 
 #[test]
@@ -74,8 +80,51 @@ fn the_theme_is_stored_by_name_and_unknown_names_are_rejected() {
     store.save(&draft.parse().expect("valid")).expect("saves");
     let text = fs::read_to_string(dir.path().join("settings.toml")).expect("readable");
     assert!(text.contains("theme = \"dark\""), "{text}");
-    let mut file = fs::File::create(dir.path().join("settings.toml")).expect("open");
-    io::Write::write_all(&mut file, b"theme = \"purple\"\n").expect("write");
+    overwrite(&dir.path().join("settings.toml"), b"theme = \"purple\"\n");
     let error = store.load().expect_err("unknown theme").to_string();
     assert!(error.contains("fix or delete it"), "{error}");
+}
+
+#[test]
+fn a_file_that_does_not_load_is_never_overwritten() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    let path = dir.path().join("settings.toml");
+    let broken = b"# my notes\nroots = [\"D:\\\\x\"\ntheme = \"dark\"\n";
+    overwrite(&path, broken);
+    let error = store.save(&custom()).expect_err("saving would lose the file").to_string();
+    assert!(error.contains("settings.toml is not valid; fix or delete it"), "{error}");
+    assert_eq!(fs::read(&path).expect("kept"), broken);
+    fs::remove_file(&path).expect("the user deletes it");
+    store.save(&custom()).expect("saves once the file is gone");
+    assert_eq!(store.load().expect("loads"), custom());
+}
+
+#[test]
+fn unknown_keys_are_reported_by_name() {
+    let dir = tree(&[]);
+    overwrite(&dir.path().join("settings.toml"), b"exclude_name = [\"*.tmp\"]\n");
+    let error = SettingsStore::in_dir(dir.path()).load().expect_err("a typo").to_string();
+    assert!(error.contains("unknown field `exclude_name`"), "{error}");
+}
+
+#[test]
+fn a_read_only_file_is_reported_and_left_as_it_was() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    store.save(&Settings::default()).expect("saves");
+    let path = dir.path().join("settings.toml");
+    let before = fs::read(&path).expect("saved");
+    let set_read_only = |read_only: bool| {
+        let mut permissions = fs::metadata(&path).expect("exists").permissions();
+        permissions.set_readonly(read_only);
+        fs::set_permissions(&path, permissions).expect("attribute");
+    };
+    set_read_only(true);
+    let outcome = store.save(&custom());
+    set_read_only(false);
+    let error = outcome.expect_err("read-only").to_string();
+    assert!(error.starts_with("could not access "), "{error}");
+    assert_eq!(fs::read(&path).expect("kept"), before);
+    assert_eq!(fs::read_dir(dir.path()).expect("listable").count(), 1, "no temporary file is left");
 }

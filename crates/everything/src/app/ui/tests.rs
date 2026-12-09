@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
@@ -178,6 +179,27 @@ fn saving_an_excluded_name_rescans_and_survives_a_restart() {
     let restarted = open(dir.path());
     assert!(!visible(&restarted, "song.mp3"));
     assert!(visible(&restarted, "site.py"));
+}
+
+#[test]
+fn saving_over_a_settings_file_that_does_not_load_is_refused() {
+    let dir = fixture();
+    let path = dir.path().join("appdata").join("settings.toml");
+    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
+    let broken = "# my notes\nroots = [\"D:\\\\x\"\n";
+    fs::File::create(&path)
+        .and_then(|mut file| io::Write::write_all(&mut file, broken.as_bytes()))
+        .expect("write");
+    let mut harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
+    let complaint = "is not valid; fix or delete it";
+    assert_eq!(harness.query_all_by_label_contains(complaint).count(), 1, "the status bar says so");
+    harness.get_by_label("Settings").click();
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert_eq!(harness.query_all_by_label_contains(complaint).count(), 2, "the dialog says so too");
+    assert!(harness.query_by_label("Save").is_some(), "the dialog stays open");
+    assert_eq!(fs::read_to_string(&path).expect("kept"), broken);
 }
 
 #[test]

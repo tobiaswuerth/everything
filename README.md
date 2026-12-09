@@ -28,6 +28,8 @@ Click **Settings** to edit, one entry per line:
 
 Settings are stored in `%APPDATA%\everything-index\settings.toml`. If a folder of that name already belongs to something else, a folder named `everything-index-<random suffix>` is used instead. The marker file `.everything-index` identifies the folder as ours. Delete `settings.toml` to reset the settings.
 
+You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. Saving from the dialog rewrites the file without comments.
+
 ## Build from source
 
 Requires Rust (the toolchain in `rust-toolchain.toml` installs automatically).

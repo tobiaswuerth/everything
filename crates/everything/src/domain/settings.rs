@@ -16,7 +16,7 @@ pub(crate) enum Theme {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct Settings {
     exclude_names: Vec<String>,
     exclude_paths: Vec<String>,
