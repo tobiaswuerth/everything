@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{
-    self, Align, CentralPanel, Context, Layout, Panel, TextEdit, Ui, ViewportCommand,
+    self, Align, CentralPanel, Context, Layout, Panel, ScrollArea, TextEdit, Ui, ViewportCommand,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
@@ -18,6 +18,7 @@ use crate::system::store::SettingsStore;
 mod tests;
 
 const APP_NAME: &str = "everything";
+const FIELD_HEIGHT: f32 = 110.0;
 const HEADER_HEIGHT: f32 = 22.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
@@ -212,10 +213,14 @@ fn apply_theme(context: &Context, theme: Theme) {
 
 fn edit_lines(ui: &mut Ui, label: &str, text: &mut String) {
     let label_id = ui.label(label).id;
-    drop(
-        ui.add(TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY))
-            .labelled_by(label_id),
-    );
+    let _: ScrollAreaOutput<()> =
+        ScrollArea::vertical().id_salt(label).max_height(FIELD_HEIGHT).show(ui, |field| {
+            drop(
+                field
+                    .add(TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY))
+                    .labelled_by(label_id),
+            );
+        });
 }
 
 fn header_row(

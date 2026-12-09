@@ -182,6 +182,19 @@ fn saving_an_excluded_name_rescans_and_survives_a_restart() {
 }
 
 #[test]
+fn a_long_exclusion_list_keeps_save_within_reach() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let names: Vec<String> = (0..60_u32).map(|number| format!("cache-{number}")).collect();
+    replace_excluded_names(&mut harness, &format!("music\n{}", names.join("\n")));
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Save").is_none(), "the dialog closes");
+    assert!(!visible(&harness, "song.mp3"));
+}
+
+#[test]
 fn saving_over_a_settings_file_that_does_not_load_is_refused() {
     let dir = fixture();
     let path = dir.path().join("appdata").join("settings.toml");
