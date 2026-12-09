@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{self, Event, Key, Modifiers, Theme};
+use eframe::egui::{self, Event, Key, Modifiers, Theme, ViewportCommand, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -37,18 +37,35 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
     open_started(dir, spawner, Start::Normal)
 }
 
+fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
+    let controller = Controller::new(store(dir), spawner, MAX_NAME_BYTES);
+    EverythingApp::new(controller, Formatter::utc(), start)
+}
+
 fn open_started(
     dir: &Path,
     spawner: Box<dyn Spawner>,
     start: Start,
 ) -> Harness<'static, EverythingApp> {
-    let store = store(dir);
-    let mut harness = Harness::new_eframe(move |_creation| {
-        let controller = Controller::new(store, spawner, MAX_NAME_BYTES);
-        EverythingApp::new(controller, Formatter::utc(), start)
-    });
+    let app = app(dir, spawner, start);
+    let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
     harness
+}
+
+fn startup_commands(start: Start) -> Vec<ViewportCommand> {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let app = app(dir.path(), Box::new(InlineSpawner), start);
+    let mut harness = Harness::builder().with_max_steps(0).build_eframe(move |_creation| app);
+    let mut commands = Vec::new();
+    for _frame in 0..4_u8 {
+        if let Some(root) = harness.output().viewport_output.get(&ViewportId::ROOT) {
+            commands.extend(root.commands.iter().cloned());
+        }
+        harness.step();
+    }
+    commands
 }
 
 fn settle(harness: &mut Harness<'_, EverythingApp>) {
@@ -286,7 +303,16 @@ fn the_theme_starts_light_switches_to_dark_on_save_and_stays_dark() {
 }
 
 #[test]
-fn a_hidden_start_indexes_without_asking_to_minimize() {
+fn only_a_minimized_start_asks_to_minimize_and_only_once() {
+    let minimize = ViewportCommand::Minimized(true);
+    let minimized = startup_commands(Start::Minimized);
+    assert_eq!(minimized.iter().filter(|&command| *command == minimize).count(), 1);
+    assert!(!startup_commands(Start::Hidden).contains(&minimize));
+    assert!(!startup_commands(Start::Normal).contains(&minimize));
+}
+
+#[test]
+fn a_hidden_start_still_indexes_and_lists_everything() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let harness = open_started(dir.path(), Box::new(InlineSpawner), Start::Hidden);
