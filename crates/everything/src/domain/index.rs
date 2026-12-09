@@ -352,8 +352,10 @@ fn folded_chars(text: &str) -> impl Iterator<Item = char> + '_ {
         .map(|character| if character == '\0' { char::REPLACEMENT_CHARACTER } else { character })
 }
 
-// Windows compares names by their upper case letters: letters sharing one, like final and medial
-// sigma, are equal. A letter whose upper case takes several letters, like sharp s, stays itself.
+// Each letter folds through its upper case, as Windows compares names, so letters that share one,
+// like final and medial sigma, match. A letter whose upper case takes several letters, like sharp
+// s, stays itself. A search may match a few pairs that Windows keeps apart, like K and the Kelvin
+// sign.
 fn folded_char(character: char) -> ToLowercase {
     if character.is_ascii() {
         return character.to_lowercase();
