@@ -1,2 +1,2 @@
 test_tool = "nextest"
-exclude_globs = ["**/tests.rs", "**/test_support.rs"]
+exclude_globs = ["**/tests.rs", "**/tests/**", "**/test_support.rs", "**/test_support/**"]
