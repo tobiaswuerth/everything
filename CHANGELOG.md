@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - A tray icon: closing the window keeps everything running in the notification area (on by default, a setting). Clicking the icon or choosing Show brings the window back, Exit quits. The window and the tray share a new magnifier icon.
@@ -41,4 +43,5 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.2.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.1.0
