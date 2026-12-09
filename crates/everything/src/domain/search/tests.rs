@@ -3,7 +3,7 @@ use proptest::prelude::*;
 use super::{Query, sorted};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, fold};
 use crate::domain::order::{Catalog, Column, Direction};
-use crate::test_support::{index_of, sorted_paths};
+use crate::test_support::{index_of, random_tree, sorted_paths};
 
 fn sample() -> Index {
     index_of(&[
@@ -110,5 +110,41 @@ proptest! {
         let mut actual = Query::parse(&text).matching(&index);
         actual.sort_unstable();
         prop_assert_eq!(actual, expected);
+    }
+}
+
+fn naive_match(index: &Index, terms: &[String], id: EntryId) -> bool {
+    terms.iter().all(|term| {
+        let haystack = if term.contains('\\') { index.path(id) } else { index.name(id).to_owned() };
+        fold(&haystack).contains(term.as_str())
+    })
+}
+
+proptest! {
+    #[test]
+    fn every_sorted_result_list_is_the_sort_order_filtered_by_the_query(
+        shape in prop::collection::vec((0..30_usize, "[abAB]{1,3}"), 1..40),
+        text in "[ab/ ]{0,7}",
+        descending in any::<bool>(),
+    ) {
+        let catalog = Catalog::new(random_tree(&shape));
+        let index = catalog.index();
+        let matches = Query::parse(&text).matching(index);
+        prop_assert!(matches.windows(2).all(|pair| matches!(pair, [left, right] if left < right)), "ascending and unique");
+        let terms: Vec<String> =
+            text.split_whitespace().map(|term| fold(term).replace('/', "\\")).collect();
+        let direction = if descending { Direction::Descending } else { Direction::Ascending };
+        for column in Column::ALL {
+            let mut expected: Vec<EntryId> = catalog
+                .order(column)
+                .iter()
+                .copied()
+                .filter(|&id| naive_match(index, &terms, id))
+                .collect();
+            if descending {
+                expected.reverse();
+            }
+            prop_assert_eq!(sorted(&catalog, &matches, column, direction), expected);
+        }
     }
 }

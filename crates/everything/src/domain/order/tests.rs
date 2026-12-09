@@ -2,17 +2,7 @@ use proptest::prelude::*;
 
 use super::{Catalog, Column, Direction};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
-use crate::test_support::index_of;
-
-fn random_tree(shape: &[(usize, String)]) -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
-    let mut ids: Vec<EntryId> = Vec::new();
-    for (choice, name) in shape {
-        let parent = ids.get(*choice).copied();
-        ids.push(builder.push(parent, name, Meta::dir(0)).expect("fits"));
-    }
-    builder.finish()
-}
+use crate::test_support::{index_of, random_tree};
 
 fn rank_path(index: &Index, ranks: &[usize], id: EntryId) -> Vec<usize> {
     let mut path = vec![ranks[id.slot()]];

@@ -69,6 +69,16 @@ pub(crate) fn index_of(entries: &[(&str, Meta)]) -> Index {
     builder.finish()
 }
 
+pub(crate) fn random_tree(shape: &[(usize, String)]) -> Index {
+    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut ids: Vec<EntryId> = Vec::new();
+    for (choice, name) in shape {
+        let parent = ids.get(*choice).copied();
+        ids.push(builder.push(parent, name, Meta::dir(0)).expect("fits"));
+    }
+    builder.finish()
+}
+
 pub(crate) fn sorted_paths(index: &Index, ids: &[EntryId]) -> Vec<String> {
     let mut paths: Vec<String> = ids.iter().map(|&id| index.path(id)).collect();
     paths.sort();
