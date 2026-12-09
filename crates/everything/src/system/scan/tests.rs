@@ -8,6 +8,30 @@ use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, MAX_NAME_BYTES, Meta};
 use crate::test_support::{hidden, tree, write_tree};
 
+struct Locked {
+    path: PathBuf,
+    user: String,
+}
+
+impl Locked {
+    fn icacls(path: &Path, arguments: &[&str]) {
+        let status = hidden("icacls").arg(path).args(arguments).output().expect("icacls runs");
+        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stdout));
+    }
+
+    fn new(path: &Path) -> Self {
+        let user = env::var("USERNAME").expect("Windows sets USERNAME");
+        Self::icacls(path, &["/deny", &format!("{user}:(RD)")]);
+        Self { path: path.to_path_buf(), user }
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        Self::icacls(&self.path, &["/remove:d", &self.user]);
+    }
+}
+
 fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
     let owned: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
     ExcludeRules::new(&owned, paths).expect("valid rules")
@@ -95,14 +119,9 @@ fn missing_and_file_roots_are_reported_while_others_are_scanned() {
 fn unreadable_folders_are_reported_and_skipped() {
     let root = tree(&["open/a.txt", "locked/secret.txt"]);
     let locked = root.path().join("locked");
-    let user = env::var("USERNAME").expect("Windows sets USERNAME");
-    let icacls = |arguments: &[&str]| {
-        let status = hidden("icacls").arg(&locked).args(arguments).output().expect("icacls runs");
-        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stdout));
-    };
-    icacls(&["/deny", &format!("{user}:(RD)")]);
+    let lock = Locked::new(&locked);
     let report = run(&[root.path().to_path_buf()], &rules(&[], &[]));
-    icacls(&["/remove:d", &user]);
+    drop(lock);
     let (entries, unreadable) = relative(report, root.path());
     assert_eq!(
         paths_of(&entries),

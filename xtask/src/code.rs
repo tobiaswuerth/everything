@@ -77,7 +77,10 @@ fn failure(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 
 fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(failure(dir))?;
-    let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
+    let mut paths = entries
+        .map(|entry| entry.map(|found| found.path()))
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(failure(dir))?;
     paths.sort();
     for folder in paths.iter().filter(|path| path.is_dir()) {
         collect(root, folder, sources)?;

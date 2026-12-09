@@ -34,12 +34,13 @@ fn is_empty_dir(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
 }
 
+fn listing(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    fs::read_dir(dir)?.map(|entry| entry.map(|found| found.path())).collect()
+}
+
 fn owned(appdata: &Path) -> io::Result<Option<PathBuf>> {
-    let mut found: Vec<PathBuf> = fs::read_dir(appdata)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.file_name().is_some_and(is_candidate) && path.join(MARKER).is_file())
-        .collect();
+    let mut found = listing(appdata)?;
+    found.retain(|path| path.file_name().is_some_and(is_candidate) && path.join(MARKER).is_file());
     found.sort();
     Ok(found.into_iter().next())
 }
