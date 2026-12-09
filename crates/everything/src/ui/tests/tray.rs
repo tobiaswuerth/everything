@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::{ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
@@ -98,6 +99,17 @@ fn an_icon_that_cannot_be_shown_is_reported_and_closing_quits() {
     assert!(visible(&harness, "6 objects | could not create the tray icon: no shell"));
     assert!(!hides(&close(&mut harness)), "never hidden without an icon to come back from");
     assert_eq!(tray.shown(), [true], "not retried every frame");
+}
+
+#[test]
+fn a_tray_problem_stays_reported_after_the_columns_change() {
+    let tray = FakeTray::failing();
+    let (_dir, mut harness) = opened(&tray, Start::Normal);
+    harness.get_by_role_and_label(Role::ColumnHeader, "Path").click_secondary();
+    settle(&mut harness);
+    harness.get_by_role_and_label(Role::CheckBox, "Path").click();
+    settle(&mut harness);
+    assert!(visible(&harness, "6 objects | could not create the tray icon: no shell"));
 }
 
 #[test]

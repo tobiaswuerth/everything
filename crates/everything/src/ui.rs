@@ -67,6 +67,7 @@ pub(crate) struct EverythingApp {
     draft: Option<Draft>,
     formatter: Formatter,
     layout: Layout,
+    layout_problem: Option<String>,
     layout_store: LayoutStore,
     notice: Option<String>,
     query: String,
@@ -87,7 +88,7 @@ impl EverythingApp {
             Start::Minimized => Startup::FirstFrame,
             Start::Hidden | Start::Normal => Startup::Shown,
         };
-        let (layout, notice) = match layout_store.load() {
+        let (layout, layout_problem) = match layout_store.load() {
             Ok(layout) => (layout, None),
             Err(error) => (Layout::default(), Some(error.to_string())),
         };
@@ -99,8 +100,9 @@ impl EverythingApp {
             formatter,
             saved_layout: layout.clone(),
             layout,
+            layout_problem,
             layout_store,
-            notice,
+            notice: None,
             query: String::new(),
             startup,
             styled: false,
@@ -134,7 +136,8 @@ impl EverythingApp {
         if self.layout == self.saved_layout || context.input(|input| input.pointer.any_down()) {
             return;
         }
-        self.notice = self.layout_store.save(&self.layout).err().map(|error| error.to_string());
+        self.layout_problem =
+            self.layout_store.save(&self.layout).err().map(|error| error.to_string());
         self.saved_layout = self.layout.clone();
     }
 
@@ -183,6 +186,7 @@ impl EverythingApp {
         }
         parts.extend(self.controller.message().map(clipped));
         parts.extend(self.notice.as_deref().map(clipped));
+        parts.extend(self.layout_problem.as_deref().map(clipped));
         let listed: Vec<&str> =
             unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
         let label = ui.label(parts.join(" | "));
@@ -192,7 +196,7 @@ impl EverythingApp {
     }
 
     fn with_notice(mut self, notice: Option<String>) -> Self {
-        self.notice = self.notice.or(notice);
+        self.notice = notice;
         self
     }
 }
