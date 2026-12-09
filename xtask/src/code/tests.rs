@@ -1,17 +1,21 @@
+mod arch;
+mod dupes;
+mod metrics;
+
 use super::{Source, check, check_sources};
 use crate::test_support::write_file;
 
-fn findings(files: &[(&str, &str)]) -> Vec<String> {
+pub(super) fn findings(files: &[(&str, &str)]) -> Vec<String> {
     let sources: Vec<Source> =
         files.iter().map(|&(path, text)| Source::parse(path, text).expect("parses")).collect();
     check_sources(&sources).iter().map(ToString::to_string).collect()
 }
 
-fn one(path: &str, text: &str) -> Vec<String> {
+pub(super) fn one(path: &str, text: &str) -> Vec<String> {
     findings(&[(path, text)])
 }
 
-fn repeated(line: &str, count: usize) -> String {
+pub(super) fn repeated(line: &str, count: usize) -> String {
     (0..count).map(|index| line.replace('#', &index.to_string())).collect::<Vec<_>>().concat()
 }
 
@@ -73,11 +77,11 @@ fn nested_functions_and_trait_defaults_are_measured_on_their_own() {
 }
 
 #[test]
-fn types_with_too_many_inherent_methods_are_reported_across_impl_blocks() {
+fn types_with_too_many_methods_are_reported_across_impl_blocks() {
     let first = format!("struct S;\nimpl S {{ {} }}\n", repeated("fn a#(&self) {}", 6));
     let second = format!(
         "impl S {{ {} }}\nimpl Clone for S {{ fn clone(&self) -> Self {{ S }} }}\n",
-        repeated("fn b#(&self) {}", 5)
+        repeated("fn b#(&self) {}", 4)
     );
     let found = findings(&[("xtask/src/a.rs", &first), ("xtask/src/b.rs", &second)]);
     assert_eq!(found, ["xtask/src/a.rs:2: S has 11 methods, the limit is 10"]);

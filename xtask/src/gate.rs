@@ -1,11 +1,15 @@
+use core::hash::BuildHasher as _;
 use std::fs::{self, File};
+use std::hash::RandomState;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::code;
+use crate::config::REDISTRIBUTABLE_DLLS;
+use crate::pe;
 use crate::runner::{Shell, Step};
-use crate::smoke;
+use crate::{secrets, smoke};
 
 #[cfg(test)]
 mod tests;
@@ -22,7 +26,7 @@ const REPORT_ARGS: [&str; 7] = [
     "100",
     "--show-missing-lines",
 ];
-const USAGE: &str = "Usage: cargo xtask <task>\n\n  gate      run every check; exits non-zero if any fails\n  check     run format, source and lint checks only\n  coverage  run the tests and the smoke under coverage\n  smoke     build and drive the app as a user would\n  help      print this text\n";
+const USAGE: &str = "Usage: cargo xtask <task>\n\n  gate        run every check; exits non-zero if any fails\n  check       run format, source and lint checks only\n  coverage    run the tests and the smoke under coverage\n  properties  run the tests with a fresh random property test seed\n  smoke       build and drive the app as a user would\n  help        print this text\n";
 
 #[derive(Debug)]
 struct Instrument {
@@ -43,6 +47,7 @@ pub(crate) enum Task {
     Coverage,
     Gate,
     Help,
+    Properties,
     Smoke,
 }
 
@@ -82,11 +87,10 @@ fn coverage(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(
     )?;
     let instrument = Instrument { environment: parse_environment(&listing), target: target_text };
     mark_cache_dir(&target)?;
-    let home = fresh_dir(&gate_dir(root, "home"))?;
     let steps = [
         cargo("coverage clean", &["llvm-cov", "clean", "--workspace"]),
         cargo("coverage build", &["build", "--workspace", "--locked", "--bins"]),
-        tests_step(&home),
+        tests_step(PROPTEST_SEED),
     ];
     run_all(shell, out, &steps.map(|step| instrument.wrap(step)))?;
     announce(out, "smoke (instrumented)")?;
@@ -104,7 +108,7 @@ fn coverage(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(
     run_all(shell, out, &[instrument.wrap(cargo("coverage report", &REPORT_ARGS))])
 }
 
-fn dependencies(shell: &mut dyn Shell, out: &mut dyn Write) -> Result<(), String> {
+fn dependencies(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
     run_all(
         shell,
         out,
@@ -116,9 +120,18 @@ fn dependencies(shell: &mut dyn Shell, out: &mut dyn Write) -> Result<(), String
             ),
             Step::new("ci lint", "actionlint", &[]),
             Step::new("ci security", "zizmor", &["--offline", ".github"]),
-            Step::new("secret scan", "gitleaks", &["dir", ".", "--no-banner", "--redact"]),
         ],
-    )
+    )?;
+    let tracked =
+        shell.capture(&Step::new("tracked files", "git", &["ls-files", "-z", "--cached"]))?;
+    let staging = fresh_dir(&gate_dir(root, "secrets"))?;
+    secrets::stage(&tracked, root, Path::new(&staging))?;
+    let scan = ["dir", &staging, "--no-banner", "--redact"];
+    run_all(shell, out, &[Step::new("secret scan", "gitleaks", &scan)])
+}
+
+fn fresh_seed() -> u64 {
+    RandomState::new().hash_one(PROPTEST_SEED)
 }
 
 pub(crate) fn execute(
@@ -131,23 +144,32 @@ pub(crate) fn execute(
         Task::Help => out.write_all(USAGE.as_bytes()).map_err(|error| error.to_string()),
         Task::Check => checks(shell, root, out),
         Task::Coverage => coverage(shell, root, out),
-        Task::Smoke => {
-            run_all(shell, out, &[cargo("build", &["build", "-p", "everything", "--locked"])])?;
-            let workspace = fresh_dir(&root.join("target").join("gate").join("smoke"))?;
-            smoke::run(
-                shell,
-                &root.join("target").join("debug").join("everything.exe"),
-                Path::new(&workspace),
-                &identity,
-            )
-        }
+        Task::Properties => properties(shell, out),
+        Task::Smoke => debug_smoke(shell, root, out),
         Task::Gate => {
             checks(shell, root, out)?;
-            dependencies(shell, out)?;
+            dependencies(shell, root, out)?;
             coverage(shell, root, out)?;
             package(shell, root, out)
         }
     }
+}
+
+fn properties(shell: &mut dyn Shell, out: &mut dyn Write) -> Result<(), String> {
+    let seed = fresh_seed().to_string();
+    announce(out, &format!("property tests with PROPTEST_RNG_SEED={seed}"))?;
+    shell.run(&tests_step(&seed))
+}
+
+fn debug_smoke(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
+    run_all(shell, out, &[cargo("build", &["build", "-p", "everything", "--locked"])])?;
+    let workspace = fresh_dir(&root.join("target").join("gate").join("smoke"))?;
+    smoke::run(
+        shell,
+        &root.join("target").join("debug").join("everything.exe"),
+        Path::new(&workspace),
+        &identity,
+    )
 }
 
 fn fresh_dir(path: &Path) -> Result<String, String> {
@@ -187,9 +209,30 @@ fn package(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<()
     let staging =
         Path::new(&fresh_dir(&root.join("target").join("gate").join("package"))?).to_path_buf();
     let exe = staging.join("everything.exe");
+    let problem = |error: io::Error| format!("copy the release build: {error}");
     let _bytes = fs::copy(root.join("target").join("release").join("everything.exe"), &exe)
-        .map_err(|error| format!("copy the release build: {error}"))?;
+        .map_err(problem)?;
+    portable(&fs::read(&exe).map_err(problem)?)?;
     smoke::run(shell, &exe, &staging, &identity)
+}
+
+fn portable(exe: &[u8]) -> Result<(), String> {
+    let imports = pe::imported_dlls(exe).map_err(|error| format!("the release build: {error}"))?;
+    let redistributable: Vec<String> = imports
+        .into_iter()
+        .filter(|dll| {
+            let name = dll.to_ascii_lowercase();
+            REDISTRIBUTABLE_DLLS.iter().any(|prefix| name.starts_with(prefix))
+        })
+        .collect();
+    if redistributable.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the release build imports {}, which a clean Windows lacks; link the C runtime statically",
+            redistributable.join(", ")
+        ))
+    }
 }
 
 pub(crate) fn parse<I>(arguments: I) -> Result<Task, String>
@@ -201,6 +244,7 @@ where
         Some("gate") => Task::Gate,
         Some("check") => Task::Check,
         Some("coverage") => Task::Coverage,
+        Some("properties") => Task::Properties,
         Some("smoke") => Task::Smoke,
         Some("help" | "--help" | "-h") | None => Task::Help,
         Some(other) => return Err(format!("unknown task: {other}\n\n{USAGE}")),
@@ -234,13 +278,9 @@ fn gate_dir(root: &Path, name: &str) -> PathBuf {
     root.join("target").join("gate").join(name)
 }
 
-fn tests_step(home: &str) -> Step {
-    ["APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME"]
-        .iter()
-        .fold(cargo("tests", &["nextest", "run", "--workspace", "--locked"]), |step, key| {
-            step.with_env(key, home)
-        })
-        .with_env("PROPTEST_RNG_SEED", PROPTEST_SEED)
+fn tests_step(seed: &str) -> Step {
+    cargo("tests", &["nextest", "run", "--workspace", "--locked"])
+        .with_env("PROPTEST_RNG_SEED", seed)
         .with_env("PROPTEST_DISABLE_FAILURE_PERSISTENCE", "1")
 }
 

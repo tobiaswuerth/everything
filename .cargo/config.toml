@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --quiet --locked --package xtask --"
+
+# A clean Windows has no VC++ redistributable, so the portable exe links the C runtime statically.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

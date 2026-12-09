@@ -6,7 +6,7 @@ use syn::spanned::Spanned as _;
 use syn::visit::{self, Visit};
 use syn::{
     Block, ExprBinary, ExprForLoop, ExprIf, ExprMatch, ExprTry, ExprWhile, FnArg, ImplItem,
-    ImplItemFn, ItemFn, ItemImpl, Local, Signature, Stmt, TraitItemFn,
+    ImplItemFn, ItemFn, ItemImpl, ItemTrait, Local, Signature, Stmt, TraitItem, TraitItemFn, Type,
 };
 
 use super::{Finding, Source};
@@ -39,7 +39,9 @@ impl Visit<'_> for Counter {
     }
 
     fn visit_expr_match(&mut self, i: &ExprMatch) {
-        self.branches = self.branches.saturating_add(i.arms.len().saturating_sub(1));
+        let guards = i.arms.iter().filter(|arm| arm.guard.is_some()).count();
+        self.branches =
+            self.branches.saturating_add(i.arms.len().saturating_sub(1)).saturating_add(guards);
         visit::visit_expr_match(self, i);
     }
 
@@ -115,16 +117,20 @@ impl Visit<'_> for FunctionVisitor<'_> {
 
 #[derive(Default)]
 struct ImplVisitor {
-    methods: Vec<(String, Span, usize)>,
+    methods: Vec<(&'static str, String, Span, usize)>,
 }
 
 impl Visit<'_> for ImplVisitor {
     fn visit_item_impl(&mut self, i: &ItemImpl) {
-        if i.trait_.is_none() {
-            let count = i.items.iter().filter(|item| matches!(item, ImplItem::Fn(_))).count();
-            self.methods.push((i.self_ty.to_token_stream().to_string(), i.self_ty.span(), count));
-        }
+        let count = i.items.iter().filter(|item| matches!(item, ImplItem::Fn(_))).count();
+        self.methods.push(("type", type_name(&i.self_ty), i.self_ty.span(), count));
         visit::visit_item_impl(self, i);
+    }
+
+    fn visit_item_trait(&mut self, i: &ItemTrait) {
+        let count = i.items.iter().filter(|item| matches!(item, TraitItem::Fn(_))).count();
+        self.methods.push(("trait", i.ident.to_string(), i.ident.span(), count));
+        visit::visit_item_trait(self, i);
     }
 }
 
@@ -141,17 +147,17 @@ pub(super) fn check(source: &Source, findings: &mut Vec<Finding>) {
 }
 
 pub(super) fn check_types(sources: &[Source], findings: &mut Vec<Finding>) {
-    let mut totals: BTreeMap<(String, String), (usize, &Source, Span)> = BTreeMap::new();
+    let mut totals: BTreeMap<(String, &str, String), (usize, &Source, Span)> = BTreeMap::new();
     for source in sources {
         let crate_root = source.path.split("/src/").next().unwrap_or_default().to_owned();
         let mut visitor = ImplVisitor::default();
         visitor.visit_file(&source.syntax);
-        for (name, span, count) in visitor.methods {
-            let entry = totals.entry((crate_root.clone(), name)).or_insert((0, source, span));
+        for (kind, name, span, count) in visitor.methods {
+            let entry = totals.entry((crate_root.clone(), kind, name)).or_insert((0, source, span));
             entry.0 = entry.0.saturating_add(count);
         }
     }
-    for ((_, name), (count, source, span)) in totals {
+    for ((_, _, name), (count, source, span)) in totals {
         if count > MAX_METHODS_PER_TYPE {
             findings.push(source.finding(
                 span,
@@ -159,4 +165,16 @@ pub(super) fn check_types(sources: &[Source], findings: &mut Vec<Finding>) {
             ));
         }
     }
+}
+
+fn type_name(ty: &Type) -> String {
+    if let Type::Reference(reference) = ty {
+        return type_name(&reference.elem);
+    }
+    if let Type::Path(path) = ty
+        && let Some(last) = path.path.segments.last()
+    {
+        return last.ident.to_string();
+    }
+    ty.to_token_stream().to_string()
 }

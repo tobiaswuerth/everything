@@ -21,7 +21,7 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Tray**: closing the window keeps everything running in the notification area, so the index stays current; click the tray icon or choose Show to bring the window back, and Exit to quit. Settings turn this off.
 - **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
-- **Portable**: one `everything.exe`, no installer, no service; in the background only while its tray icon is shown.
+- **Portable**: one `everything.exe`, no installer, no Visual C++ redistributable, no service; in the background only while its tray icon is shown.
 
 ## Install
 
@@ -52,7 +52,7 @@ You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_n
 
 ## Build from source
 
-Requires Rust (the toolchain in `rust-toolchain.toml` installs automatically).
+Requires Rust (the toolchain in `rust-toolchain.toml` installs automatically) and the Microsoft C++ Build Tools (the Visual Studio Build Tools workload "Desktop development with C++", for the MSVC linker and the Windows SDK). The C runtime is linked statically, so the built `everything.exe` needs no Visual C++ redistributable.
 
 ```powershell
 cargo build --release --locked -p everything

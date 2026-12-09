@@ -68,13 +68,17 @@ pub(crate) fn run(
     window(shell, pid)
 }
 
+// An app asked to close may need longer than the grace to exit (an instrumented build writes its
+// profile first), and by the next attempt its window is gone: its exit still answers the ask.
 fn window(shell: &mut dyn Shell, pid: u32) -> Result<(), String> {
+    let mut shown = false;
     for _attempt in 0..ATTEMPTS {
         let asked = shell.close(pid);
+        shown = shown || asked;
         let waited = if asked { CLOSE_GRACE } else { POLL };
         match shell.wait(pid, waited) {
-            Some(0_i32) if asked => return Ok(()),
-            Some(code) if asked => return Err(format!("the window closed with exit code {code}")),
+            Some(0_i32) if shown => return Ok(()),
+            Some(code) if shown => return Err(format!("the window closed with exit code {code}")),
             Some(code) => {
                 return Err(format!("the app exited with code {code} before showing a window"));
             }
