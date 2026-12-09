@@ -21,6 +21,7 @@ const APP_NAME: &str = "everything";
 const FIELD_HEIGHT: f32 = 110.0;
 const HEADER_HEIGHT: f32 = 22.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
+const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 const ROW_HEIGHT: f32 = 18.0;
 const SCAN_REPAINT: Duration = Duration::from_millis(100);
@@ -136,7 +137,7 @@ impl EverythingApp {
             );
             drop(window.horizontal(|row| theme_choice(row, draft.settings.theme_mut())));
             if let Some(error) = draft.error.as_deref() {
-                drop(window.colored_label(window.visuals().error_fg_color, error));
+                drop(window.colored_label(window.visuals().error_fg_color, clipped(error)));
             }
             drop(window.horizontal(|buttons| {
                 if buttons.button("Save").clicked() {
@@ -166,7 +167,7 @@ impl EverythingApp {
         if !unreadable.is_empty() {
             parts.push(format!("{} not readable", unreadable.len()));
         }
-        parts.extend(self.controller.message().map(str::to_owned));
+        parts.extend(self.controller.message().map(clipped));
         let listed: Vec<&str> =
             unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
         let label = ui.label(parts.join(" | "));
@@ -209,6 +210,15 @@ fn apply_theme(context: &Context, theme: Theme) {
     if context.theme() != wanted {
         context.set_theme(wanted);
     }
+}
+
+fn clipped(text: &str) -> String {
+    let mut characters = text.chars();
+    let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
+    if characters.next().is_some() {
+        shown.push('\u{2026}');
+    }
+    shown
 }
 
 fn edit_lines(ui: &mut Ui, label: &str, text: &mut String) {

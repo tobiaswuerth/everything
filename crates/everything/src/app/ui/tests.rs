@@ -213,6 +213,36 @@ fn saving_over_a_settings_file_that_does_not_load_is_refused() {
 }
 
 #[test]
+fn a_long_invalid_pattern_is_shown_shortened_and_save_stays_within_reach() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    replace_excluded_names(&mut harness, &format!("[{}", "a".repeat(20_000)));
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    let error = harness.get_by_label_contains("invalid pattern \"[aaa");
+    let length = error.value().unwrap_or_default().chars().count();
+    assert!(length < 400, "shortened, but {length} characters");
+    let bottom = harness.ctx.content_rect().max.y;
+    assert!(harness.get_by_label("Save").rect().max.y <= bottom, "Save is on screen");
+    harness.get_by_label("Cancel").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label("Save").is_none());
+}
+
+#[test]
+fn a_long_invalid_pattern_in_the_file_is_shown_shortened_in_the_status_bar() {
+    let dir = fixture();
+    fs::create_dir_all(dir.path().join("appdata")).expect("folder");
+    let toml = format!("exclude_names = [\"[{}\"]\n", "a".repeat(20_000));
+    write_file(&dir.path().join("appdata").join("settings.toml"), toml.as_bytes());
+    let harness = open_with(dir.path(), Box::new(HeldSpawner::default()));
+    let status = harness.get_by_label_contains("invalid pattern \"[aaa");
+    let length = status.value().unwrap_or_default().chars().count();
+    assert!(length < 400, "shortened, but {length} characters");
+}
+
+#[test]
 fn an_invalid_pattern_is_shown_and_nothing_is_saved() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
