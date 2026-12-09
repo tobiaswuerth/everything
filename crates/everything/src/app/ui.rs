@@ -1,7 +1,9 @@
+mod dock;
 mod settings;
 mod table;
 mod theme;
 
+use alloc::sync::Arc;
 use core::time::Duration;
 use std::path::Path;
 
@@ -10,6 +12,7 @@ use eframe::egui::{self, Button, CentralPanel, Context, Panel, TextEdit, Ui, Vie
 use super::cli::Start;
 use super::controller::Controller;
 use super::format::{Formatter, count};
+use super::icon;
 use super::indexer::ThreadSpawner;
 use super::selection::Selection;
 use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
@@ -18,6 +21,8 @@ use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
 use crate::system::fonts;
 use crate::system::store::{LayoutStore, SettingsStore};
+use crate::system::tray::{SystemTray, Tray, Wake};
+use dock::Dock;
 use settings::Draft;
 use table::RowAction;
 
@@ -37,10 +42,16 @@ enum Startup {
     Shown,
 }
 
+pub(crate) struct Platform {
+    desktop: Box<dyn Desktop>,
+    tray: Option<Box<dyn Tray>>,
+}
+
 #[derive(Debug)]
 pub(crate) struct EverythingApp {
     controller: Controller,
     desktop: Box<dyn Desktop>,
+    dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
     layout: Layout,
@@ -59,7 +70,7 @@ impl EverythingApp {
         layout_store: LayoutStore,
         formatter: Formatter,
         start: Start,
-        desktop: Box<dyn Desktop>,
+        platform: Platform,
     ) -> Self {
         let startup = match start {
             Start::Minimized => Startup::FirstFrame,
@@ -71,7 +82,8 @@ impl EverythingApp {
         };
         Self {
             controller,
-            desktop,
+            desktop: platform.desktop,
+            dock: Dock::new(platform.tray, start != Start::Hidden),
             draft: None,
             formatter,
             saved_layout: layout.clone(),
@@ -182,6 +194,10 @@ impl eframe::App for EverythingApp {
         if let Some(wait) = self.controller.poll(now) {
             ctx.request_repaint_after(wait);
         }
+        let close_to_tray = self.controller.settings().close_to_tray();
+        if let Some(problem) = self.dock.follow(ctx, close_to_tray) {
+            self.notice = Some(problem);
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -231,6 +247,10 @@ impl eframe::App for EverythingApp {
     }
 }
 
+fn boxed(tray: SystemTray) -> Box<dyn Tray> {
+    Box::new(tray)
+}
+
 fn clipped(text: &str) -> String {
     let mut characters = text.chars();
     let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
@@ -253,7 +273,14 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
     let layout_store = LayoutStore::in_dir(dir);
     let cache = IndexCache::in_dir(dir);
     let viewport = placed(
-        egui::ViewportBuilder::default().with_title(APP_NAME).with_inner_size([960.0, 600.0]),
+        egui::ViewportBuilder::default()
+            .with_title(APP_NAME)
+            .with_inner_size([960.0, 600.0])
+            .with_icon(Arc::new(egui::IconData {
+                rgba: icon::rgba(),
+                width: icon::SIDE,
+                height: icon::SIDE,
+            })),
         start,
     );
     let options = eframe::NativeOptions { viewport, ..eframe::NativeOptions::default() };
@@ -263,12 +290,20 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
         Box::new(move |creation| {
             let (files, font_problem) = fonts::windows_fonts().into_parts();
             theme::install_fonts(&creation.egui_ctx, files);
+            let wake = waker(creation.egui_ctx.clone());
+            let tray = SystemTray::start(APP_NAME, icon::rgba(), icon::SIDE, &wake);
+            let tray_problem = tray.as_ref().err().cloned();
+            let platform =
+                Platform { desktop: Box::new(Explorer::new()), tray: tray.ok().map(boxed) };
             let spawner = Box::new(ThreadSpawner);
             let controller = Controller::new(store, cache, spawner, MAX_NAME_BYTES);
-            let desktop = Box::new(Explorer::new());
             let formatter = Formatter::system();
-            let app = EverythingApp::new(controller, layout_store, formatter, start, desktop);
-            Ok(Box::new(app.with_notice(font_problem)))
+            let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
+            Ok(Box::new(app.with_notice(font_problem.or(tray_problem))))
         }),
     )
+}
+
+fn waker(ctx: Context) -> Wake {
+    Arc::new(move || ctx.request_repaint())
 }

@@ -19,13 +19,14 @@ pub(crate) const PURE_LAYER: &str = "domain";
 pub(crate) const IO_PATHS: [&str; 6] =
     ["std::env", "std::fs", "std::io", "std::net", "std::process", "std::thread"];
 
-pub(crate) const CONTAINED: [(&str, &str); 9] = [
+pub(crate) const CONTAINED: [(&str, &str); 10] = [
     ("eframe", "crates/everything/src/app/ui"),
     ("egui_extras", "crates/everything/src/app/ui"),
     ("egui_kittest", "crates/everything/src/app/ui"),
     ("globset", "crates/everything/src/domain/filter"),
     ("jiff", "crates/everything/src/app/format"),
     ("toml", "crates/everything/src/system/store"),
+    ("tray_icon", "crates/everything/src/system/tray"),
     ("proc_macro2", "xtask/src/code"),
     ("quote", "xtask/src/code"),
     ("syn", "xtask/src/code"),

@@ -78,6 +78,7 @@ impl TryFrom<u32> for Minutes {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Settings {
+    close_to_tray: bool,
     exclude_names: Vec<String>,
     exclude_paths: Vec<String>,
     rescan: bool,
@@ -89,6 +90,7 @@ pub(crate) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            close_to_tray: true,
             exclude_names: DEFAULT_EXCLUDED_NAMES.map(str::to_owned).to_vec(),
             exclude_paths: Vec::new(),
             rescan: true,
@@ -100,6 +102,10 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub(crate) const fn close_to_tray(&self) -> bool {
+        self.close_to_tray
+    }
+
     pub(crate) fn rescan_interval(&self) -> Option<Duration> {
         self.rescan.then_some(Duration::from_mins(u64::from(self.rescan_minutes.0)))
     }
@@ -134,6 +140,7 @@ impl Settings {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SettingsDraft {
+    close_to_tray: bool,
     exclude_names: String,
     exclude_paths: String,
     rescan: bool,
@@ -143,6 +150,10 @@ pub(crate) struct SettingsDraft {
 }
 
 impl SettingsDraft {
+    pub(crate) const fn close_to_tray_mut(&mut self) -> &mut bool {
+        &mut self.close_to_tray
+    }
+
     pub(crate) const fn exclude_names_mut(&mut self) -> &mut String {
         &mut self.exclude_names
     }
@@ -153,6 +164,7 @@ impl SettingsDraft {
 
     pub(crate) fn new(settings: &Settings) -> Self {
         Self {
+            close_to_tray: settings.close_to_tray,
             exclude_names: settings.exclude_names.join("\n"),
             exclude_paths: settings.exclude_paths.join("\n"),
             rescan: settings.rescan,
@@ -164,6 +176,7 @@ impl SettingsDraft {
 
     pub(crate) fn parse(&self) -> Result<Settings, DraftError> {
         let settings = Settings {
+            close_to_tray: self.close_to_tray,
             exclude_names: lines(&self.exclude_names),
             exclude_paths: lines(&self.exclude_paths),
             rescan: self.rescan,

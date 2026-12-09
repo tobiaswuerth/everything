@@ -5,7 +5,7 @@ use eframe::egui::{Modifiers, OutputCommand};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{EverythingApp, app_with_desktop, fixture, prepare, settle};
+use super::{EverythingApp, app_with, fixture, platform, prepare, settle};
 use crate::app::cli::Start;
 use crate::test_support::{InlineSpawner, RecordingDesktop};
 
@@ -14,7 +14,8 @@ const HUMAN_PAUSE_FRAMES: usize = 30;
 
 fn open_recording(dir: &Path, desktop: &RecordingDesktop) -> Harness<'static, EverythingApp> {
     prepare(dir, &[&dir.join("data")]);
-    let app = app_with_desktop(dir, Box::new(InlineSpawner), Start::Normal, desktop.clone());
+    let app =
+        app_with(dir, Box::new(InlineSpawner), Start::Normal, platform(desktop.clone(), None));
     let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
     settle(&mut harness);
     harness

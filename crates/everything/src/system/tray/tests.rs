@@ -1,0 +1,77 @@
+use alloc::sync::Arc;
+use core::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver};
+
+use tray_icon::dpi::PhysicalPosition;
+use tray_icon::menu::{MenuEvent, MenuId};
+use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};
+
+use super::{TrayCommand, Wake, icon_handler, image, menu_handler};
+
+fn counting() -> (Wake, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let shared = Arc::clone(&count);
+    let wake: Wake = Arc::new(move || {
+        let _before = shared.fetch_add(1, Ordering::Relaxed);
+    });
+    (wake, count)
+}
+
+fn click(button: MouseButton, button_state: MouseButtonState) -> TrayIconEvent {
+    TrayIconEvent::Click {
+        id: TrayIconId::new("tray"),
+        position: PhysicalPosition::new(0.0_f64, 0.0_f64),
+        rect: Rect::default(),
+        button,
+        button_state,
+    }
+}
+
+fn drained(commands: &Receiver<TrayCommand>) -> Vec<TrayCommand> {
+    commands.try_iter().collect()
+}
+
+#[test]
+fn the_menu_items_show_the_window_or_exit_and_wake_the_app() {
+    let (sender, commands) = mpsc::channel();
+    let (wake, woken) = counting();
+    let handler = menu_handler(MenuId::new("show"), MenuId::new("exit"), sender, wake);
+    handler(MenuEvent { id: MenuId::new("show") });
+    handler(MenuEvent { id: MenuId::new("exit") });
+    handler(MenuEvent { id: MenuId::new("somebody else's") });
+    assert_eq!(drained(&commands), [TrayCommand::Show, TrayCommand::Exit]);
+    assert_eq!(woken.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn a_left_click_on_the_icon_shows_the_window_and_nothing_else_does() {
+    let (sender, commands) = mpsc::channel();
+    let (wake, woken) = counting();
+    let handler = icon_handler(sender, wake);
+    handler(click(MouseButton::Left, MouseButtonState::Down));
+    handler(click(MouseButton::Right, MouseButtonState::Up));
+    handler(TrayIconEvent::Enter {
+        id: TrayIconId::new("tray"),
+        position: PhysicalPosition::new(0.0_f64, 0.0_f64),
+        rect: Rect::default(),
+    });
+    assert_eq!(drained(&commands), []);
+    handler(click(MouseButton::Left, MouseButtonState::Up));
+    assert_eq!(drained(&commands), [TrayCommand::Show]);
+    assert_eq!(woken.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_command_for_an_app_that_has_gone_is_dropped() {
+    let (sender, commands) = mpsc::channel();
+    drop(commands);
+    let (wake, woken) = counting();
+    icon_handler(sender, wake)(click(MouseButton::Left, MouseButtonState::Up));
+    assert_eq!(woken.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn icon_pixels_of_the_wrong_size_are_reported() {
+    let error = image(vec![0; 3], 32).expect_err("three bytes are no 32 x 32 image");
+    assert!(error.starts_with("could not create the tray icon: "), "{error}");
+}

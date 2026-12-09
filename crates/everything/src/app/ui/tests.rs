@@ -3,6 +3,7 @@ mod rescan;
 mod rows;
 mod settings;
 mod table;
+mod tray;
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,7 @@ use eframe::egui::{self, ViewportCommand, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::EverythingApp;
+use super::{EverythingApp, Platform};
 use crate::app::cli::Start;
 use crate::app::controller::Controller;
 use crate::app::format::Formatter;
@@ -20,7 +21,8 @@ use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
-use crate::test_support::{HeldSpawner, InlineSpawner, RecordingDesktop, tree};
+use crate::system::tray::Tray;
+use crate::test_support::{FakeTray, HeldSpawner, InlineSpawner, RecordingDesktop, tree};
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))
@@ -42,19 +44,26 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
 }
 
 fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
-    app_with_desktop(dir, spawner, start, RecordingDesktop::default())
+    app_with(dir, spawner, start, platform(RecordingDesktop::default(), None))
 }
 
-fn app_with_desktop(
+fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>) -> Platform {
+    Platform {
+        desktop: Box::new(desktop),
+        tray: tray.map(|fake| -> Box<dyn Tray> { Box::new(fake) }),
+    }
+}
+
+fn app_with(
     dir: &Path,
     spawner: Box<dyn Spawner>,
     start: Start,
-    desktop: RecordingDesktop,
+    platform: Platform,
 ) -> EverythingApp {
     let cache = IndexCache::in_dir(&dir.join("appdata"));
     let controller = Controller::new(store(dir), cache, spawner, MAX_NAME_BYTES);
     let layouts = LayoutStore::in_dir(&dir.join("appdata"));
-    EverythingApp::new(controller, layouts, Formatter::utc(), start, Box::new(desktop))
+    EverythingApp::new(controller, layouts, Formatter::utc(), start, platform)
 }
 
 fn open_started(

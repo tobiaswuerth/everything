@@ -178,6 +178,7 @@ fn a_settings_file_written_by_version_0_1_0_loads_with_the_new_defaults() {
     assert_eq!(loaded.theme(), Theme::Dark);
     assert!(loaded.rules().expect("valid").excludes_path("C:\\Windows"));
     assert_eq!(loaded.rescan_interval(), Some(Duration::from_mins(10)));
+    assert!(loaded.close_to_tray());
 }
 
 #[test]

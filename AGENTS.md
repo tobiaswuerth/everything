@@ -17,7 +17,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 
 ## Layers
 
-`crates/everything/src` is layered by folder: `domain` (pure: index, search, sort orders, exclude rules, settings and column layout models) <- `system` (file system and shell: scanner, settings and layout stores, data folder, roots, Explorer, system fonts) <- `app` (controller, egui UI, formatting, row selection) <- `main.rs`. `xtask` enforces the direction, that `domain` does no I/O, and that eframe/egui_extras/egui_kittest (app/ui), globset (domain/filter), jiff (app/format), toml (system/store) and syn/quote/proc_macro2 (xtask/src/code) stay in their owning module.
+`crates/everything/src` is layered by folder: `domain` (pure: index, search, sort orders, exclude rules, settings and column layout models) <- `system` (file system and shell: scanner, settings and layout stores, data folder, roots, Explorer, system fonts, tray icon) <- `app` (controller, egui UI, formatting, row selection) <- `main.rs`. `xtask` enforces the direction, that `domain` does no I/O, and that eframe/egui_extras/egui_kittest (app/ui), globset (domain/filter), jiff (app/format), toml (system/store), tray_icon (system/tray) and syn/quote/proc_macro2 (xtask/src/code) stay in their owning module.
 
 ## Files the app owns
 

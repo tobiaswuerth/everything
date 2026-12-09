@@ -14,5 +14,5 @@ disallowed-methods = [
     { path = "std::env::remove_var", reason = "process-wide and racy; pass values through parameters" },
     { path = "std::fs::write", reason = "not atomic; write a temporary file and rename it, as SettingsStore::save does" },
 ]
-# renamed_function_params contradicts min_ident_chars for Display::fmt, whose trait parameter is named f.
-allow-renamed-params-for = ["..", "core::fmt::Display"]
+# renamed_function_params contradicts min_ident_chars for Display::fmt and Debug::fmt, whose trait parameter is named f.
+allow-renamed-params-for = ["..", "core::fmt::Debug", "core::fmt::Display"]

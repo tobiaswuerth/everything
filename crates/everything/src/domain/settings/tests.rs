@@ -123,3 +123,15 @@ fn rescan_intervals_outside_one_minute_to_one_day_are_rejected() {
         Ok(Some(Duration::from_mins(1)))
     );
 }
+
+#[test]
+fn closing_the_window_keeps_it_running_in_the_tray_by_default_and_can_be_turned_off() {
+    let settings = Settings::default();
+    assert!(settings.close_to_tray());
+    let mut draft = SettingsDraft::new(&settings);
+    *draft.close_to_tray_mut() = false;
+    let off = draft.parse().expect("valid");
+    assert!(!off.close_to_tray());
+    assert!(off.scans_like(&settings), "closing behaviour does not change what is scanned");
+    assert_eq!(SettingsDraft::new(&off).parse(), Ok(off));
+}

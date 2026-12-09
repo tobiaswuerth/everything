@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- A tray icon: closing the window keeps everything running in the notification area (on by default, a setting). Clicking the icon or choosing Show brings the window back, Exit quits. The window and the tray share a new magnifier icon.
 - A Rescan button next to Settings, and periodic rescans: by default a new scan starts 10 minutes after the last one finished. Settings turn this off or set the minutes (1 to 1440); `settings.toml` gains the keys `rescan` and `rescan_minutes`, and older files load with these defaults.
 - The index of the last scan is saved in `index.bin` and listed right away on the next start while a fresh scan updates it in the background; the status bar shows the update's progress.
 - Selectable rows (click, Ctrl+click, Shift+click) with a context menu to open an item, show it in Explorer, or copy the names or full paths of the selection. Double-click opens an item.

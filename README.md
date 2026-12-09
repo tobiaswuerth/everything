@@ -18,8 +18,9 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Rescan**: the Rescan button scans again at any time. By default a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
+- **Tray**: closing the window keeps everything running in the notification area, so the index stays current; click the tray icon or choose Show to bring the window back, and Exit to quit. Settings turn this off.
 - **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
-- **Portable**: one `everything.exe`, no installer, no service, no background process.
+- **Portable**: one `everything.exe`, no installer, no service; in the background only while its tray icon is shown.
 
 ## Install
 
@@ -28,7 +29,7 @@ Requires Windows 10 or 11 (x64). Download `everything-vX.Y.Z-windows-x64.zip` fr
 | Option | Effect |
 | --- | --- |
 | `--minimized` | Start minimized, for example from autostart |
-| `--hidden` | Start off-screen without a taskbar button, for automated checks |
+| `--hidden` | Start off-screen without a taskbar button or tray icon, for automated checks; closing it quits |
 | `--help`, `--version` | Print usage or version and exit |
 
 ## Settings
@@ -42,10 +43,11 @@ Click **Settings** to edit, one entry per line:
 | Excluded paths | Globs matched against full paths | none |
 | Rescan every N minutes | Scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |
 | Theme | Light or Dark | Light |
+| Keep running in the tray | Closing the window hides it to the tray instead of quitting | on |
 
 Settings are stored in `%APPDATA%\everything-index\settings.toml`. If a folder of that name already belongs to something else, a folder named `everything-index-<random suffix>` is used instead. The marker file `.everything-index` identifies the folder as ours. Delete `settings.toml` to reset the settings. The same folder holds `layout.toml` (column order and widths) and `index.bin`, the saved index with the names, sizes and dates of every indexed file; delete `index.bin` to start without it.
 
-You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
+You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes`, `close_to_tray` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
 
 ## Build from source
 

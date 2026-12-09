@@ -1,3 +1,4 @@
+use alloc::collections::VecDeque;
 use alloc::rc::Rc;
 use core::cell::RefCell;
 use core::fmt;
@@ -13,6 +14,7 @@ use tempfile::TempDir;
 use crate::app::indexer::{Job, Spawner};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
 use crate::system::desktop::Desktop;
+use crate::system::tray::{Tray, TrayCommand};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -86,6 +88,42 @@ impl Desktop for RecordingDesktop {
 
     fn reveal(&self, path: &Path) -> io::Result<()> {
         self.record("reveal", path)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FakeTray {
+    commands: Rc<RefCell<VecDeque<TrayCommand>>>,
+    failing: bool,
+    shown: Rc<RefCell<Vec<bool>>>,
+}
+
+impl FakeTray {
+    pub(crate) fn failing() -> Self {
+        Self { failing: true, ..Self::default() }
+    }
+
+    pub(crate) fn press(&self, command: TrayCommand) {
+        self.commands.borrow_mut().push_back(command);
+    }
+
+    pub(crate) fn shown(&self) -> Vec<bool> {
+        self.shown.borrow().clone()
+    }
+}
+
+impl Tray for FakeTray {
+    fn next(&self) -> Option<TrayCommand> {
+        self.commands.borrow_mut().pop_front()
+    }
+
+    fn set_visible(&self, visible: bool) -> Result<(), String> {
+        self.shown.borrow_mut().push(visible);
+        if self.failing {
+            Err("could not create the tray icon: no shell".to_owned())
+        } else {
+            Ok(())
+        }
     }
 }
 
