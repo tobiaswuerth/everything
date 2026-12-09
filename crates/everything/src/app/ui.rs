@@ -1,10 +1,11 @@
+mod settings;
 mod table;
+mod theme;
 
 use core::time::Duration;
 use std::path::Path;
 
-use eframe::egui::containers::scroll_area::ScrollAreaOutput;
-use eframe::egui::{self, CentralPanel, Context, Panel, ScrollArea, TextEdit, Ui, ViewportCommand};
+use eframe::egui::{self, CentralPanel, Context, Panel, TextEdit, Ui, ViewportCommand};
 
 use super::cli::Start;
 use super::controller::{Controller, ThreadSpawner};
@@ -12,9 +13,10 @@ use super::format::{Formatter, count};
 use super::selection::Selection;
 use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
-use crate::domain::settings::{SettingsDraft, Theme};
 use crate::system::desktop::{Desktop, Explorer};
-use crate::system::store::{LayoutStore, SettingsStore, StoreError};
+use crate::system::fonts;
+use crate::system::store::{LayoutStore, SettingsStore};
+use settings::Draft;
 use table::RowAction;
 
 #[cfg(test)]
@@ -22,29 +24,16 @@ mod tests;
 
 const APP_NAME: &str = "everything";
 const LINE_BREAK: &str = "\r\n";
-const FIELD_HEIGHT: f32 = 110.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 const SCAN_REPAINT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DraftAction {
-    Cancel,
-    Save,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Startup {
     FirstFrame,
     Minimize,
     Shown,
-}
-
-#[derive(Debug)]
-struct Draft {
-    error: Option<String>,
-    settings: SettingsDraft,
 }
 
 #[derive(Debug)]
@@ -60,6 +49,7 @@ pub(crate) struct EverythingApp {
     saved_layout: Layout,
     selection: Selection,
     startup: Startup,
+    styled: bool,
 }
 
 impl EverythingApp {
@@ -90,6 +80,7 @@ impl EverythingApp {
             query: String::new(),
             selection: Selection::default(),
             startup,
+            styled: false,
         }
     }
 
@@ -127,10 +118,7 @@ impl EverythingApp {
 
     fn search_bar(&mut self, ui: &mut Ui) {
         if ui.button("Settings").clicked() {
-            self.draft = Some(Draft {
-                error: None,
-                settings: SettingsDraft::new(self.controller.settings()),
-            });
+            self.draft = Some(Draft::new(self.controller.settings()));
         }
         let response = ui.add(
             TextEdit::singleline(&mut self.query).hint_text("Search").desired_width(f32::INFINITY),
@@ -144,45 +132,9 @@ impl EverythingApp {
     }
 
     fn settings_window(&mut self, context: &Context) {
-        let Some(draft) = self.draft.as_mut() else {
-            return;
-        };
-        let mut action = None;
-        drop(egui::Window::new("Settings").collapsible(false).show(context, |window| {
-            edit_lines(
-                window,
-                "Folders to index (one per line, empty: all drives)",
-                draft.settings.roots_mut(),
-            );
-            edit_lines(
-                window,
-                "Excluded names (globs such as .venv or *.tmp)",
-                draft.settings.exclude_names_mut(),
-            );
-            edit_lines(
-                window,
-                "Excluded paths (globs such as C:\\Windows)",
-                draft.settings.exclude_paths_mut(),
-            );
-            drop(window.horizontal(|row| theme_choice(row, draft.settings.theme_mut())));
-            if let Some(error) = draft.error.as_deref() {
-                drop(window.colored_label(window.visuals().error_fg_color, clipped(error)));
-            }
-            drop(window.horizontal(|buttons| {
-                if buttons.button("Save").clicked() {
-                    action = Some(DraftAction::Save);
-                }
-                if buttons.button("Cancel").clicked() {
-                    action = Some(DraftAction::Cancel);
-                }
-            }));
-        }));
-        let close = match action {
-            Some(DraftAction::Save) => save(&mut self.controller, draft),
-            Some(DraftAction::Cancel) => true,
-            None => false,
-        };
-        if close {
+        if let Some(draft) = self.draft.as_mut()
+            && settings::show(context, draft, &mut self.controller)
+        {
             self.draft = None;
         }
     }
@@ -205,6 +157,11 @@ impl EverythingApp {
             drop(label.on_hover_text(listed.join("\n")));
         }
     }
+
+    fn with_notice(mut self, notice: Option<String>) -> Self {
+        self.notice = self.notice.or(notice);
+        self
+    }
 }
 
 impl eframe::App for EverythingApp {
@@ -220,13 +177,22 @@ impl eframe::App for EverythingApp {
                 Startup::Shown
             }
         };
+        if !self.styled {
+            theme::install(ui.ctx());
+            self.styled = true;
+        }
         self.controller.poll();
-        apply_theme(ui.ctx(), self.controller.settings().theme());
+        theme::apply(ui.ctx(), self.controller.settings().theme());
         if self.controller.scanned().is_some() {
             ui.ctx().request_repaint_after(SCAN_REPAINT);
         }
-        drop(Panel::top("search").show(ui, |top| top.horizontal(|row| self.search_bar(row))));
-        drop(Panel::bottom("status").show(ui, |bottom| self.status_bar(bottom)));
+        let bar = theme::bar(ui);
+        drop(
+            Panel::top("search")
+                .frame(bar)
+                .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
+        );
+        drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         self.selection.sync(self.controller.results().generation());
         let (sort, action) = CentralPanel::default()
             .show(ui, |central| {
@@ -250,16 +216,6 @@ impl eframe::App for EverythingApp {
     }
 }
 
-fn apply_theme(context: &Context, theme: Theme) {
-    let wanted = match theme {
-        Theme::Dark => egui::Theme::Dark,
-        Theme::Light => egui::Theme::Light,
-    };
-    if context.theme() != wanted {
-        context.set_theme(wanted);
-    }
-}
-
 fn clipped(text: &str) -> String {
     let mut characters = text.chars();
     let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
@@ -269,39 +225,12 @@ fn clipped(text: &str) -> String {
     shown
 }
 
-fn edit_lines(ui: &mut Ui, label: &str, text: &mut String) {
-    let label_id = ui.label(label).id;
-    let _: ScrollAreaOutput<()> =
-        ScrollArea::vertical().id_salt(label).max_height(FIELD_HEIGHT).show(ui, |field| {
-            drop(
-                field
-                    .add(TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY))
-                    .labelled_by(label_id),
-            );
-        });
-}
-
 fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
     match start {
         Start::Normal => viewport,
         Start::Minimized => viewport.with_active(false),
         Start::Hidden => viewport.with_active(false).with_taskbar(false).with_position(OFF_SCREEN),
     }
-}
-
-fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
-    draft.error = match draft.settings.parse() {
-        Err(error) => Some(error.to_string()),
-        Ok(settings) => match controller.apply_settings(settings) {
-            Ok(()) => None,
-            Err(error @ StoreError::Changed { current: _, path: _ }) => {
-                draft.settings = SettingsDraft::new(controller.settings());
-                Some(format!("{error}; the fields now show its current contents"))
-            }
-            Err(error) => Some(error.to_string()),
-        },
-    };
-    draft.error.is_none()
 }
 
 pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
@@ -315,17 +244,14 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(move |_creation| {
+        Box::new(move |creation| {
+            let (files, font_problem) = fonts::windows_fonts().into_parts();
+            theme::install_fonts(&creation.egui_ctx, files);
             let controller = Controller::new(store, Box::new(ThreadSpawner), MAX_NAME_BYTES);
             let desktop = Box::new(Explorer::new());
             let formatter = Formatter::system();
-            Ok(Box::new(EverythingApp::new(controller, layout_store, formatter, start, desktop)))
+            let app = EverythingApp::new(controller, layout_store, formatter, start, desktop);
+            Ok(Box::new(app.with_notice(font_problem)))
         }),
     )
-}
-
-fn theme_choice(ui: &mut Ui, theme: &mut Theme) {
-    drop(ui.label("Theme"));
-    drop(ui.radio_value(theme, Theme::Light, "Light"));
-    drop(ui.radio_value(theme, Theme::Dark, "Dark"));
 }

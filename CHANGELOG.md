@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- New light and dark palettes with a readable Settings dialog: fields grouped under Indexing and Appearance, labelled, with hints, and a highlighted Save button. List text is no longer selectable, so clicks select rows.
+- Text uses Segoe UI, with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks; such names were drawn as boxes before.
 - Column headers are plain clickable labels with a sort arrow instead of buttons.
 - Columns keep their width: long names are cut off with an ellipsis (full text on hover) instead of widening the column while scrolling.
 - Sizes are right-aligned.

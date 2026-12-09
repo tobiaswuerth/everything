@@ -9,7 +9,7 @@ use super::{EverythingApp, fixture, open, open_with, prepare, settle, store, vis
 use crate::domain::settings::{Settings, SettingsDraft, Theme as StoredTheme};
 use crate::test_support::{HeldSpawner, write_file};
 
-const NAMES_LABEL: &str = "Excluded names (globs such as .venv or *.tmp)";
+const NAMES_LABEL: &str = "Excluded names";
 
 fn replace_excluded_names(harness: &mut Harness<'_, EverythingApp>, text: &str) {
     harness.get_by_label("Settings").click();

@@ -16,7 +16,7 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Row actions**: click, Ctrl+click and Shift+click select rows. Right-click a row to open it, show it in Explorer, or copy the names or full paths of the selected rows; double-click opens it.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
-- **Light and dark theme**, chosen in Settings.
+- **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
 - **Portable**: one `everything.exe`, no installer, no service, no background process.
 
 ## Install
