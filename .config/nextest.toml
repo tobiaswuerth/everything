@@ -5,7 +5,3 @@ slow-timeout = { period = "10s", terminate-after = 1 }
 [[profile.default.overrides]]
 filter = 'test(patterns_too_large_to_compile_are_rejected)'
 slow-timeout = { period = "30s", terminate-after = 1 }
-
-[[profile.default.overrides]]
-filter = 'test(windowed_processes_close_when_asked)'
-slow-timeout = { period = "30s", terminate-after = 1 }

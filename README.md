@@ -9,7 +9,7 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which).
 - **Light and dark theme**, chosen in Settings.
-- **Portable**: one `everything.exe`, no installer, no service, no background process. `everything.exe --minimized` starts it minimized, for example from autostart.
+- **Portable**: one `everything.exe`, no installer, no service, no background process. `everything.exe --minimized` starts it minimized, for example from autostart; `--hidden` starts it off-screen without a taskbar button, for automated checks.
 
 ## Install
 

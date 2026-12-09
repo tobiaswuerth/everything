@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Event, Key, Modifiers, Theme};
+use eframe::egui::{self, Event, Key, Modifiers, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -283,4 +283,23 @@ fn the_theme_starts_light_switches_to_dark_on_save_and_stays_dark() {
     drop(harness);
     let restarted = open(dir.path());
     assert_eq!(restarted.ctx.theme(), Theme::Dark);
+}
+
+#[test]
+fn a_hidden_start_indexes_without_asking_to_minimize() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let harness = open_started(dir.path(), Box::new(InlineSpawner), Start::Hidden);
+    assert!(harness.query_by_label("6 objects").is_some());
+}
+
+#[test]
+fn hidden_and_minimized_windows_open_without_focus() {
+    let base = || egui::ViewportBuilder::default();
+    assert_eq!(super::placed(base(), Start::Normal).active, None);
+    assert_eq!(super::placed(base(), Start::Minimized).active, Some(false));
+    let hidden = super::placed(base(), Start::Hidden);
+    assert_eq!(hidden.active, Some(false));
+    assert_eq!(hidden.taskbar, Some(false));
+    assert_eq!(hidden.position, Some(egui::pos2(-32_000.0, -32_000.0)));
 }

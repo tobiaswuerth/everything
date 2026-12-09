@@ -20,6 +20,7 @@ mod tests;
 const APP_NAME: &str = "everything";
 const HEADER_HEIGHT: f32 = 22.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
+const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 const ROW_HEIGHT: f32 = 18.0;
 const SCAN_REPAINT: Duration = Duration::from_millis(100);
 
@@ -55,7 +56,7 @@ impl EverythingApp {
     pub(crate) const fn new(controller: Controller, formatter: Formatter, start: Start) -> Self {
         let startup = match start {
             Start::Minimized => Startup::FirstFrame,
-            Start::Normal => Startup::Shown,
+            Start::Hidden | Start::Normal => Startup::Shown,
         };
         Self { controller, draft: None, formatter, query: String::new(), startup }
     }
@@ -242,6 +243,14 @@ fn header_label(column: Column, sorted_by: Column, direction: Direction) -> Stri
     format!("{}{mark}", column.label())
 }
 
+fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
+    match start {
+        Start::Normal => viewport,
+        Start::Minimized => viewport.with_active(false),
+        Start::Hidden => viewport.with_active(false).with_taskbar(false).with_position(OFF_SCREEN),
+    }
+}
+
 fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
     let outcome = draft.settings.parse().map_err(|error| error.to_string()).and_then(|settings| {
         controller.apply_settings(settings).map_err(|error| error.to_string())
@@ -251,10 +260,10 @@ fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
 }
 
 pub(crate) fn launch(store: SettingsStore, start: Start) -> eframe::Result {
-    let viewport = egui::ViewportBuilder::default()
-        .with_title(APP_NAME)
-        .with_inner_size([960.0, 600.0])
-        .with_active(start == Start::Normal);
+    let viewport = placed(
+        egui::ViewportBuilder::default().with_title(APP_NAME).with_inner_size([960.0, 600.0]),
+        start,
+    );
     let options = eframe::NativeOptions { viewport, ..eframe::NativeOptions::default() };
     eframe::run_native(
         APP_NAME,

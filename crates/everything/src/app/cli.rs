@@ -1,9 +1,10 @@
 use std::ffi::OsString;
 
-pub(crate) const USAGE: &str = "Usage: everything [--minimized | --help | --version]\n\nOpens the file search window; --minimized starts it minimized.\n";
+pub(crate) const USAGE: &str = "Usage: everything [--minimized | --hidden | --help | --version]\n\nOpens the file search window. --minimized starts it minimized; --hidden starts it off-screen\nwithout a taskbar button, for automated checks.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
+    Hidden,
     Minimized,
     Normal,
 }
@@ -23,6 +24,7 @@ where
     let command = match rest.next() {
         None => return Ok(Command::Gui(Start::Normal)),
         Some(argument) if argument == "--minimized" => Command::Gui(Start::Minimized),
+        Some(argument) if argument == "--hidden" => Command::Gui(Start::Hidden),
         Some(argument) if argument == "--help" || argument == "-h" => Command::Help,
         Some(argument) if argument == "--version" || argument == "-V" => Command::Version,
         Some(argument) => {
@@ -50,6 +52,7 @@ mod tests {
         assert_eq!(parse(arguments(&[])), Ok(Command::Gui(Start::Normal)));
         assert_eq!(parse(Vec::<OsString>::new()), Ok(Command::Gui(Start::Normal)));
         assert_eq!(parse(arguments(&["--minimized"])), Ok(Command::Gui(Start::Minimized)));
+        assert_eq!(parse(arguments(&["--hidden"])), Ok(Command::Gui(Start::Hidden)));
     }
 
     #[test]

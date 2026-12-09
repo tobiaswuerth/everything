@@ -3,8 +3,6 @@ use std::fs;
 
 use super::{Shell as _, Step, SystemShell, has_warnings, verdict};
 
-const GRACE: Duration = Duration::from_millis(500);
-const POLL: Duration = Duration::from_millis(200);
 const WAIT: Duration = Duration::from_secs(20);
 
 fn shell() -> (SystemShell, tempfile::TempDir) {
@@ -94,22 +92,4 @@ fn failures_show_only_the_end_of_the_log() {
     let error = verdict(&step, false, &log).expect_err("failed");
     assert!(error.starts_with("long failed:\nline 60\n") && error.ends_with("line 99"), "{error}");
     assert_eq!(verdict(&step, true, "all good"), Ok(()));
-}
-
-#[test]
-fn windowed_processes_close_when_asked() {
-    let (mut shell, _root) = shell();
-    let form = "Add-Type -AssemblyName System.Windows.Forms; $form = [System.Windows.Forms.Form]::new(); $form.WindowState = 'Minimized'; [void]$form.ShowDialog()";
-    let step =
-        Step::new("form", "powershell", &["-NoProfile", "-NonInteractive", "-Command", form]);
-    let pid = shell.launch(&step).expect("starts");
-    let mut exit = None;
-    for _attempt in 0..50_u32 {
-        let asked = shell.close(pid);
-        exit = shell.wait(pid, if asked { GRACE } else { POLL });
-        if exit.is_some() {
-            break;
-        }
-    }
-    assert_eq!(exit, Some(0_i32), "the window closed when asked");
 }

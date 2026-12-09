@@ -63,7 +63,7 @@ pub(crate) fn run(
     command_line(shell, &program, adapt)?;
     let home = prepare(workspace)?;
     let pid = shell.launch(&adapt(
-        Step::new("smoke: window", &program, &["--minimized"]).with_env("APPDATA", &home),
+        Step::new("smoke: window", &program, &["--hidden"]).with_env("APPDATA", &home),
     ))?;
     window(shell, pid)
 }

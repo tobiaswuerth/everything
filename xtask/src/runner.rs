@@ -13,7 +13,6 @@ mod tests;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FAILURE_TAIL_LINES: usize = 40;
-const SW_SHOWMINNOACTIVE: u16 = 7;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Step {
@@ -114,7 +113,6 @@ impl Shell for SystemShell {
     fn launch(&mut self, step: &Step) -> Result<u32, String> {
         let mut child = step
             .command(&self.root)
-            .show_window(SW_SHOWMINNOACTIVE)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
