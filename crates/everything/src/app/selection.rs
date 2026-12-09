@@ -1,5 +1,8 @@
-use alloc::collections::BTreeSet;
+use rayon::iter::{
+    IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _,
+};
 
+use crate::domain::bits::Bits;
 use crate::domain::index::EntryId;
 use crate::domain::merge::Renumbering;
 
@@ -16,19 +19,21 @@ pub(crate) enum Pick {
 #[derive(Debug, Default)]
 pub(crate) struct Selection {
     anchor: Option<EntryId>,
-    ids: BTreeSet<EntryId>,
+    ids: Bits,
 }
 
 impl Selection {
     pub(crate) fn click(&mut self, id: EntryId, pick: Pick, rows: &[EntryId]) {
         match pick {
             Pick::Only => {
-                self.ids = BTreeSet::from([id]);
+                self.ids = only(id);
                 self.anchor = Some(id);
             }
             Pick::Toggle => {
-                if !self.ids.remove(&id) {
-                    let _inserted = self.ids.insert(id);
+                if self.contains(id) {
+                    self.ids.remove(id.slot());
+                } else {
+                    self.ids.insert(id.slot());
                 }
                 self.anchor = Some(id);
             }
@@ -41,7 +46,7 @@ impl Selection {
     }
 
     pub(crate) fn contains(&self, id: EntryId) -> bool {
-        self.ids.contains(&id)
+        self.ids.contains(id.slot())
     }
 
     pub(crate) fn ensure(&mut self, id: EntryId, rows: &[EntryId]) {
@@ -54,25 +59,33 @@ impl Selection {
         if self.ids.is_empty() {
             return Vec::new();
         }
-        rows.iter().copied().filter(|id| self.ids.contains(id)).collect()
+        rows.par_iter().copied().filter(|&id| self.contains(id)).collect()
     }
 
     pub(crate) fn renumber(&mut self, renumbering: &Renumbering) {
-        self.ids = self.ids.iter().filter_map(|&id| renumbering.get(id)).collect();
+        let mut moved = Bits::default();
+        let old =
+            self.ids.ones().filter_map(|slot| u32::try_from(slot).ok()).map(EntryId::from_raw);
+        old.filter_map(|id| renumbering.get(id)).for_each(|id| moved.insert(id.slot()));
+        self.ids = moved;
         self.anchor = self.anchor.and_then(|id| renumbering.get(id));
     }
 }
 
-fn between(rows: &[EntryId], from: EntryId, to: EntryId) -> BTreeSet<EntryId> {
-    let start = rows.iter().position(|&id| id == from);
-    let end = rows.iter().position(|&id| id == to);
-    match (start, end) {
-        (Some(first), Some(last)) => rows
-            .get(first.min(last)..=first.max(last))
-            .unwrap_or_default()
-            .iter()
-            .copied()
-            .collect(),
-        _ => BTreeSet::from([to]),
+fn between(rows: &[EntryId], from: EntryId, to: EntryId) -> Bits {
+    let start = rows.par_iter().position_any(|&id| id == from);
+    let end = rows.par_iter().position_any(|&id| id == to);
+    let (Some(first), Some(last)) = (start, end) else { return only(to) };
+    let mut bits = Bits::default();
+    let range = rows.get(first.min(last)..=first.max(last)).unwrap_or_default();
+    for id in range {
+        bits.insert(id.slot());
     }
+    bits
+}
+
+fn only(id: EntryId) -> Bits {
+    let mut bits = Bits::default();
+    bits.insert(id.slot());
+    bits
 }

@@ -54,10 +54,12 @@ fn folded_offsets_map_back_to_their_entry() {
     let names = index.names();
     let text = names.folded_text();
     assert_eq!(text, "c:\0users\0report.txt\0d:\0");
-    assert_eq!(names.id_at(0), id(0));
-    assert_eq!(names.id_at(3), id(1));
-    assert_eq!(names.id_at(9), id(2));
-    assert_eq!(names.id_at(text.len().saturating_sub(1)), id(3));
+    assert_eq!(names.id_at(0, 0), id(0));
+    assert_eq!(names.id_at(3, 0), id(1));
+    assert_eq!(names.id_at(9, 0), id(2));
+    assert_eq!(names.id_at(9, 2), id(2), "from the name holding the offset");
+    assert_eq!(names.id_at(text.len().saturating_sub(1), 0), id(3));
+    assert_eq!(names.id_at(text.len().saturating_sub(1), 1), id(3));
     assert_eq!(names.folded_start(2), 9);
     assert_eq!(names.folded_start(99), text.len());
 }

@@ -96,8 +96,15 @@ impl Names {
         &self.folded
     }
 
-    pub(crate) fn id_at(&self, offset: usize) -> EntryId {
-        let position = self.folded_starts.partition_point(|&start| widen(start) <= offset);
+    pub(crate) fn id_at(&self, offset: usize, from: usize) -> EntryId {
+        let starts = &self.folded_starts;
+        let mut span = 1_usize;
+        while starts.get(from.saturating_add(span)).is_some_and(|&start| widen(start) <= offset) {
+            span = span.saturating_mul(2);
+        }
+        let end = from.saturating_add(span).saturating_add(1).min(starts.len());
+        let window = starts.get(from..end).unwrap_or_default();
+        let position = from.saturating_add(window.partition_point(|&start| widen(start) <= offset));
         EntryId(u32::try_from(position.saturating_sub(1)).unwrap_or(NO_PARENT))
     }
 

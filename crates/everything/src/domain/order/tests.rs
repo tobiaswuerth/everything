@@ -181,7 +181,7 @@ proptest! {
 fn a_prepared_catalog_has_every_order_ready_before_first_use() {
     let catalog = Catalog::prepared(flat_index([("b", Meta::file(2, 0)), ("a", Meta::file(1, 1))]));
     assert!(catalog.orders.iter().all(|order| order.get().is_some()), "sorted up front");
-    assert!(catalog.name_ranks.get().is_some());
+    assert!(catalog.name_ranks.get().is_some() && catalog.levels.get().is_some());
     assert_eq!(catalog.order(Column::Size).len(), 3);
 }
 

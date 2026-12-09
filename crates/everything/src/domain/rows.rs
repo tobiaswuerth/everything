@@ -1,6 +1,9 @@
 use core::cmp::Ordering;
 
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{
+    IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _,
+};
+use rayon::slice::ParallelSliceMut as _;
 
 use super::index::EntryId;
 use super::order::{Column, Direction};
@@ -8,6 +11,8 @@ use super::snapshot::Snapshot;
 
 #[cfg(test)]
 mod tests;
+
+const CHUNK: usize = 1 << 16;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Matches {
@@ -79,9 +84,20 @@ fn main_rows(snapshot: &Snapshot, found: Option<&[EntryId]>, column: Column) -> 
         let shown = |id: &EntryId| !delta.is_gone(*id) && !delta.moved().contains(id.slot());
         return order.par_iter().filter(|id| shown(id)).copied().collect();
     };
-    let mut pending = matches.iter().peekable();
-    let selected: Vec<bool> =
-        (0..order.len()).map(|slot| pending.next_if(|id| id.slot() == slot).is_some()).collect();
+    let mut selected = vec![false; order.len()];
+    selected.par_chunks_mut(CHUNK).enumerate().for_each(|(chunk, slots)| {
+        let start = chunk.saturating_mul(CHUNK);
+        let end = start.saturating_add(slots.len());
+        let first = matches.partition_point(|id| id.slot() < start);
+        let within =
+            matches.get(first..).unwrap_or_default().iter().take_while(|id| id.slot() < end);
+        within.for_each(|id| {
+            slots
+                .get_mut(id.slot().saturating_sub(start))
+                .into_iter()
+                .for_each(|slot| *slot = true);
+        });
+    });
     let keep = |id: &EntryId| selected.get(id.slot()).copied().unwrap_or_default();
     order.par_iter().filter(|id| keep(id)).copied().collect()
 }

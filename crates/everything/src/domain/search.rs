@@ -1,9 +1,11 @@
 use core::cmp::Reverse;
+use core::slice;
 
 use memchr::memmem::Finder;
 use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
-use super::index::{EntryId, Names, PathBuffer, SEPARATOR, fold};
+use super::index::{EntryId, Names, SEPARATOR, fold};
+use super::paths::PathTerm;
 use super::rows::Matches;
 use super::snapshot::Snapshot;
 
@@ -15,34 +17,61 @@ const CHUNKS_PER_THREAD: usize = 8;
 #[derive(Clone, Debug)]
 pub(crate) struct Query {
     name_terms: Vec<Finder<'static>>,
-    path_terms: Vec<Finder<'static>>,
+    path_terms: Vec<PathTerm>,
 }
 
 impl Query {
-    fn accepts_path(&self, snapshot: &Snapshot, buffer: &mut PathBuffer, id: EntryId) -> bool {
-        let parent = |entry| snapshot.parent(entry);
-        let path = buffer.joined(id, parent, |entry| snapshot.folded(entry)).as_bytes();
-        self.path_terms.iter().all(|term| term.find(path).is_some())
+    fn accepted(&self, snapshot: &Snapshot, states: &[Vec<u32>], id: EntryId) -> bool {
+        if !snapshot.alive(id) {
+            return false;
+        }
+        if self.path_terms.is_empty() {
+            return true;
+        }
+        let (parent, name) = (snapshot.parent(id), snapshot.folded(id).as_bytes());
+        self.path_terms
+            .iter()
+            .zip(states)
+            .all(|(term, folders)| term.accepts(folders, parent, name))
     }
 
-    fn candidates(&self, names: &Names) -> Vec<EntryId> {
-        let Some((first, rest)) = self.name_terms.split_first() else {
-            return (0..u32::try_from(names.len()).unwrap_or(u32::MAX))
-                .map(EntryId::from_raw)
-                .collect();
-        };
-        scan_names(names, first)
-            .into_par_iter()
-            .filter(|&id| rest.iter().all(|term| term.find(names.folded(id).as_bytes()).is_some()))
-            .collect()
+    fn candidates(&self, names: &Names) -> Option<Vec<EntryId>> {
+        let (first, rest) = self.name_terms.split_first()?;
+        let hits = scan_names(names, first).into_par_iter();
+        Some(
+            hits.filter(|&id| {
+                rest.iter().all(|term| term.find(names.folded(id).as_bytes()).is_some())
+            })
+            .collect(),
+        )
+    }
+
+    fn found(
+        &self,
+        snapshot: &Snapshot,
+        states: &[Vec<u32>],
+        names: &Names,
+        first: u32,
+    ) -> Vec<EntryId> {
+        let unified = |local: EntryId| EntryId::from_raw(first.saturating_add(local.raw()));
+        let keep = |&id: &EntryId| self.accepted(snapshot, states, id);
+        self.candidates(names).map_or_else(
+            || {
+                let all = 0..u32::try_from(names.len()).unwrap_or(u32::MAX);
+                all.into_par_iter()
+                    .map(|local| unified(EntryId::from_raw(local)))
+                    .filter(keep)
+                    .collect()
+            },
+            |list| list.into_par_iter().map(unified).filter(keep).collect(),
+        )
     }
 
     pub(crate) fn matching(&self, snapshot: &Snapshot) -> Matches {
         let delta = snapshot.delta();
         let added = delta.added();
-        let fresh =
-            self.candidates(added.index().names()).into_iter().map(|local| added.unified(local));
-        let mut extra = self.on_paths(snapshot, fresh.collect());
+        let states = self.path_states(snapshot);
+        let mut extra = self.found(snapshot, &states, added.index().names(), added.first());
         if self.name_terms.is_empty() && self.path_terms.is_empty() {
             let moved = delta
                 .moved()
@@ -52,51 +81,66 @@ impl Query {
             extra.extend(moved.filter(|&id| snapshot.alive(id)));
             return Matches::new(None, extra);
         }
-        let main = self.on_paths(snapshot, self.candidates(snapshot.main().index().names()));
+        let main = self.found(snapshot, &states, snapshot.main().index().names(), 0);
+        if delta.moved().is_empty() {
+            return Matches::new(Some(main), extra);
+        }
         let (moved, kept): (Vec<EntryId>, Vec<EntryId>) =
-            main.into_iter().partition(|id| delta.moved().contains(id.slot()));
+            main.into_par_iter().partition(|id| delta.moved().contains(id.slot()));
         extra.extend(moved);
         Matches::new(Some(kept), extra)
     }
 
-    fn on_paths(&self, snapshot: &Snapshot, candidates: Vec<EntryId>) -> Vec<EntryId> {
-        if self.path_terms.is_empty() {
-            return candidates.into_par_iter().filter(|&id| snapshot.alive(id)).collect();
-        }
-        candidates
-            .into_par_iter()
-            .map_init(PathBuffer::default, |buffer, id| {
-                (snapshot.alive(id) && self.accepts_path(snapshot, buffer, id)).then_some(id)
-            })
-            .flatten()
-            .collect()
-    }
     pub(crate) fn parse(text: &str) -> Self {
         let mut name_terms = Vec::new();
         let mut path_terms = Vec::new();
         for term in text.split_whitespace() {
             let folded = fold(term).replace('/', "\\");
-            let finder = Finder::new(folded.as_bytes()).into_owned();
             if folded.contains(SEPARATOR) {
-                path_terms.push(finder);
+                path_terms.push(PathTerm::new(folded.as_bytes()));
             } else {
-                name_terms.push(finder);
+                name_terms.push(Finder::new(folded.as_bytes()).into_owned());
             }
         }
         name_terms.sort_by_key(|term| Reverse(term.needle().len()));
         Self { name_terms, path_terms }
     }
-}
 
+    fn path_states(&self, snapshot: &Snapshot) -> Vec<Vec<u32>> {
+        if self.path_terms.is_empty() {
+            return Vec::new();
+        }
+        let main = snapshot.main();
+        let added = snapshot.delta().added();
+        let slots = main.index().len().saturating_add(added.index().len());
+        let fresh: Vec<EntryId> = added
+            .index()
+            .ids()
+            .filter(|&local| added.index().meta(local).is_dir())
+            .map(|local| added.unified(local))
+            .filter(|&id| snapshot.alive(id))
+            .collect();
+        let levels =
+            || main.levels().iter().map(Vec::as_slice).chain(fresh.iter().map(slice::from_ref));
+        let parent = |id| snapshot.parent(id);
+        let name = |id| snapshot.folded(id).as_bytes();
+        self.path_terms
+            .iter()
+            .map(|term| term.folder_states(levels(), slots, parent, name))
+            .collect()
+    }
+}
 fn hits_in(names: &Names, term: &Finder<'_>, first: usize, last: usize) -> Vec<EntryId> {
     let text = names.folded_text().as_bytes();
     let end = names.folded_start(last);
     let mut position = names.folded_start(first);
+    let mut cursor = first;
     let mut hits = Vec::new();
     while let Some(offset) = text.get(position..end).and_then(|window| term.find(window)) {
-        let id = names.id_at(position.saturating_add(offset));
+        let id = names.id_at(position.saturating_add(offset), cursor);
         hits.push(id);
-        position = names.folded_start(id.slot().saturating_add(1));
+        cursor = id.slot().saturating_add(1);
+        position = names.folded_start(cursor);
     }
     hits
 }

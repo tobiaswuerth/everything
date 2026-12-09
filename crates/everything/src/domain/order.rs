@@ -59,6 +59,7 @@ impl Direction {
 #[derive(Debug)]
 pub(crate) struct Catalog {
     index: Index,
+    levels: OnceLock<Vec<Vec<EntryId>>>,
     name_ranks: OnceLock<Vec<u32>>,
     orders: [OnceLock<Vec<EntryId>>; 4],
     tree: OnceLock<Tree>,
@@ -80,9 +81,14 @@ impl Catalog {
         &self.index
     }
 
+    pub(crate) fn levels(&self) -> &[Vec<EntryId>] {
+        self.levels.get_or_init(|| self.tree().levels(&self.index))
+    }
+
     pub(crate) fn new(index: Index) -> Self {
         Self {
             index,
+            levels: OnceLock::new(),
             name_ranks: OnceLock::new(),
             orders: Default::default(),
             tree: OnceLock::new(),
@@ -100,6 +106,7 @@ impl Catalog {
         for column in Column::ALL {
             let _sorted = catalog.order(column);
         }
+        let _levels = catalog.levels();
         catalog
     }
 

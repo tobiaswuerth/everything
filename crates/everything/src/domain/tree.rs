@@ -1,3 +1,7 @@
+use core::mem;
+
+use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+
 use super::index::{EntryId, Index, widen};
 
 #[cfg(test)]
@@ -15,6 +19,20 @@ impl Tree {
         let offset = |slot: usize| self.offsets.get(slot).copied().map_or(0, widen);
         let (first, last) = (offset(folder.slot()), offset(folder.slot().saturating_add(1)));
         self.children.get(first..last).unwrap_or_default()
+    }
+
+    pub(crate) fn levels(&self, index: &Index) -> Vec<Vec<EntryId>> {
+        let folder = |id: &EntryId| index.meta(*id).is_dir();
+        let mut levels = Vec::new();
+        let mut current: Vec<EntryId> = self.roots.iter().copied().filter(folder).collect();
+        while !current.is_empty() {
+            let next = current
+                .par_iter()
+                .flat_map_iter(|&above| self.children(above).iter().copied().filter(folder))
+                .collect();
+            levels.push(mem::replace(&mut current, next));
+        }
+        levels
     }
 
     pub(crate) fn new(index: &Index) -> Self {
