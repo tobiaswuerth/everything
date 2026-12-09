@@ -61,6 +61,7 @@ pub(crate) struct Catalog {
     index: Index,
     name_ranks: OnceLock<Vec<u32>>,
     orders: [OnceLock<Vec<EntryId>>; 4],
+    tree: OnceLock<Tree>,
 }
 
 impl Catalog {
@@ -80,7 +81,12 @@ impl Catalog {
     }
 
     pub(crate) fn new(index: Index) -> Self {
-        Self { index, name_ranks: OnceLock::new(), orders: Default::default() }
+        Self {
+            index,
+            name_ranks: OnceLock::new(),
+            orders: Default::default(),
+            tree: OnceLock::new(),
+        }
     }
 
     pub(crate) fn order(&self, column: Column) -> &[EntryId] {
@@ -99,6 +105,10 @@ impl Catalog {
 
     fn ranks(&self) -> &[u32] {
         self.name_ranks.get_or_init(|| ranks_of(self.order(Column::Name)))
+    }
+
+    pub(crate) fn tree(&self) -> &Tree {
+        self.tree.get_or_init(|| Tree::new(&self.index))
     }
 }
 

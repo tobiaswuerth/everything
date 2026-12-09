@@ -5,20 +5,19 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use super::{Progress, ScanError, admitted, meta_of, scan};
 use crate::domain::filter::ExcludeRules;
-use crate::domain::index::{EntryId, Index};
+use crate::domain::index::EntryId;
 use crate::domain::merge::{Fresh, Kind, Relisted};
-use crate::domain::tree::Tree;
+use crate::domain::snapshot::{Snapshot, locate, named};
 
 #[cfg(test)]
 mod tests;
 
 #[derive(Debug)]
 struct Lister<'list> {
-    index: &'list Index,
     limit: u32,
     progress: &'list Progress,
     rules: &'list ExcludeRules,
-    tree: &'list Tree<'list>,
+    snapshot: &'list Snapshot,
 }
 
 impl Lister<'_> {
@@ -32,7 +31,7 @@ impl Lister<'_> {
         let previous = known.get(name.as_str()).copied();
         let kind = match previous {
             _ if !metadata.is_dir() => Kind::File(previous),
-            Some(kept) if self.index.meta(kept).is_dir() => Kind::Kept(kept),
+            Some(kept) if self.snapshot.meta(kept).is_dir() => Kind::Kept(kept),
             Some(_) | None => {
                 Kind::New(scan(&[path], self.rules, self.progress, self.limit)?.into_parts().0)
             }
@@ -44,11 +43,11 @@ impl Lister<'_> {
         if self.progress.is_cancelled() {
             return Err(ScanError::Cancelled);
         }
-        let path = folder_path(self.index, folder);
+        let path = folder_path(self.snapshot, folder);
         let (Ok(metadata), Ok(entries)) = (fs::metadata(&path), fs::read_dir(&path)) else {
             return Ok(None);
         };
-        let known = self.tree.named(folder);
+        let known = named(self.snapshot, folder);
         let mut children = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             children.extend(self.fresh(&known, &entry)?);
@@ -64,27 +63,26 @@ fn excluded(rules: &ExcludeRules, path: &Path) -> bool {
     })
 }
 
-fn folder_path(index: &Index, folder: EntryId) -> PathBuf {
-    let mut path = index.path(folder);
-    if index.parent(folder).is_none() && !path.ends_with(['\\', '/']) {
+fn folder_path(snapshot: &Snapshot, folder: EntryId) -> PathBuf {
+    let mut path = snapshot.path(folder);
+    if snapshot.parent(folder).is_none() && !path.ends_with(['\\', '/']) {
         path.push(MAIN_SEPARATOR);
     }
     PathBuf::from(path)
 }
 
 pub(crate) fn relist(
-    index: &Index,
+    snapshot: &Snapshot,
     folders: &[PathBuf],
     rules: &ExcludeRules,
     progress: &Progress,
     limit: u32,
 ) -> Result<Vec<Relisted>, ScanError> {
-    let tree = Tree::new(index);
     let targets: BTreeSet<EntryId> = folders
         .iter()
         .filter(|folder| !excluded(rules, folder))
-        .filter_map(|folder| tree.locate(&folder.to_string_lossy()))
+        .filter_map(|folder| locate(snapshot, &folder.to_string_lossy()))
         .collect();
-    let lister = Lister { index, limit, progress, rules, tree: &tree };
+    let lister = Lister { limit, progress, rules, snapshot };
     targets.into_iter().filter_map(|folder| lister.relisted(folder).transpose()).collect()
 }

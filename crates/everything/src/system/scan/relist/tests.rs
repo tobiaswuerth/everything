@@ -1,3 +1,4 @@
+use alloc::sync::Arc;
 use core::slice;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,17 +8,27 @@ use super::super::{Progress, ScanError, ScanReport};
 use super::{folder_path, relist};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{Index, IndexBuilder, MAX_NAME_BYTES, Meta};
-use crate::domain::merge::merged;
+use crate::domain::merge::{compacted, updated};
+use crate::domain::order::Catalog;
+use crate::domain::snapshot::Snapshot;
 use crate::test_support::{hidden, tree, write_file};
 
 fn listing(index: Index, root: &Path) -> Vec<(String, Meta)> {
     relative(ScanReport::new(index, Vec::new()), root).0
 }
 
-fn updated(old: &Index, changed: &[PathBuf], rules: &ExcludeRules) -> Index {
+fn snapshot_of(index: Index) -> Snapshot {
+    Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES)
+}
+
+fn live(snapshot: &Snapshot, changed: &[PathBuf], rules: &ExcludeRules) -> Snapshot {
     let relisted =
-        relist(old, changed, rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
-    merged(old, relisted, MAX_NAME_BYTES).expect("fits").0
+        relist(snapshot, changed, rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
+    updated(snapshot, relisted).expect("applies")
+}
+
+fn merged(snapshot: &Snapshot) -> Index {
+    compacted(snapshot, MAX_NAME_BYTES).expect("fits").0
 }
 
 fn junction(link: &Path, target: &Path) {
@@ -45,7 +56,7 @@ fn relisting_the_changed_folders_gives_what_a_new_scan_gives() {
     junction(&root.join("music").join("link"), &root.join("keep"));
     let changed =
         [root.join("docs"), root.join("music"), root.join("music").join("new").join("inner")];
-    let index = updated(&old, &changed, &rules);
+    let index = merged(&live(&snapshot_of(old), &changed, &rules));
     assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }
 
@@ -61,9 +72,9 @@ fn changes_in_excluded_folders_or_outside_every_root_relist_nothing() {
         root.join("private").join("deeper"),
         dir.path().join("other"),
     ];
-    let relisted =
-        relist(&old, &changed, &rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
-    assert_eq!(relisted.len(), 0, "{relisted:?}");
+    let snapshot = snapshot_of(old);
+    let relisted = relist(&snapshot, &changed, &rules, &Progress::default(), MAX_NAME_BYTES);
+    assert_eq!(relisted.expect("relists").len(), 0);
 }
 
 #[test]
@@ -73,9 +84,11 @@ fn a_folder_that_vanished_since_the_scan_is_left_to_its_parent() {
     let rules = rules(&[], &[]);
     let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
     fs::remove_dir_all(root.join("gone")).expect("removed");
-    let alone = relist(&old, &[root.join("gone")], &rules, &Progress::default(), MAX_NAME_BYTES);
+    let snapshot = snapshot_of(old);
+    let alone =
+        relist(&snapshot, &[root.join("gone")], &rules, &Progress::default(), MAX_NAME_BYTES);
     assert_eq!(alone.expect("relists").len(), 0);
-    let index = updated(&old, &[root.join("gone"), root.clone()], &rules);
+    let index = merged(&live(&snapshot, &[root.join("gone"), root.clone()], &rules));
     assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }
 
@@ -87,7 +100,7 @@ fn a_cancelled_relist_stops() {
     let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
     let progress = Progress::default();
     progress.cancel();
-    let outcome = relist(&old, &[root], &rules, &progress, MAX_NAME_BYTES);
+    let outcome = relist(&snapshot_of(old), &[root], &rules, &progress, MAX_NAME_BYTES);
     assert_eq!(outcome.map(|relisted| relisted.len()), Err(ScanError::Cancelled));
 }
 
@@ -97,10 +110,10 @@ fn a_drive_root_is_listed_as_the_root_and_not_the_drive_current_folder() {
     let drive = builder.push(None, "C:", Meta::dir(0)).expect("fits");
     let data = builder.push(Some(drive), "data", Meta::dir(0)).expect("fits");
     let slashed = builder.push(None, "\\", Meta::dir(0)).expect("fits");
-    let index = builder.finish();
-    assert_eq!(folder_path(&index, drive), PathBuf::from("C:\\"));
-    assert_eq!(folder_path(&index, data), PathBuf::from("C:\\data"));
-    assert_eq!(folder_path(&index, slashed), PathBuf::from("\\"));
+    let snapshot = snapshot_of(builder.finish());
+    assert_eq!(folder_path(&snapshot, drive), PathBuf::from("C:\\"));
+    assert_eq!(folder_path(&snapshot, data), PathBuf::from("C:\\data"));
+    assert_eq!(folder_path(&snapshot, slashed), PathBuf::from("\\"));
 }
 
 #[test]
@@ -111,14 +124,34 @@ fn entries_keep_their_identity_when_their_folder_is_relisted() {
     let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
     fs::remove_file(root.join("docs").join("gone.txt")).expect("removed");
     write_file(&root.join("docs").join("a.txt"), b"changed");
-    let changed = [root.join("docs")];
-    let relisted =
-        relist(&old, &changed, &rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
-    let (index, renumbering) = merged(&old, relisted, MAX_NAME_BYTES).expect("fits");
+    let next = live(&snapshot_of(old.clone()), &[root.join("docs")], &rules);
     for id in old.ids() {
         let path = old.path(id);
-        let now = renumbering.get(id).map(|new| index.path(new));
+        let now = next.alive(id).then(|| next.path(id));
         let expected = (!path.ends_with("gone.txt")).then_some(path.clone());
         assert_eq!(now, expected, "{path}");
     }
+}
+
+#[test]
+fn changes_on_top_of_earlier_live_updates_still_give_what_a_new_scan_gives() {
+    let dir = tree(&["data/docs/a.txt", "data/old/o.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    write_file(&root.join("new").join("deep").join("n.txt"), b"n");
+    let first = live(&snapshot_of(old), slice::from_ref(&root), &rules);
+    write_file(&root.join("new").join("deep").join("m.txt"), b"m");
+    write_file(&root.join("new").join("deep").join("n.txt"), b"longer");
+    fs::remove_dir_all(root.join("old")).expect("removed");
+    write_file(&root.join("old").join("again.txt"), b"a");
+    let changed = [root.join("new").join("deep"), root.clone(), root.join("old")];
+    let second = live(&first, &changed, &rules);
+    fs::remove_dir_all(root.join("new")).expect("removed");
+    let third = live(&second, slice::from_ref(&root), &rules);
+    assert_eq!(listing(merged(&second), &root).len(), 9);
+    assert_eq!(
+        listing(merged(&third), &root),
+        relative(run(slice::from_ref(&root), &rules), &root).0
+    );
 }

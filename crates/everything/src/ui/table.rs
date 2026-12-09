@@ -10,9 +10,10 @@ use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, size};
 
-use crate::domain::index::{EntryId, Index};
+use crate::domain::index::EntryId;
 use crate::domain::layout::{Layout, MIN_WIDTH, Side};
 use crate::domain::order::{Column, Direction};
+use crate::domain::snapshot::{self, Snapshot};
 
 const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
 const HEADER_HEIGHT: f32 = 22.0;
@@ -29,15 +30,15 @@ pub(super) enum RowAction {
 struct RowContext<'view> {
     columns: &'view [(Column, f32)],
     formatter: &'view Formatter,
-    index: &'view Index,
     rows: &'view [EntryId],
+    snapshot: &'view Snapshot,
 }
 
-fn cell_text(index: &Index, id: EntryId, column: Column, formatter: &Formatter) -> String {
-    let meta = index.meta(id);
+fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Formatter) -> String {
+    let meta = entries.meta(id);
     match column {
-        Column::Name => index.name(id).to_owned(),
-        Column::Path => index.folder(id),
+        Column::Name => entries.name(id).to_owned(),
+        Column::Path => snapshot::folder(entries, id),
         Column::Size => size(meta),
         Column::Modified => formatter.modified(meta),
     }
@@ -73,7 +74,7 @@ fn body_row(
     let Some(&id) = context.rows.get(row.index()) else { return };
     row.set_selected(selection.contains(id));
     for &(column, _) in context.columns {
-        text_cell(row, column, &cell_text(context.index, id, column, context.formatter));
+        text_cell(row, column, &cell_text(context.snapshot, id, column, context.formatter));
     }
     let response = row.response();
     match (response.double_clicked(), response.clicked()) {
@@ -120,7 +121,7 @@ pub(super) fn show(
     formatter: &Formatter,
 ) -> (Option<Column>, Option<RowAction>) {
     let (sorted_by, direction) = results.sort();
-    let (index, rows, selection) = results.view();
+    let (snapshot, rows, selection) = results.view();
     let columns: Vec<(Column, f32)> = layout.visible().collect();
     let mut builder = TableBuilder::new(ui)
         .id_salt(layout.signature())
@@ -130,7 +131,7 @@ pub(super) fn show(
     for &(_, width) in &columns {
         builder = builder.column(Width::initial(width).at_least(MIN_WIDTH).resizable(true));
     }
-    let context = RowContext { columns: &columns, formatter, index, rows };
+    let context = RowContext { columns: &columns, formatter, rows, snapshot };
     let mut sort = None;
     let mut action = None;
     let mut measured = Vec::with_capacity(columns.len());

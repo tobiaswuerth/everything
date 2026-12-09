@@ -96,7 +96,7 @@ fn polled(controller: &mut Controller) {
 fn names(controller: &Controller) -> Vec<String> {
     let results = controller.results();
     let mut names: Vec<String> =
-        results.rows().iter().map(|&id| results.catalog().index().name(id).to_owned()).collect();
+        results.rows().iter().map(|&id| results.snapshot().name(id).to_owned()).collect();
     names.sort();
     names
 }

@@ -1,24 +1,25 @@
-use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 
 use proptest::prelude::*;
 
-use super::{Fresh, Kind, MergeError, Relisted, merged};
+use super::{
+    Fresh, Kind, MergeError, Relisted, Renumbering, compacted, needs_compaction, settled, updated,
+};
 use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
-use crate::test_support::index_of;
+use crate::domain::order::Catalog;
+use crate::domain::snapshot::Snapshot;
+use crate::test_support::{
+    Step, build, changed, flat_index, index_of, initial, listing, relists, root,
+};
 
-type Listing = Vec<(String, bool, u64, i64)>;
-type Model = BTreeMap<Vec<String>, Meta>;
-
-fn listing(index: &Index) -> Listing {
-    let mut all: Listing = index
-        .ids()
-        .map(|id| {
-            let meta = index.meta(id);
-            (index.path(id), meta.is_dir(), meta.size(), meta.modified())
-        })
-        .collect();
-    all.sort();
-    all
+fn merged(
+    old: &Index,
+    relisted: Vec<Relisted>,
+    limit: u32,
+) -> Result<(Index, Renumbering), MergeError> {
+    let snapshot = Snapshot::new(Arc::new(Catalog::new(old.clone())), limit);
+    compacted(&updated(&snapshot, relisted)?, limit)
 }
 
 fn id(index: &Index, path: &str) -> EntryId {
@@ -86,7 +87,7 @@ fn a_new_folder_is_grafted_with_its_scanned_subtree() {
     let fresh = Fresh::new("fresh", Meta::dir(39), Kind::New(subtree));
     let relisted = vec![Relisted::new(id(&old, "R\\music"), Meta::dir(6), vec![fresh])];
     let result = merged_index(&old, relisted);
-    let tail: Listing =
+    let tail: Vec<(String, bool, u64, i64)> =
         listing(&result).into_iter().filter(|entry| entry.0.contains("fresh")).collect();
     assert_eq!(
         tail,
@@ -114,7 +115,7 @@ fn nested_and_root_relists_apply_and_listings_of_vanished_folders_are_ignored() 
     let result = merged_index(&old, relisted);
     let expected = index_of(&[
         ("R", Meta::dir(50)),
-        ("R\\docs", Meta::dir(51)),
+        ("R\\docs", Meta::dir(52)),
         ("R\\docs\\c.txt", Meta::file(3, 53)),
     ]);
     assert_eq!(listing(&result), listing(&expected));
@@ -182,131 +183,41 @@ fn files_keep_their_identity_only_where_they_were_files_of_that_folder() {
     assert_eq!(path(music), Some("R\\music".to_owned()));
 }
 
-fn build(model: &Model, root: &[String]) -> (Index, BTreeMap<Vec<String>, EntryId>) {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
-    let mut ids = BTreeMap::new();
-    for (path, meta) in model.range(root.to_vec()..).take_while(|(path, _)| path.starts_with(root))
-    {
-        let parent = path.split_last().and_then(|(_, folder)| ids.get(folder).copied());
-        let name = path.last().expect("named");
-        let pushed = builder.push(parent, name, *meta).expect("fits");
-        let _previous = ids.insert(path.clone(), pushed);
-    }
-    (builder.finish(), ids)
-}
-
-fn folders(model: &Model) -> Vec<Vec<String>> {
-    model.iter().filter(|(_, meta)| meta.is_dir()).map(|(path, _)| path.clone()).collect()
-}
-
-fn parent_of(path: &[String]) -> Vec<String> {
-    path.split_last().map_or_else(Vec::new, |(_, folder)| folder.to_vec())
-}
-
-fn pick<T>(items: &[T], choice: usize) -> &T
-where
-    T: Clone,
-{
-    &items[choice.rem_euclid(items.len())]
-}
-
-fn apply(model: &mut Model, changed: &mut BTreeSet<Vec<String>>, step: &(u8, usize, String, u64)) {
-    let (kind, choice, name, size) = step;
-    let folders = folders(model);
-    let entries: Vec<Vec<String>> = model.keys().filter(|path| path.len() > 1).cloned().collect();
-    let modified = i64::try_from(*size).expect("small");
-    match kind {
-        0 | 1 => {
-            let folder = pick(&folders, *choice).clone();
-            let path = [folder.clone(), vec![name.clone()]].concat();
-            if model.contains_key(&path) {
-                return;
-            }
-            let _changed: bool = changed.insert(folder);
-            if *kind == 0 {
-                let _new: Option<Meta> = model.insert(path, Meta::file(*size, modified));
-            } else {
-                let _new: Option<Meta> = model.insert(path.clone(), Meta::dir(modified));
-                let inner = [path.clone(), vec!["inner".to_owned()]].concat();
-                let _inner: Option<Meta> = model.insert(inner, Meta::file(1, 1));
-                let _listed: bool = changed.insert(path);
-            }
-        }
-        _ if entries.is_empty() => {}
-        2 => {
-            let gone = pick(&entries, *choice).clone();
-            model.retain(|path, _| !path.starts_with(&gone));
-            let _changed: bool = changed.insert(parent_of(&gone));
-        }
-        _ => {
-            let target = pick(&entries, *choice).clone();
-            if model[&target].is_dir() {
-                return;
-            }
-            let _old: Option<Meta> = model.insert(target.clone(), Meta::file(*size, modified));
-            let _changed: bool = changed.insert(parent_of(&target));
-        }
-    }
-}
-
-fn relisted(
-    old: &BTreeMap<Vec<String>, EntryId>,
-    before: &Model,
-    after: &Model,
-    folder: &[String],
-) -> Vec<Fresh> {
-    after
-        .iter()
-        .filter(|(path, _)| parent_of(path) == folder)
-        .map(|(path, meta)| {
-            let name = path.last().expect("named").as_str();
-            let kind = if !meta.is_dir() {
-                Kind::File(old.get(path).copied())
-            } else if before.get(path).is_some_and(|was| was.is_dir()) {
-                Kind::Kept(old[path])
-            } else {
-                Kind::New(build(after, path).0)
-            };
-            Fresh::new(name, *meta, kind)
-        })
-        .collect()
+fn rounds() -> impl Strategy<Value = Vec<Vec<Step>>> {
+    let step = (0..4_u8, 0..50_usize, "[a-e]{1,2}", 0..9_u64);
+    prop::collection::vec(prop::collection::vec(step, 0..6), 1..4)
 }
 
 proptest! {
     #[test]
-    fn merging_relisted_folders_equals_indexing_the_changed_tree(
+    fn applying_relists_in_rounds_equals_indexing_the_changed_tree(
         names in prop::collection::vec("[a-d]{1,2}", 1..12),
-        steps in prop::collection::vec((0..4_u8, 0..50_usize, "[a-e]{1,2}", 0..9_u64), 0..12)
+        rounds in rounds()
     ) {
-        let mut before: Model = BTreeMap::from([(vec!["R".to_owned()], Meta::dir(0))]);
-        for (position, name) in names.iter().enumerate() {
-            let parent = pick(&folders(&before), position).clone();
-            let path = [parent, vec![name.clone()]].concat();
-            let meta = if position.rem_euclid(3) == 0 { Meta::file(1, 1) } else { Meta::dir(2) };
-            let _kept: &mut Meta = before.entry(path).or_insert(meta);
+        let mut model = initial(&names);
+        let before = model.clone();
+        let (index, original) = build(&model, &root());
+        let mut snapshot = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
+        let mut removed = BTreeSet::new();
+        for round in &rounds {
+            let (folders, gone) = changed(&mut model, round);
+            removed.extend(gone);
+            snapshot = updated(&snapshot, relists(&snapshot, &model, &folders)).expect("applies");
         }
-        let (old, old_ids) = build(&before, &["R".to_owned()]);
-        let mut after = before.clone();
-        let mut changed = BTreeSet::new();
-        for step in &steps {
-            apply(&mut after, &mut changed, step);
-        }
-        let updates: Vec<Relisted> = changed
-            .iter()
-            .filter(|folder| before.get(*folder).is_some_and(|meta| meta.is_dir()))
-            .filter(|folder| after.get(*folder).is_some_and(|meta| meta.is_dir()))
-            .map(|folder| Relisted::new(old_ids[folder], after[folder], relisted(&old_ids, &before, &after, folder)))
-            .collect();
-        let (result, renumbering) = merged(&old, updates, MAX_NAME_BYTES).expect("fits");
-        prop_assert_eq!(listing(&result), listing(&build(&after, &["R".to_owned()]).0));
-        for (path, &was) in &old_ids {
-            let same_kind = after.get(path).is_some_and(|meta| meta.is_dir() == before[path].is_dir());
+        let (result, renumbering) = compacted(&snapshot, MAX_NAME_BYTES).expect("fits");
+        prop_assert_eq!(listing(&result), listing(&build(&model, &root()).0));
+        for (path, &was) in &original {
             let now = renumbering.get(was).map(|new| result.path(new));
-            prop_assert_eq!(now, same_kind.then(|| path.join("\\")), "{:?}", path);
+            let same_kind = model.get(path).is_some_and(|meta| meta.is_dir() == before[path].is_dir());
+            let expected = same_kind.then(|| path.join("\\"));
+            if removed.contains(path) {
+                prop_assert!(now.is_none() || now == expected, "{:?}", path);
+            } else {
+                prop_assert_eq!(now, expected, "{:?}", path);
+            }
         }
     }
 }
-
 #[test]
 fn a_listing_cannot_claim_a_file_of_another_folder() {
     let old = sample();
@@ -324,4 +235,76 @@ fn merge_errors_explain_themselves() {
     assert_eq!(full.to_string(), BuildError::Full.to_string());
     let misplaced = MergeError::Misplaced.to_string();
     assert_eq!(misplaced, "internal error: a kept folder is not in the folder that lists it");
+}
+
+fn relisted_docs(count: usize) -> Snapshot {
+    let old = sample();
+    let docs = id(&old, "R\\docs");
+    let fresh: Vec<Fresh> = (0..count).map(|number| file(&format!("f{number}"), 1, 1)).collect();
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    updated(&start, vec![Relisted::new(docs, Meta::dir(2), fresh)]).expect("applies")
+}
+
+#[test]
+fn a_delta_is_merged_into_a_new_index_once_it_outgrows_its_share() {
+    let at_limit = relisted_docs(253);
+    assert_eq!(at_limit.delta().size(), 256, "three removed, 253 added, the folder unchanged");
+    assert!(!needs_compaction(&at_limit), "a delta of 256 changes stays a delta");
+    let (kept, none) = settled(at_limit, MAX_NAME_BYTES).expect("fits");
+    assert!(none.is_none());
+    assert_eq!(kept.delta().size(), 256);
+    let over = relisted_docs(254);
+    assert!(needs_compaction(&over));
+    let docs = id(&sample(), "R\\docs");
+    let (merged, renumbering) = settled(over, MAX_NAME_BYTES).expect("fits");
+    assert!(renumbering.is_some_and(|moved| moved.get(docs).is_some()));
+    assert_eq!(merged.delta().size(), 0);
+    assert_eq!(merged.main().index().len(), 4 + 254, "root, docs, music, its song, and the files");
+}
+
+#[test]
+fn a_listing_of_something_that_is_no_folder_is_ignored() {
+    let old = sample();
+    let song = id(&old, "R\\music\\song.mp3");
+    let start = Snapshot::new(Arc::new(Catalog::new(old.clone())), MAX_NAME_BYTES);
+    let relisted = vec![Relisted::new(song, Meta::file(1, 1), vec![file("inside", 1, 1)])];
+    let next = updated(&start, relisted).expect("applies");
+    assert_eq!(next.delta().size(), 0);
+    assert_eq!(listing(&compacted(&next, MAX_NAME_BYTES).expect("fits").0), listing(&old));
+}
+
+#[test]
+fn a_large_index_takes_a_delta_of_one_sixty_fourth_of_its_size() {
+    let names: Vec<String> = (0..20_000_u32).map(|number| format!("n{number}")).collect();
+    let big = flat_index(names.iter().map(|name| (name.as_str(), Meta::file(0, 0))));
+    let top = big.ids().find(|&id| big.parent(id).is_none()).expect("a root");
+    let start = Snapshot::new(Arc::new(Catalog::new(big)), MAX_NAME_BYTES);
+    let share = start.main().index().len().div_euclid(64);
+    let with = |count: usize| {
+        let index = start.main().index();
+        let mut fresh: Vec<Fresh> = index
+            .ids()
+            .filter(|&id| id != top)
+            .map(|id| Fresh::new(index.name(id), index.meta(id), Kind::File(Some(id))))
+            .collect();
+        fresh.extend((0..count).map(|number| file(&format!("x{number}"), 1, 1)));
+        updated(&start, vec![Relisted::new(top, start.meta(top), fresh)]).expect("applies")
+    };
+    assert!(!needs_compaction(&with(share)), "exactly its share stays a delta");
+    assert!(needs_compaction(&with(share + 1)));
+}
+
+#[test]
+fn names_that_would_not_fit_the_merged_index_are_refused_right_away() {
+    let mut builder = IndexBuilder::new(14);
+    let top = builder.push(None, "\u{212a}\u{212a}\u{212a}\u{212a}", Meta::dir(0)).expect("fits");
+    let start = Snapshot::new(Arc::new(Catalog::new(builder.finish())), 14);
+    let long = vec![Relisted::new(top, Meta::dir(0), vec![file("abcdefgh", 1, 1)])];
+    assert_eq!(
+        updated(&start, long).map(|next| next.delta().size()),
+        Err(MergeError::Build(BuildError::Full))
+    );
+    let short = updated(&start, vec![Relisted::new(top, Meta::dir(0), vec![file("a", 1, 1)])])
+        .expect("fits");
+    assert_eq!(compacted(&short, 14).map(|(index, _)| index.len()), Ok(2));
 }

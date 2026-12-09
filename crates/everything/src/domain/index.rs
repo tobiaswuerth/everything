@@ -73,7 +73,7 @@ impl Meta {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Names {
     folded: String,
     folded_starts: Vec<u32>,
@@ -103,6 +103,10 @@ impl Names {
 
     pub(crate) const fn len(&self) -> usize {
         self.text_starts.len().saturating_sub(1)
+    }
+
+    pub(crate) const fn longest_text(&self) -> usize {
+        if self.folded.len() > self.text.len() { self.folded.len() } else { self.text.len() }
     }
 
     pub(crate) fn name(&self, id: EntryId) -> &str {
@@ -142,7 +146,7 @@ impl Names {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Index {
     dirs: Vec<bool>,
     modified: Vec<i64>,
@@ -194,11 +198,12 @@ impl Index {
     }
 
     pub(crate) fn path(&self, id: EntryId) -> String {
-        PathBuffer::default().original(self, id).to_owned()
+        let parent = |entry| self.parent(entry);
+        PathBuffer::default().joined(id, parent, |entry| self.names.name(entry)).to_owned()
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct IndexBuilder {
     index: Index,
     limit: u32,
@@ -207,6 +212,10 @@ pub(crate) struct IndexBuilder {
 impl IndexBuilder {
     pub(crate) fn finish(self) -> Index {
         self.index
+    }
+
+    pub(crate) const fn index(&self) -> &Index {
+        &self.index
     }
 
     pub(crate) fn new(limit: u32) -> Self {
@@ -282,29 +291,25 @@ pub(crate) struct PathBuffer {
 }
 
 impl PathBuffer {
-    fn fill(&mut self, index: &Index, id: EntryId, part: fn(&Names, EntryId) -> &str) -> &str {
+    pub(crate) fn joined<'entries, P, N>(&mut self, id: EntryId, parent: P, part: N) -> &str
+    where
+        P: Fn(EntryId) -> Option<EntryId>,
+        N: Fn(EntryId) -> &'entries str,
+    {
         self.chain.clear();
         self.text.clear();
         let mut current = Some(id);
         while let Some(entry) = current {
             self.chain.push(entry);
-            current = index.parent(entry);
+            current = parent(entry);
         }
         for (position, &entry) in self.chain.iter().rev().enumerate() {
             if position > 0 {
                 self.text.push(SEPARATOR);
             }
-            self.text.push_str(part(&index.names, entry));
+            self.text.push_str(part(entry));
         }
         &self.text
-    }
-
-    pub(crate) fn folded(&mut self, index: &Index, id: EntryId) -> &str {
-        self.fill(index, id, Names::folded)
-    }
-
-    pub(crate) fn original(&mut self, index: &Index, id: EntryId) -> &str {
-        self.fill(index, id, Names::name)
     }
 }
 

@@ -6,8 +6,10 @@ use std::sync::mpsc::Sender;
 use std::thread;
 
 use crate::domain::filter::ExcludeRules;
-use crate::domain::merge::{Renumbering, merged};
+use crate::domain::index::Index;
+use crate::domain::merge::{self, Renumbering};
 use crate::domain::order::Catalog;
+use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::scan::{self, Progress};
 
@@ -31,9 +33,9 @@ impl Spawner for ThreadSpawner {
 
 #[derive(Debug)]
 pub(crate) enum Update {
-    Changed { catalog: Arc<Catalog>, renumbering: Renumbering },
+    Changed { snapshot: Arc<Snapshot>, renumbering: Option<Renumbering> },
     Failed(String),
-    Found { catalog: Arc<Catalog>, fresh: bool, unreadable: Vec<String> },
+    Found { snapshot: Arc<Snapshot>, fresh: bool, unreadable: Vec<String> },
     Problem(String),
 }
 
@@ -41,14 +43,14 @@ impl Update {
     pub(crate) const fn ends_scan(&self) -> bool {
         matches!(
             self,
-            Self::Changed { catalog: _, renumbering: _ }
+            Self::Changed { snapshot: _, renumbering: _ }
                 | Self::Failed(_)
-                | Self::Found { catalog: _, fresh: true, unreadable: _ }
+                | Self::Found { snapshot: _, fresh: true, unreadable: _ }
         )
     }
 
     pub(crate) const fn is_saved_index(&self) -> bool {
-        matches!(self, Self::Found { catalog: _, fresh: false, unreadable: _ })
+        matches!(self, Self::Found { snapshot: _, fresh: false, unreadable: _ })
     }
 }
 
@@ -75,20 +77,20 @@ impl Plan {
 
 #[derive(Debug)]
 pub(crate) struct Relisting {
-    catalog: Arc<Catalog>,
     folders: Vec<PathBuf>,
     limit: u32,
     rules: ExcludeRules,
+    snapshot: Arc<Snapshot>,
 }
 
 impl Relisting {
     pub(crate) const fn new(
-        catalog: Arc<Catalog>,
+        snapshot: Arc<Snapshot>,
         folders: Vec<PathBuf>,
         limit: u32,
         rules: ExcludeRules,
     ) -> Self {
-        Self { catalog, folders, limit, rules }
+        Self { folders, limit, rules, snapshot }
     }
 }
 
@@ -98,8 +100,8 @@ pub(crate) fn load(cache: IndexCache, key: String, limit: u32, sender: Sender<Up
             Ok(None) => return,
             Ok(Some(report)) => {
                 let (index, unreadable) = report.into_parts();
-                let catalog = Arc::new(Catalog::prepared(index));
-                Update::Found { catalog, fresh: false, unreadable }
+                let snapshot = shown(index, limit);
+                Update::Found { snapshot, fresh: false, unreadable }
             }
             Err(error) => Update::Problem(format!(
                 "the saved index was not used, the scan rebuilds it: {error}"
@@ -111,17 +113,15 @@ pub(crate) fn load(cache: IndexCache, key: String, limit: u32, sender: Sender<Up
 
 pub(crate) fn relist(relisting: Relisting, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
     Box::new(move || {
-        let Relisting { catalog, folders, limit, rules } = relisting;
-        let index = catalog.index();
-        let update = scan::relist::relist(index, &folders, &rules, &progress, limit)
+        let Relisting { folders, limit, rules, snapshot } = relisting;
+        let update = scan::relist::relist(&snapshot, &folders, &rules, &progress, limit)
             .map_err(|error| error.to_string())
-            .and_then(|fresh| merged(index, fresh, limit).map_err(|error| error.to_string()))
+            .and_then(|fresh| {
+                merge::live(&snapshot, fresh, limit).map_err(|error| error.to_string())
+            })
             .map_or_else(
                 |error| Update::Failed(format!("the live update failed: {error}")),
-                |(updated, renumbering)| Update::Changed {
-                    catalog: Arc::new(Catalog::prepared(updated)),
-                    renumbering,
-                },
+                |(next, renumbering)| Update::Changed { snapshot: Arc::new(next), renumbering },
             );
         send(&sender, update);
     })
@@ -134,13 +134,10 @@ pub(crate) fn scan(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) 
             Ok(report) => report.into_parts(),
             Err(error) => return send(&sender, Update::Failed(error.to_string())),
         };
-        let catalog = Arc::new(Catalog::prepared(index));
-        let shown = Arc::clone(&catalog);
-        send(
-            &sender,
-            Update::Found { catalog: shown, fresh: true, unreadable: unreadable.clone() },
-        );
-        if let Err(error) = plan.cache.save(&plan.key, catalog.index(), &unreadable) {
+        let snapshot = shown(index, plan.limit);
+        let saved = Arc::clone(&snapshot);
+        send(&sender, Update::Found { snapshot, fresh: true, unreadable: unreadable.clone() });
+        if let Err(error) = plan.cache.save(&plan.key, saved.main().index(), &unreadable) {
             send(&sender, Update::Problem(format!("the index could not be saved: {error}")));
         }
     })
@@ -148,4 +145,8 @@ pub(crate) fn scan(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) 
 
 pub(crate) fn send(sender: &Sender<Update>, update: Update) {
     let _: Option<()> = sender.send(update).ok();
+}
+
+fn shown(index: Index, limit: u32) -> Arc<Snapshot> {
+    Arc::new(Snapshot::new(Arc::new(Catalog::prepared(index)), limit))
 }

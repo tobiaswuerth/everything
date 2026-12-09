@@ -1,8 +1,12 @@
+use alloc::sync::Arc;
+
 use proptest::prelude::*;
 
-use super::{Query, sorted};
-use crate::domain::index::{EntryId, Index, Meta, fold};
+use super::Query;
+use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES, Meta, fold};
 use crate::domain::order::{Catalog, Column, Direction};
+use crate::domain::rows::sorted;
+use crate::domain::snapshot::Snapshot;
 use crate::test_support::{flat_index, index_of, random_tree, sorted_paths};
 
 fn sample() -> Index {
@@ -17,8 +21,17 @@ fn sample() -> Index {
     ])
 }
 
+fn snapshot_of(index: Index) -> Snapshot {
+    Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES)
+}
+
+fn matched(snapshot: &Snapshot, text: &str) -> Vec<EntryId> {
+    let matches = Query::parse(text).matching(snapshot);
+    sorted(snapshot, &matches, Column::Name, Direction::Ascending)
+}
+
 fn found(index: &Index, text: &str) -> Vec<String> {
-    sorted_paths(index, &Query::parse(text).matching(index))
+    sorted_paths(index, &matched(&snapshot_of(index.clone()), text))
 }
 
 #[test]
@@ -63,17 +76,17 @@ fn terms_never_match_across_two_names() {
 #[test]
 fn many_hits_in_one_name_count_once() {
     let index = index_of(&[("C:", Meta::dir(0)), ("C:\\aaaa", Meta::file(0, 0))]);
-    assert_eq!(Query::parse("a").matching(&index).len(), 1);
+    assert_eq!(matched(&snapshot_of(index), "a").len(), 1);
 }
 
 #[test]
 fn results_follow_the_chosen_column_and_direction() {
-    let catalog = Catalog::new(sample());
-    let matches = Query::parse("report").matching(catalog.index());
+    let snapshot = snapshot_of(sample());
+    let matches = Query::parse("report").matching(&snapshot);
     let names = |column, direction| -> Vec<String> {
-        sorted(&catalog, &matches, column, direction)
+        sorted(&snapshot, &matches, column, direction)
             .iter()
-            .map(|&id| catalog.index().name(id).to_owned())
+            .map(|&id| snapshot.name(id).to_owned())
             .collect()
     };
     assert_eq!(
@@ -98,7 +111,7 @@ proptest! {
             .ids()
             .filter(|&id| terms.iter().all(|term| fold(index.name(id)).contains(term.as_str())))
             .collect();
-        let mut actual = Query::parse(&text).matching(&index);
+        let mut actual = matched(&snapshot_of(index), &text);
         actual.sort_unstable();
         prop_assert_eq!(actual, expected);
     }
@@ -118,10 +131,9 @@ proptest! {
         text in "[ab/ ]{0,7}",
         descending in any::<bool>(),
     ) {
-        let catalog = Catalog::new(random_tree(&shape));
-        let index = catalog.index();
-        let matches = Query::parse(&text).matching(index);
-        prop_assert!(matches.windows(2).all(|pair| matches!(pair, [left, right] if left < right)), "ascending and unique");
+        let snapshot = snapshot_of(random_tree(&shape));
+        let (catalog, index) = (snapshot.main(), snapshot.main().index());
+        let matches = Query::parse(&text).matching(&snapshot);
         let terms: Vec<String> =
             text.split_whitespace().map(|term| fold(term).replace('/', "\\")).collect();
         let direction = if descending { Direction::Descending } else { Direction::Ascending };
@@ -135,7 +147,7 @@ proptest! {
             if descending {
                 expected.reverse();
             }
-            prop_assert_eq!(sorted(&catalog, &matches, column, direction), expected);
+            prop_assert_eq!(sorted(&snapshot, &matches, column, direction), expected);
         }
     }
 }

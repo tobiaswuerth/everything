@@ -1,13 +1,11 @@
 use core::cmp::Reverse;
 
 use memchr::memmem::Finder;
-use rayon::iter::{
-    IndexedParallelIterator as _, IntoParallelIterator as _, IntoParallelRefIterator as _,
-    ParallelIterator as _,
-};
+use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
 
-use super::index::{EntryId, Index, Names, PathBuffer, SEPARATOR, fold};
-use super::order::{Catalog, Column, Direction};
+use super::index::{EntryId, Names, PathBuffer, SEPARATOR, fold};
+use super::rows::Matches;
+use super::snapshot::Snapshot;
 
 #[cfg(test)]
 mod tests;
@@ -21,36 +19,48 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    fn accepts_path(&self, index: &Index, buffer: &mut PathBuffer, id: EntryId) -> bool {
-        let path = buffer.folded(index, id).as_bytes();
+    fn accepts_path(&self, snapshot: &Snapshot, buffer: &mut PathBuffer, id: EntryId) -> bool {
+        let parent = |entry| snapshot.parent(entry);
+        let path = buffer.joined(id, parent, |entry| snapshot.folded(entry)).as_bytes();
         self.path_terms.iter().all(|term| term.find(path).is_some())
     }
 
-    pub(crate) fn matching(&self, index: &Index) -> Vec<EntryId> {
-        let candidates = match self.name_terms.split_first() {
-            None => index.ids().collect(),
-            Some((first, rest)) => {
-                let names = index.names();
-                let hits = scan_names(names, first);
-                hits.into_par_iter()
-                    .filter(|&id| {
-                        rest.iter().all(|term| term.find(names.folded(id).as_bytes()).is_some())
-                    })
-                    .collect()
-            }
+    fn candidates(&self, names: &Names) -> Vec<EntryId> {
+        let Some((first, rest)) = self.name_terms.split_first() else {
+            return (0..u32::try_from(names.len()).unwrap_or(u32::MAX))
+                .map(EntryId::from_raw)
+                .collect();
         };
-        if self.path_terms.is_empty() {
-            return candidates;
-        }
+        scan_names(names, first)
+            .into_par_iter()
+            .filter(|&id| rest.iter().all(|term| term.find(names.folded(id).as_bytes()).is_some()))
+            .collect()
+    }
+
+    pub(crate) fn matching(&self, snapshot: &Snapshot) -> Matches {
+        let delta = snapshot.delta();
+        let added = delta.added();
+        let main = self.candidates(snapshot.main().index().names());
+        let fresh =
+            self.candidates(added.index().names()).into_iter().map(|local| added.unified(local));
+        let (moved, kept): (Vec<EntryId>, Vec<EntryId>) =
+            self.on_paths(snapshot, main).into_iter().partition(|&id| delta.meta(id).is_some());
+        let mut extra = self.on_paths(snapshot, fresh.collect());
+        extra.extend(moved);
+        Matches::new(kept, extra)
+    }
+
+    fn on_paths(&self, snapshot: &Snapshot, candidates: Vec<EntryId>) -> Vec<EntryId> {
         candidates
             .into_par_iter()
             .map_init(PathBuffer::default, |buffer, id| {
-                self.accepts_path(index, buffer, id).then_some(id)
+                let accepted = snapshot.alive(id)
+                    && (self.path_terms.is_empty() || self.accepts_path(snapshot, buffer, id));
+                accepted.then_some(id)
             })
             .flatten()
             .collect()
     }
-
     pub(crate) fn parse(text: &str) -> Self {
         let mut name_terms = Vec::new();
         let mut path_terms = Vec::new();
@@ -90,21 +100,4 @@ fn scan_names(names: &Names, term: &Finder<'_>) -> Vec<EntryId> {
         .map(|first| (first, first.saturating_add(size).min(count)))
         .collect();
     bounds.par_iter().flat_map_iter(|&(first, last)| hits_in(names, term, first, last)).collect()
-}
-
-pub(crate) fn sorted(
-    catalog: &Catalog,
-    matches: &[EntryId],
-    column: Column,
-    direction: Direction,
-) -> Vec<EntryId> {
-    let order = catalog.order(column);
-    let mut pending = matches.iter().peekable();
-    let selected: Vec<bool> =
-        (0..order.len()).map(|slot| pending.next_if(|id| id.slot() == slot).is_some()).collect();
-    let keep = |id: &EntryId| selected.get(id.slot()).copied().unwrap_or_default();
-    match direction {
-        Direction::Ascending => order.par_iter().filter(|id| keep(id)).copied().collect(),
-        Direction::Descending => order.par_iter().rev().filter(|id| keep(id)).copied().collect(),
-    }
 }

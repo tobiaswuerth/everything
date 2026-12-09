@@ -16,8 +16,9 @@ use eframe::egui::{
 use crate::app::controller::Controller;
 use crate::app::indexer::{BUSY_POLL, Indexer};
 use crate::app::jobs::ThreadSpawner;
-use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
+use crate::domain::index::{EntryId, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
+use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
 use crate::system::fonts;
@@ -107,10 +108,10 @@ impl EverythingApp {
     }
 
     fn perform(&mut self, context: &Context, action: RowAction) {
-        let (index, rows, selection) = self.controller.results_mut().view();
-        let lines = |part: fn(&Index, EntryId) -> String| {
+        let (snapshot, rows, selection) = self.controller.results_mut().view();
+        let lines = |part: fn(&Snapshot, EntryId) -> String| {
             let selected = selection.ordered(rows);
-            selected.into_iter().map(|id| part(index, id)).collect::<Vec<_>>().join(LINE_BREAK)
+            selected.into_iter().map(|id| part(snapshot, id)).collect::<Vec<_>>().join(LINE_BREAK)
         };
         let started = match action {
             RowAction::CopyNames => {
@@ -118,11 +119,11 @@ impl EverythingApp {
                 Ok(())
             }
             RowAction::CopyPaths => {
-                context.copy_text(lines(Index::path));
+                context.copy_text(lines(Snapshot::path));
                 Ok(())
             }
-            RowAction::Open(id) => self.desktop.open(Path::new(&index.path(id))),
-            RowAction::Reveal(id) => self.desktop.reveal(Path::new(&index.path(id))),
+            RowAction::Open(id) => self.desktop.open(Path::new(&snapshot.path(id))),
+            RowAction::Reveal(id) => self.desktop.reveal(Path::new(&snapshot.path(id))),
         };
         if let Err(error) = started {
             self.notice = Some(format!("could not start Explorer: {error}"));

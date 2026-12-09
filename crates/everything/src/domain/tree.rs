@@ -1,55 +1,27 @@
-use std::collections::HashMap;
-
 use super::index::{EntryId, Index, widen};
 
 #[cfg(test)]
 mod tests;
 
-const SEPARATORS: [char; 2] = ['\\', '/'];
-
-#[derive(Debug)]
-pub(crate) struct Tree<'index> {
+#[derive(Debug, Default)]
+pub(crate) struct Tree {
     children: Vec<EntryId>,
-    index: &'index Index,
     offsets: Vec<u32>,
     roots: Vec<EntryId>,
 }
 
-impl<'index> Tree<'index> {
+impl Tree {
     pub(crate) fn children(&self, folder: EntryId) -> &[EntryId] {
         let offset = |slot: usize| self.offsets.get(slot).copied().map_or(0, widen);
         let (first, last) = (offset(folder.slot()), offset(folder.slot().saturating_add(1)));
         self.children.get(first..last).unwrap_or_default()
     }
 
-    fn folder_named(&self, folder: EntryId, name: &str) -> Option<EntryId> {
-        let named = |child: &&EntryId| self.index.name(**child) == name;
-        self.children(folder)
-            .iter()
-            .filter(named)
-            .copied()
-            .find(|&child| self.index.meta(child).is_dir())
-    }
-
-    pub(crate) fn locate(&self, path: &str) -> Option<EntryId> {
-        let (root, rest) = self.root_of(path)?;
-        let mut folder = root;
-        for part in rest.split(SEPARATORS).filter(|part| !part.is_empty()) {
-            let Some(child) = self.folder_named(folder, part) else { break };
-            folder = child;
-        }
-        Some(folder)
-    }
-
-    pub(crate) fn named(&self, folder: EntryId) -> HashMap<&'index str, EntryId> {
-        self.children(folder).iter().map(|&child| (self.index.name(child), child)).collect()
-    }
-
-    pub(crate) fn new(index: &'index Index) -> Self {
+    pub(crate) fn new(index: &Index) -> Self {
         Self::ordered(index, index.ids())
     }
 
-    pub(crate) fn ordered<I>(index: &'index Index, order: I) -> Self
+    pub(crate) fn ordered<I>(index: &Index, order: I) -> Self
     where
         I: IntoIterator<Item = EntryId>,
     {
@@ -68,20 +40,7 @@ impl<'index> Tree<'index> {
                 *cursor = cursor.saturating_add(1);
             });
         }
-        Self { children, index, offsets, roots }
-    }
-
-    fn root_of<'path>(&self, path: &'path str) -> Option<(EntryId, &'path str)> {
-        self.roots
-            .iter()
-            .filter_map(|&root| {
-                let name = self.index.name(root);
-                let rest = path.strip_prefix(name)?;
-                let whole =
-                    rest.is_empty() || rest.starts_with(SEPARATORS) || name.ends_with(SEPARATORS);
-                whole.then_some((root, rest))
-            })
-            .min_by_key(|(_, rest)| rest.len())
+        Self { children, offsets, roots }
     }
 
     pub(crate) fn roots(&self) -> &[EntryId] {

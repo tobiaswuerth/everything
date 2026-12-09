@@ -7,8 +7,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use super::jobs::{self, Job, Plan, Relisting, Spawner, Update};
 use super::live::{Due, Live};
 use crate::domain::filter::ExcludeRules;
-use crate::domain::order::Catalog;
 use crate::domain::settings::Settings;
+use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::roots::roots_or_drives;
 use crate::system::scan::Progress;
@@ -111,11 +111,11 @@ impl Indexer {
         }
     }
 
-    fn relist(&mut self, folders: Vec<PathBuf>, catalog: &Arc<Catalog>) -> Result<(), String> {
+    fn relist(&mut self, folders: Vec<PathBuf>, snapshot: &Arc<Snapshot>) -> Result<(), String> {
         let (sender, updates) = mpsc::channel();
         let progress = Arc::new(Progress::default());
         let rules = self.rules.clone();
-        let relisting = Relisting::new(Arc::clone(catalog), folders, self.name_limit, rules);
+        let relisting = Relisting::new(Arc::clone(snapshot), folders, self.name_limit, rules);
         let job = jobs::relist(relisting, Arc::clone(&progress), sender);
         self.launch(vec![job], false, progress, updates)
     }
@@ -160,7 +160,7 @@ impl Indexer {
         &mut self,
         now: Duration,
         settings: &Settings,
-        catalog: &Arc<Catalog>,
+        snapshot: &Arc<Snapshot>,
     ) -> Result<Option<Duration>, String> {
         if self.busy() {
             return Ok(Some(BUSY_POLL));
@@ -169,7 +169,7 @@ impl Indexer {
             Due::Idle => Ok(None),
             Due::Wait(wait) => Ok(Some(wait)),
             Due::Rescan => self.start(settings, false).map(|()| Some(BUSY_POLL)),
-            Due::Relist(folders) => self.relist(folders, catalog).map(|()| Some(BUSY_POLL)),
+            Due::Relist(folders) => self.relist(folders, snapshot).map(|()| Some(BUSY_POLL)),
         }
     }
 }

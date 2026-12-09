@@ -1,12 +1,17 @@
+use alloc::sync::Arc;
 use core::error::Error;
-use core::{fmt, mem};
-use std::collections::HashMap;
+use core::fmt;
+use std::collections::HashSet;
 
 use super::index::{BuildError, EntryId, Index, IndexBuilder, Meta};
+use super::order::Catalog;
+use super::snapshot::{Snapshot, children};
 
 #[cfg(test)]
 mod tests;
 
+const MIN_COMPACTION: usize = 256;
+const MAIN_SHARE: usize = 64;
 const UNMAPPED: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,113 +80,143 @@ impl Renumbering {
     }
 }
 
-enum Parent {
-    Dropped,
-    Root,
-    Under(EntryId),
+fn apply(next: &mut Snapshot, update: Relisted) -> Result<(), MergeError> {
+    let folder = update.folder;
+    if !next.alive(folder) || !next.meta(folder).is_dir() {
+        return Ok(());
+    }
+    set_meta(next, folder, update.meta);
+    let current: HashSet<EntryId> = children(next, folder).into_iter().collect();
+    let mut kept = HashSet::new();
+    for child in update.children {
+        kept.extend(place(next, folder, &current, child)?);
+    }
+    for &gone in current.difference(&kept) {
+        remove_subtree(next, gone);
+    }
+    Ok(())
 }
 
-struct Merger<'old> {
-    builder: IndexBuilder,
-    fresh: HashMap<EntryId, (Meta, Vec<Fresh>)>,
-    mapped: Vec<u32>,
-    old: &'old Index,
+pub(crate) fn compacted(
+    snapshot: &Snapshot,
+    limit: u32,
+) -> Result<(Index, Renumbering), MergeError> {
+    let main = snapshot.main().index();
+    let added = snapshot.delta().added();
+    let total = main.len().saturating_add(added.index().len());
+    let mut mapped = vec![UNMAPPED; total];
+    let mut builder = IndexBuilder::new(limit);
+    builder.reserve_like(main);
+    let ids = main.ids().chain(added.index().ids().map(|local| added.unified(local)));
+    for id in ids.filter(|&id| snapshot.alive(id)) {
+        let parent = match snapshot.parent(id) {
+            None => None,
+            Some(folder) => Some(lookup(&mapped, folder).ok_or(BuildError::UnknownParent)?),
+        };
+        let source = added.local(id).map_or((main, id), |local| (added.index(), local));
+        let placed = builder.push_copy(parent, source, snapshot.meta(id))?;
+        mapped.get_mut(id.slot()).into_iter().for_each(|slot| *slot = placed.raw());
+    }
+    Ok((builder.finish(), Renumbering(mapped)))
 }
 
-impl Merger<'_> {
-    fn graft(&mut self, subtree: &Index, top: EntryId) -> Result<(), MergeError> {
-        let mut placed = Vec::with_capacity(subtree.len());
-        for id in subtree.ids() {
-            let new = match subtree.parent(id) {
-                None => top,
-                Some(parent) => {
-                    let above =
-                        placed.get(parent.slot()).copied().ok_or(BuildError::UnknownParent)?;
-                    self.builder.push_copy(Some(above), (subtree, id), subtree.meta(id))?
-                }
-            };
-            placed.push(new);
-        }
-        Ok(())
-    }
-
-    fn map(&mut self, old: EntryId, new: EntryId) {
-        self.mapped.get_mut(old.slot()).into_iter().for_each(|slot| *slot = new.raw());
-    }
-
-    fn parent_of(&self, id: EntryId) -> Parent {
-        match self.old.parent(id) {
-            None => Parent::Root,
-            Some(parent) if self.fresh.contains_key(&parent) => Parent::Dropped,
-            Some(parent) => lookup(&self.mapped, parent).map_or(Parent::Dropped, Parent::Under),
-        }
-    }
-
-    fn place(
-        &mut self,
-        folder: (EntryId, EntryId),
-        child: Fresh,
-    ) -> Result<Option<(EntryId, EntryId)>, MergeError> {
-        let (old_folder, new_folder) = folder;
-        let placed = self.builder.push(Some(new_folder), &child.name, child.meta)?;
-        let old = self.old;
-        let within = |id: EntryId| old.parent(id) == Some(old_folder);
-        match child.kind {
-            Kind::File(previous) => {
-                let same = previous.filter(|&id| within(id) && !old.meta(id).is_dir());
-                if let Some(id) = same {
-                    self.map(id, placed);
-                }
-                Ok(None)
+fn graft(
+    next: &mut Snapshot,
+    folder: EntryId,
+    top: (&str, Meta),
+    subtree: &Index,
+) -> Result<(), MergeError> {
+    let mut placed = Vec::with_capacity(subtree.len());
+    for id in subtree.ids() {
+        let (parent, name, meta) = match subtree.parent(id) {
+            None => (folder, top.0, top.1),
+            Some(above) => {
+                let parent = placed.get(above.slot()).copied().ok_or(BuildError::UnknownParent)?;
+                (parent, subtree.name(id), subtree.meta(id))
             }
-            Kind::Kept(previous) if within(previous) && old.meta(previous).is_dir() => {
-                self.map(previous, placed);
-                Ok(Some((previous, placed)))
-            }
-            Kind::Kept(_) => Err(MergeError::Misplaced),
-            Kind::New(subtree) => self.graft(&subtree, placed).map(|()| None),
-        }
+        };
+        placed.push(next.delta_mut().added_mut().add(parent, name, meta)?);
     }
-
-    fn place_fresh(&mut self, old_folder: EntryId, new_folder: EntryId) -> Result<(), MergeError> {
-        let mut pending = vec![(old_folder, new_folder)];
-        while let Some(folder) = pending.pop() {
-            let listed = self.fresh.get_mut(&folder.0).map(|entry| mem::take(&mut entry.1));
-            for child in listed.unwrap_or_default() {
-                pending.extend(self.place(folder, child)?);
-            }
-        }
-        Ok(())
-    }
-
-    fn run(mut self) -> Result<(Index, Renumbering), MergeError> {
-        for id in self.old.ids() {
-            let parent = match self.parent_of(id) {
-                Parent::Dropped => continue,
-                Parent::Root => None,
-                Parent::Under(folder) => Some(folder),
-            };
-            let meta = self.fresh.get(&id).map_or_else(|| self.old.meta(id), |entry| entry.0);
-            let placed = self.builder.push_copy(parent, (self.old, id), meta)?;
-            self.map(id, placed);
-            self.place_fresh(id, placed)?;
-        }
-        Ok((self.builder.finish(), Renumbering(self.mapped)))
-    }
+    Ok(())
 }
 
 fn lookup(mapped: &[u32], old: EntryId) -> Option<EntryId> {
     mapped.get(old.slot()).copied().filter(|&raw| raw != UNMAPPED).map(EntryId::from_raw)
 }
 
-pub(crate) fn merged(
-    old: &Index,
+pub(crate) fn live(
+    snapshot: &Snapshot,
     relisted: Vec<Relisted>,
     limit: u32,
-) -> Result<(Index, Renumbering), MergeError> {
-    let fresh = relisted.into_iter().map(|update| (update.folder, (update.meta, update.children)));
-    let mapped = vec![UNMAPPED; old.len()];
-    let mut builder = IndexBuilder::new(limit);
-    builder.reserve_like(old);
-    Merger { builder, fresh: fresh.collect(), mapped, old }.run()
+) -> Result<(Snapshot, Option<Renumbering>), MergeError> {
+    settled(updated(snapshot, relisted)?, limit)
+}
+
+pub(crate) fn needs_compaction(snapshot: &Snapshot) -> bool {
+    let share = snapshot.main().index().len().div_euclid(MAIN_SHARE);
+    snapshot.delta().size() > share.max(MIN_COMPACTION)
+}
+
+fn place(
+    next: &mut Snapshot,
+    folder: EntryId,
+    current: &HashSet<EntryId>,
+    child: Fresh,
+) -> Result<Option<EntryId>, MergeError> {
+    let known =
+        |id: EntryId, is_dir: bool| current.contains(&id) && next.meta(id).is_dir() == is_dir;
+    match child.kind {
+        Kind::File(Some(previous)) if known(previous, false) => {
+            set_meta(next, previous, child.meta);
+            Ok(Some(previous))
+        }
+        Kind::File(_) => {
+            let _added = next.delta_mut().added_mut().add(folder, &child.name, child.meta)?;
+            Ok(None)
+        }
+        Kind::Kept(previous) if known(previous, true) => {
+            set_meta(next, previous, child.meta);
+            Ok(Some(previous))
+        }
+        Kind::Kept(_) => Err(MergeError::Misplaced),
+        Kind::New(subtree) => {
+            graft(next, folder, (&child.name, child.meta), &subtree).map(|()| None)
+        }
+    }
+}
+
+fn remove_subtree(next: &mut Snapshot, top: EntryId) {
+    let mut pending = vec![top];
+    while let Some(id) = pending.pop() {
+        pending.extend(children(next, id));
+        next.delta_mut().remove(id);
+    }
+}
+
+pub(crate) fn settled(
+    next: Snapshot,
+    limit: u32,
+) -> Result<(Snapshot, Option<Renumbering>), MergeError> {
+    if !needs_compaction(&next) {
+        return Ok((next, None));
+    }
+    let (index, renumbering) = compacted(&next, limit)?;
+    Ok((Snapshot::new(Arc::new(Catalog::prepared(index)), limit), Some(renumbering)))
+}
+
+fn set_meta(next: &mut Snapshot, id: EntryId, meta: Meta) {
+    if next.meta(id) != meta {
+        next.delta_mut().set_meta(id, meta);
+    }
+}
+
+pub(crate) fn updated(
+    snapshot: &Snapshot,
+    relisted: Vec<Relisted>,
+) -> Result<Snapshot, MergeError> {
+    let mut next = snapshot.clone();
+    for update in relisted {
+        apply(&mut next, update)?;
+    }
+    Ok(next)
 }

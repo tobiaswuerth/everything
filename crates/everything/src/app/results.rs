@@ -1,63 +1,66 @@
 use alloc::sync::Arc;
 
 use super::selection::Selection;
-use crate::domain::index::{EntryId, Index};
+use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::merge::Renumbering;
 use crate::domain::order::{Catalog, Column, Direction};
-use crate::domain::search::{Query, sorted};
+use crate::domain::rows::{Matches, sorted};
+use crate::domain::search::Query;
+use crate::domain::snapshot::Snapshot;
 
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Change<'moved> {
+    Fresh,
+    Live,
+    Renumbered(&'moved Renumbering),
+}
+
 #[derive(Debug)]
 pub(crate) struct Results {
-    catalog: Arc<Catalog>,
     column: Column,
     direction: Direction,
     generation: u64,
-    matches: Vec<EntryId>,
+    matches: Matches,
     query: Query,
     rows: Vec<EntryId>,
     selection: Selection,
+    snapshot: Arc<Snapshot>,
 }
 
 impl Results {
-    pub(crate) const fn catalog(&self) -> &Arc<Catalog> {
-        &self.catalog
-    }
-
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
     }
 
     pub(crate) fn new() -> Self {
+        let empty = Arc::new(Catalog::new(Index::empty()));
         Self {
-            catalog: Arc::new(Catalog::new(Index::empty())),
             column: Column::Name,
             direction: Direction::Ascending,
             generation: 0,
-            matches: Vec::new(),
+            matches: Matches::default(),
             query: Query::parse(""),
             rows: Vec::new(),
             selection: Selection::default(),
+            snapshot: Arc::new(Snapshot::new(empty, MAX_NAME_BYTES)),
         }
     }
 
     fn refresh_matches(&mut self) {
-        self.matches = self.query.matching(self.catalog.index());
-        self.rows = sorted(&self.catalog, &self.matches, self.column, self.direction);
+        self.matches = self.query.matching(&self.snapshot);
+        self.rows = sorted(&self.snapshot, &self.matches, self.column, self.direction);
     }
 
-    pub(crate) fn replace_catalog(
-        &mut self,
-        catalog: Arc<Catalog>,
-        renumbering: Option<&Renumbering>,
-    ) {
-        match renumbering {
-            Some(moved) => self.selection.renumber(moved),
-            None => self.selection = Selection::default(),
+    pub(crate) fn replace(&mut self, snapshot: Arc<Snapshot>, change: Change<'_>) {
+        match change {
+            Change::Fresh => self.selection = Selection::default(),
+            Change::Live => {}
+            Change::Renumbered(moved) => self.selection.renumber(moved),
         }
-        self.catalog = catalog;
+        self.snapshot = snapshot;
         self.generation = self.generation.saturating_add(1);
         self.refresh_matches();
     }
@@ -71,6 +74,10 @@ impl Results {
         self.refresh_matches();
     }
 
+    pub(crate) const fn snapshot(&self) -> &Arc<Snapshot> {
+        &self.snapshot
+    }
+
     pub(crate) const fn sort(&self) -> (Column, Direction) {
         (self.column, self.direction)
     }
@@ -79,10 +86,10 @@ impl Results {
         self.direction =
             if column == self.column { self.direction.reversed() } else { Direction::Ascending };
         self.column = column;
-        self.rows = sorted(&self.catalog, &self.matches, self.column, self.direction);
+        self.rows = sorted(&self.snapshot, &self.matches, self.column, self.direction);
     }
 
-    pub(crate) fn view(&mut self) -> (&Index, &[EntryId], &mut Selection) {
-        (self.catalog.index(), &self.rows, &mut self.selection)
+    pub(crate) fn view(&mut self) -> (&Snapshot, &[EntryId], &mut Selection) {
+        (&self.snapshot, &self.rows, &mut self.selection)
     }
 }

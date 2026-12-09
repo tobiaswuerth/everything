@@ -1,9 +1,12 @@
+pub(crate) mod delta;
 pub(crate) mod filter;
 pub(crate) mod index;
 pub(crate) mod layout;
 pub(crate) mod merge;
 pub(crate) mod order;
+pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod settings;
+pub(crate) mod snapshot;
 pub(crate) mod sort;
 pub(crate) mod tree;

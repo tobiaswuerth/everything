@@ -3,7 +3,7 @@ use core::time::Duration;
 
 use super::indexer::{BUSY_POLL, Indexer};
 use super::jobs::Update;
-use super::results::Results;
+use super::results::{Change, Results};
 use crate::domain::settings::Settings;
 use crate::system::store::{SettingsStore, StoreError};
 
@@ -64,18 +64,19 @@ impl Controller {
     pub(crate) fn poll(&mut self, now: Duration) -> Option<Duration> {
         while let Some(update) = self.indexer.next(now) {
             match update {
-                Update::Changed { catalog, renumbering } => {
-                    self.results.replace_catalog(catalog, Some(&renumbering));
+                Update::Changed { snapshot, renumbering } => {
+                    let change = renumbering.as_ref().map_or(Change::Live, Change::Renumbered);
+                    self.results.replace(snapshot, change);
                 }
                 Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
-                Update::Found { catalog, fresh: _, unreadable } => {
-                    self.results.replace_catalog(catalog, None);
+                Update::Found { snapshot, fresh: _, unreadable } => {
+                    self.results.replace(snapshot, Change::Fresh);
                     self.unreadable = unreadable;
                 }
             }
         }
-        let catalog = Arc::clone(self.results.catalog());
-        self.indexer.tick(now, &self.settings, &catalog).unwrap_or_else(|message| {
+        let snapshot = Arc::clone(self.results.snapshot());
+        self.indexer.tick(now, &self.settings, &snapshot).unwrap_or_else(|message| {
             self.message = Some(message);
             Some(BUSY_POLL)
         })
