@@ -1,0 +1,29 @@
+name: gate tools
+description: Install the exact tool versions that cargo xtask gate runs.
+
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      with:
+        tool: cargo-nextest@0.9.152,cargo-llvm-cov@0.9.2,cargo-deny@0.22.1,cargo-machete@0.10.1,zizmor@1.33.1
+    - name: actionlint and gitleaks
+      shell: pwsh
+      run: |
+        $tools = @(
+          @{ Url = 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip'; Sha256 = '6e7241b51e6817ea6a047693d8e6fed13b31819c9a0dd6c5a726e1592d22f6e9' },
+          @{ Url = 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip'; Sha256 = 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e' }
+        )
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+        $bin = Join-Path $cargoHome 'bin'
+        foreach ($tool in $tools) {
+          $archive = Join-Path $env:RUNNER_TEMP (Split-Path $tool.Url -Leaf)
+          Invoke-WebRequest -Uri $tool.Url -OutFile $archive
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $tool.Sha256) { throw "checksum mismatch for $($tool.Url): $actual" }
+          $unpacked = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($archive))
+          Expand-Archive -Path $archive -DestinationPath $unpacked -Force
+          Copy-Item -Path (Join-Path $unpacked '*.exe') -Destination $bin
+        }
+        actionlint -version
+        gitleaks version

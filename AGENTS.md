@@ -6,14 +6,14 @@
 
 Faster loops: `cargo xtask check` (format, source checks, clippy), `cargo xtask coverage`, `cargo xtask smoke`, or `cargo nextest run -E 'test(name)'`.
 
-Tools the gate needs (CI pins the same versions): cargo-nextest 0.9.152, cargo-llvm-cov 0.9.2, cargo-deny 0.22.1, cargo-machete 0.10.1, zizmor 1.33.1, actionlint 1.7.12, gitleaks 8.30.1.
+Tools the gate needs (CI installs the same versions through `.github/actions/gate-tools`): cargo-nextest 0.9.152, cargo-llvm-cov 0.9.2, cargo-deny 0.22.1, cargo-machete 0.10.1, zizmor 1.33.1, actionlint 1.7.12, gitleaks 8.30.1.
 
 ## Decisions
 
 - Supported platform: Windows x64 only, Rust 1.100.0 pinned in `rust-toolchain.toml` (oldest = newest supported toolchain).
 - Branch coverage is not measured: it needs a nightly toolchain.
 - Duplicate crate versions (owner decision 2026-12-09): clippy's `multiple_crate_versions` is off because it cannot be limited to Windows; cargo-deny fails on any duplicate in the Windows build except the five upstream ones listed in `deny.toml`.
-- Lints switched off in `Cargo.toml` and `clippy.toml` each contradict a kept lint or a rule of the owner; the reason is next to each.
+- Lints switched off in `Cargo.toml`, `clippy.toml` and `.github/zizmor.yml` each contradict a kept lint or a rule of the owner; the reason is next to each.
 
 ## Layers
 

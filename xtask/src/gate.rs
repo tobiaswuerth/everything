@@ -113,7 +113,7 @@ fn dependencies(shell: &mut dyn Shell, out: &mut dyn Write) -> Result<(), String
                 &["deny", "--locked", "check", "bans", "licenses", "sources"],
             ),
             Step::new("ci lint", "actionlint", &[]),
-            Step::new("ci security", "zizmor", &["--offline", ".github/workflows"]),
+            Step::new("ci security", "zizmor", &["--offline", ".github"]),
             Step::new("secret scan", "gitleaks", &["dir", ".", "--no-banner", "--redact"]),
         ],
     )
