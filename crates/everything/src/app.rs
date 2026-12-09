@@ -2,6 +2,7 @@ pub(crate) mod cli;
 pub(crate) mod controller;
 mod format;
 mod results;
+mod selection;
 mod ui;
 
 use core::error::Error;

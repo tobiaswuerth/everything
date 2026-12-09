@@ -9,15 +9,19 @@ use eframe::egui::{self, CentralPanel, Context, Panel, ScrollArea, TextEdit, Ui,
 use super::cli::Start;
 use super::controller::{Controller, ThreadSpawner};
 use super::format::{Formatter, count};
-use crate::domain::index::MAX_NAME_BYTES;
+use super::selection::Selection;
+use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES};
 use crate::domain::layout::Layout;
 use crate::domain::settings::{SettingsDraft, Theme};
+use crate::system::desktop::{Desktop, Explorer};
 use crate::system::store::{LayoutStore, SettingsStore, StoreError};
+use table::RowAction;
 
 #[cfg(test)]
 mod tests;
 
 const APP_NAME: &str = "everything";
+const LINE_BREAK: &str = "\r\n";
 const FIELD_HEIGHT: f32 = 110.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 300;
@@ -46,6 +50,7 @@ struct Draft {
 #[derive(Debug)]
 pub(crate) struct EverythingApp {
     controller: Controller,
+    desktop: Box<dyn Desktop>,
     draft: Option<Draft>,
     formatter: Formatter,
     layout: Layout,
@@ -53,6 +58,7 @@ pub(crate) struct EverythingApp {
     notice: Option<String>,
     query: String,
     saved_layout: Layout,
+    selection: Selection,
     startup: Startup,
 }
 
@@ -62,6 +68,7 @@ impl EverythingApp {
         layout_store: LayoutStore,
         formatter: Formatter,
         start: Start,
+        desktop: Box<dyn Desktop>,
     ) -> Self {
         let startup = match start {
             Start::Minimized => Startup::FirstFrame,
@@ -73,6 +80,7 @@ impl EverythingApp {
         };
         Self {
             controller,
+            desktop,
             draft: None,
             formatter,
             saved_layout: layout.clone(),
@@ -80,7 +88,32 @@ impl EverythingApp {
             layout_store,
             notice,
             query: String::new(),
+            selection: Selection::default(),
             startup,
+        }
+    }
+
+    fn perform(&mut self, context: &Context, action: RowAction) {
+        let results = self.controller.results();
+        let index = results.catalog().index();
+        let lines = |part: fn(&Index, EntryId) -> String| {
+            let selected = self.selection.ordered(results.rows());
+            selected.into_iter().map(|id| part(index, id)).collect::<Vec<_>>().join(LINE_BREAK)
+        };
+        let started = match action {
+            RowAction::CopyNames => {
+                context.copy_text(lines(|entries, id| entries.name(id).to_owned()));
+                Ok(())
+            }
+            RowAction::CopyPaths => {
+                context.copy_text(lines(Index::path));
+                Ok(())
+            }
+            RowAction::Open(id) => self.desktop.open(Path::new(&index.path(id))),
+            RowAction::Reveal(id) => self.desktop.reveal(Path::new(&index.path(id))),
+        };
+        if let Err(error) = started {
+            self.notice = Some(format!("could not start Explorer: {error}"));
         }
     }
 
@@ -194,13 +227,23 @@ impl eframe::App for EverythingApp {
         }
         drop(Panel::top("search").show(ui, |top| top.horizontal(|row| self.search_bar(row))));
         drop(Panel::bottom("status").show(ui, |bottom| self.status_bar(bottom)));
-        let sorted = CentralPanel::default()
+        self.selection.sync(self.controller.results().generation());
+        let (sort, action) = CentralPanel::default()
             .show(ui, |central| {
-                table::show(central, self.controller.results(), &mut self.layout, &self.formatter)
+                table::show(
+                    central,
+                    self.controller.results(),
+                    &mut self.layout,
+                    &self.formatter,
+                    &mut self.selection,
+                )
             })
             .inner;
-        if let Some(column) = sorted {
+        if let Some(column) = sort {
             self.controller.results_mut().sort_by(column);
+        }
+        if let Some(chosen) = action {
+            self.perform(&ui.ctx().clone(), chosen);
         }
         self.persist_layout(&ui.ctx().clone());
         self.settings_window(&ui.ctx().clone());
@@ -274,7 +317,9 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
         options,
         Box::new(move |_creation| {
             let controller = Controller::new(store, Box::new(ThreadSpawner), MAX_NAME_BYTES);
-            Ok(Box::new(EverythingApp::new(controller, layout_store, Formatter::system(), start)))
+            let desktop = Box::new(Explorer::new());
+            let formatter = Formatter::system();
+            Ok(Box::new(EverythingApp::new(controller, layout_store, formatter, start, desktop)))
         }),
     )
 }

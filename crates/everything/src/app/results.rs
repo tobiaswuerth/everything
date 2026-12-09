@@ -7,6 +7,7 @@ pub(crate) struct Results {
     catalog: Catalog,
     column: Column,
     direction: Direction,
+    generation: u64,
     matches: Vec<EntryId>,
     query: Query,
     rows: Vec<EntryId>,
@@ -17,11 +18,16 @@ impl Results {
         &self.catalog
     }
 
+    pub(crate) const fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             catalog: Catalog::new(Index::empty()),
             column: Column::Name,
             direction: Direction::Ascending,
+            generation: 0,
             matches: Vec::new(),
             query: Query::parse(""),
             rows: Vec::new(),
@@ -39,6 +45,7 @@ impl Results {
 
     pub(crate) fn replace_catalog(&mut self, catalog: Catalog) {
         self.catalog = catalog;
+        self.generation = self.generation.saturating_add(1);
         self.refresh_matches();
     }
 

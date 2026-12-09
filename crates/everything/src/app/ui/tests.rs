@@ -1,3 +1,4 @@
+mod rows;
 mod settings;
 mod table;
 
@@ -16,7 +17,7 @@ use crate::app::format::Formatter;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::store::{LayoutStore, SettingsStore};
-use crate::test_support::{HeldSpawner, InlineSpawner, tree};
+use crate::test_support::{HeldSpawner, InlineSpawner, RecordingDesktop, tree};
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))
@@ -38,9 +39,18 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
 }
 
 fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
+    app_with_desktop(dir, spawner, start, RecordingDesktop::default())
+}
+
+fn app_with_desktop(
+    dir: &Path,
+    spawner: Box<dyn Spawner>,
+    start: Start,
+    desktop: RecordingDesktop,
+) -> EverythingApp {
     let controller = Controller::new(store(dir), spawner, MAX_NAME_BYTES);
     let layouts = LayoutStore::in_dir(&dir.join("appdata"));
-    EverythingApp::new(controller, layouts, Formatter::utc(), start)
+    EverythingApp::new(controller, layouts, Formatter::utc(), start, Box::new(desktop))
 }
 
 fn open_started(

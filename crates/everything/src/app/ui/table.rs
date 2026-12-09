@@ -1,13 +1,14 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{
-    Align, Button, Checkbox, Label, Layout as Flow, RichText, Sense, Shape, Stroke, Ui, Vec2,
-    WidgetInfo, vec2,
+    Align, Button, Checkbox, Label, Layout as Flow, Response, RichText, Sense, Shape, Stroke, Ui,
+    Vec2, WidgetInfo, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
 use crate::app::format::{Formatter, size};
 use crate::app::results::Results;
+use crate::app::selection::{Pick, Selection};
 use crate::domain::index::{EntryId, Index};
 use crate::domain::layout::{Layout, MIN_WIDTH, Side};
 use crate::domain::order::{Column, Direction};
@@ -15,6 +16,21 @@ use crate::domain::order::{Column, Direction};
 const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
 const HEADER_HEIGHT: f32 = 22.0;
 const ROW_HEIGHT: f32 = 18.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RowAction {
+    CopyNames,
+    CopyPaths,
+    Open(EntryId),
+    Reveal(EntryId),
+}
+
+struct RowContext<'view> {
+    columns: &'view [(Column, f32)],
+    formatter: &'view Formatter,
+    index: &'view Index,
+    rows: &'view [EntryId],
+}
 
 fn cell_text(index: &Index, id: EntryId, column: Column, formatter: &Formatter) -> String {
     let meta = index.meta(id);
@@ -47,12 +63,62 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) {
     }
 }
 
+fn body_row(
+    row: &mut TableRow<'_, '_>,
+    context: &RowContext<'_>,
+    selection: &mut Selection,
+    action: &mut Option<RowAction>,
+) {
+    let Some(&id) = context.rows.get(row.index()) else { return };
+    row.set_selected(selection.contains(id));
+    for &(column, _) in context.columns {
+        text_cell(row, column, &cell_text(context.index, id, column, context.formatter));
+    }
+    let response = row.response();
+    match (response.double_clicked(), response.clicked()) {
+        (true, _) => *action = Some(RowAction::Open(id)),
+        (false, true) => selection.click(id, pick(&response), context.rows),
+        (false, false) => {}
+    }
+    if response.secondary_clicked() {
+        selection.ensure(id, context.rows);
+    }
+    drop(response.context_menu(|menu| row_menu(menu, id, action)));
+}
+
+fn pick(response: &Response) -> Pick {
+    let modifiers = response.ctx.input(|input| input.modifiers);
+    if modifiers.shift {
+        Pick::Range
+    } else if modifiers.command {
+        Pick::Toggle
+    } else {
+        Pick::Only
+    }
+}
+
+fn row_menu(ui: &mut Ui, id: EntryId, action: &mut Option<RowAction>) {
+    let choices = [
+        ("Open", RowAction::Open(id)),
+        ("Open in Explorer", RowAction::Reveal(id)),
+        ("Copy name", RowAction::CopyNames),
+        ("Copy full path", RowAction::CopyPaths),
+    ];
+    for (label, choice) in choices {
+        if ui.button(label).clicked() {
+            *action = Some(choice);
+            ui.close();
+        }
+    }
+}
+
 pub(super) fn show(
     ui: &mut Ui,
     results: &Results,
     layout: &mut Layout,
     formatter: &Formatter,
-) -> Option<Column> {
+    selection: &mut Selection,
+) -> (Option<Column>, Option<RowAction>) {
     let (sorted_by, direction) = results.sort();
     let index = results.catalog().index();
     let rows = results.rows();
@@ -65,7 +131,9 @@ pub(super) fn show(
     for &(_, width) in &columns {
         builder = builder.column(Width::initial(width).at_least(MIN_WIDTH).resizable(true));
     }
+    let context = RowContext { columns: &columns, formatter, index, rows };
     let mut sort = None;
+    let mut action = None;
     let mut measured = Vec::with_capacity(columns.len());
     let _: ScrollAreaOutput<()> = builder
         .header(HEADER_HEIGHT, |mut header| {
@@ -88,16 +156,13 @@ pub(super) fn show(
         })
         .body(|body| {
             body.rows(ROW_HEIGHT, rows.len(), |mut row| {
-                let Some(&id) = rows.get(row.index()) else { return };
-                for &(column, _) in &columns {
-                    text_cell(&mut row, column, &cell_text(index, id, column, formatter));
-                }
+                body_row(&mut row, &context, selection, &mut action);
             });
         });
     for (column, width) in measured {
         layout.set_width(column, width);
     }
-    sort
+    (sort, action)
 }
 
 fn header_description(column: Column, sorted_by: Column, direction: Direction) -> String {

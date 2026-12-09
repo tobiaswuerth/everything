@@ -12,6 +12,7 @@ use tempfile::TempDir;
 
 use crate::app::controller::{Job, Spawner};
 use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, SEPARATOR};
+use crate::system::desktop::Desktop;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -49,6 +50,37 @@ impl Spawner for HeldSpawner {
     fn spawn(&self, job: Job) -> io::Result<()> {
         self.jobs.borrow_mut().push(job);
         Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RecordingDesktop {
+    calls: Rc<RefCell<Vec<String>>>,
+    failing: bool,
+}
+
+impl RecordingDesktop {
+    pub(crate) fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+
+    pub(crate) fn failing() -> Self {
+        Self { failing: true, ..Self::default() }
+    }
+
+    fn record(&self, kind: &str, path: &Path) -> io::Result<()> {
+        self.calls.borrow_mut().push(format!("{kind} {}", path.display()));
+        if self.failing { Err(io::Error::other("no shell")) } else { Ok(()) }
+    }
+}
+
+impl Desktop for RecordingDesktop {
+    fn open(&self, path: &Path) -> io::Result<()> {
+        self.record("open", path)
+    }
+
+    fn reveal(&self, path: &Path) -> io::Result<()> {
+        self.record("reveal", path)
     }
 }
 
