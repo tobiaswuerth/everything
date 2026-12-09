@@ -1,0 +1,40 @@
+# everything: agent notes
+
+## Gate
+
+`cargo xtask gate` is the one gate command. It runs, in order: rustfmt, the source checks in `xtask/src/code` (module/function/type limits, duplicates, layer rules, contained libraries), clippy with every lint group as errors, cargo-machete, cargo-deny (bans, licenses, sources), actionlint, zizmor, gitleaks, the test suite plus the GUI smoke under coverage (100% lines and functions), and finally the release build, smoked from a clean folder.
+
+Faster loops: `cargo xtask check` (format, source checks, clippy), `cargo xtask coverage`, `cargo xtask smoke`, or `cargo nextest run -E 'test(name)'`.
+
+Tools the gate needs (CI pins the same versions): cargo-nextest 0.9.152, cargo-llvm-cov 0.9.2, cargo-deny 0.22.1, cargo-machete 0.10.1, zizmor 1.33.1, actionlint 1.7.12, gitleaks 8.30.1.
+
+## Decisions
+
+- Supported platform: Windows x64 only, Rust 1.100.0 pinned in `rust-toolchain.toml` (oldest = newest supported toolchain).
+- Branch coverage is not measured: it needs a nightly toolchain.
+- Duplicate crate versions (owner decision 2026-12-09): clippy's `multiple_crate_versions` is off because it cannot be limited to Windows; cargo-deny fails on any duplicate in the Windows build except the five upstream ones listed in `deny.toml`.
+- Lints switched off in `Cargo.toml` and `clippy.toml` each contradict a kept lint or a rule of the owner; the reason is next to each.
+
+## Layers
+
+`crates/everything/src` is layered by folder: `domain` (pure: index, search, sort orders, exclude rules, settings model) <- `system` (file system: scanner, settings store, data folder, roots) <- `app` (controller, egui UI, formatting) <- `main.rs`. `xtask` enforces the direction, that `domain` does no I/O, and that eframe/egui_extras/egui_kittest (app/ui), globset (domain/filter), jiff (app/format), toml (system/store) and syn/quote/proc_macro2 (xtask/src/code) stay in their owning module.
+
+## Files the app owns
+
+- Data folder `%APPDATA%\everything-index` (or `everything-index-<suffix>` when that name holds someone else's files): chosen and created by `system/data_dir.rs`, which marks it with `.everything-index` and finds it again by that marker. Never deleted by the app.
+- `settings.toml` in the data folder: written only by `system/store.rs` (atomically: temporary file, then rename). Never deleted by the app; the user deletes it to reset settings.
+- The gate writes only below `target/` (`target/gate`, `target/coverage`), recreated on every run.
+
+## Dependencies
+
+Add or update only to releases published at least a week ago (unless the update fixes an advisory):
+
+```powershell
+$env:RUSTC_BOOTSTRAP = '1'; cargo generate-lockfile -Zunstable-options --publish-time <UTC time a week ago>; $env:RUSTC_BOOTSTRAP = ''
+```
+
+`pin-project-lite 0.2.19` is younger than that rule allowed when it was locked: every older release is yanked.
+
+## Releases
+
+Bump `version` in the workspace `Cargo.toml`, then push a tag `v<version>`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.

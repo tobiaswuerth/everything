@@ -1,0 +1,31 @@
+name: audit
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  advisories:
+    name: advisories
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-deny@0.22.1
+      - name: Newest allowed versions
+        run: |
+          cargo update
+          cargo deny check advisories
+      - name: Lowest allowed versions
+        run: |
+          rustup toolchain install nightly-2026-12-01 --profile minimal
+          cargo +nightly-2026-12-01 update -Z minimal-versions
+          cargo deny check advisories

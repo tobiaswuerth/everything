@@ -1,0 +1,32 @@
+pub(crate) const MAX_COMPLEXITY: usize = 10;
+pub(crate) const MAX_FILE_LINES: usize = 400;
+pub(crate) const MAX_METHODS_PER_TYPE: usize = 10;
+pub(crate) const MAX_PARAMETERS: usize = 5;
+pub(crate) const MAX_STATEMENTS: usize = 50;
+pub(crate) const MIN_DUPLICATE_STATEMENTS: usize = 4;
+pub(crate) const DUPLICATE_WINDOW: usize = 6;
+
+pub(crate) const SOURCE_ROOTS: [&str; 2] = ["crates/everything/src", "xtask/src"];
+pub(crate) const LAYERED_ROOT: &str = "crates/everything/src";
+
+pub(crate) const LAYERS: [(&str, &[&str]); 3] = [
+    ("domain", &["domain"]),
+    ("system", &["domain", "system"]),
+    ("app", &["domain", "system", "app"]),
+];
+
+pub(crate) const PURE_LAYER: &str = "domain";
+pub(crate) const IO_PATHS: [&str; 6] =
+    ["std::env", "std::fs", "std::io", "std::net", "std::process", "std::thread"];
+
+pub(crate) const CONTAINED: [(&str, &str); 9] = [
+    ("eframe", "crates/everything/src/app/ui"),
+    ("egui_extras", "crates/everything/src/app/ui"),
+    ("egui_kittest", "crates/everything/src/app/ui"),
+    ("globset", "crates/everything/src/domain/filter"),
+    ("jiff", "crates/everything/src/app/format"),
+    ("toml", "crates/everything/src/system/store"),
+    ("proc_macro2", "xtask/src/code"),
+    ("quote", "xtask/src/code"),
+    ("syn", "xtask/src/code"),
+];

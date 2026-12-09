@@ -1,0 +1,2 @@
+test_tool = "nextest"
+exclude_globs = ["**/tests.rs", "**/test_support.rs"]

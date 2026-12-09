@@ -1,0 +1,86 @@
+use core::time::Duration;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::path::Path;
+
+use crate::runner::{Shell, Step};
+
+#[cfg(test)]
+mod tests;
+
+const ATTEMPTS: u32 = 60;
+const CLOSE_GRACE: Duration = Duration::from_secs(2);
+const POLL: Duration = Duration::from_millis(200);
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub(crate) type Adapt<'adapt> = &'adapt dyn Fn(Step) -> Step;
+
+fn command_line(shell: &mut dyn Shell, exe: &str, adapt: Adapt<'_>) -> Result<(), String> {
+    let version = shell.capture(&adapt(Step::new("smoke: --version", exe, &["--version"])))?;
+    let expected = format!("everything {VERSION}\n");
+    if version != expected {
+        return Err(format!("--version printed {version:?} instead of {expected:?}"));
+    }
+    let help = shell.capture(&adapt(Step::new("smoke: --help", exe, &["--help"])))?;
+    if !help.starts_with("Usage: everything") {
+        return Err(format!("--help printed {help:?}"));
+    }
+    if shell.capture(&adapt(Step::new("smoke: unknown argument", exe, &["--bogus"]))).is_ok() {
+        return Err("an unknown argument must fail".to_owned());
+    }
+    if shell
+        .capture(&adapt(Step::new("smoke: no APPDATA", exe, &[]).without_env("APPDATA")))
+        .is_ok()
+    {
+        return Err("starting without APPDATA must fail".to_owned());
+    }
+    Ok(())
+}
+
+fn prepare(workspace: &Path) -> Result<String, String> {
+    let home = workspace.join("home");
+    let data = workspace.join("data");
+    let settings = home.join("everything-index");
+    let io = |error: io::Error| format!("could not prepare the smoke fixture: {error}");
+    fs::create_dir_all(&settings).map_err(io)?;
+    fs::create_dir_all(data.join("docs")).map_err(io)?;
+    drop(File::create(data.join("docs").join("report.txt")).map_err(io)?);
+    let toml = format!("roots = ['{}']\n", data.display());
+    drop(File::create(settings.join(".everything-index")).map_err(io)?);
+    File::create(settings.join("settings.toml"))
+        .and_then(|mut file| file.write_all(toml.as_bytes()))
+        .map_err(io)?;
+    Ok(home.display().to_string())
+}
+
+pub(crate) fn run(
+    shell: &mut dyn Shell,
+    exe: &Path,
+    workspace: &Path,
+    adapt: Adapt<'_>,
+) -> Result<(), String> {
+    let program = exe.display().to_string();
+    command_line(shell, &program, adapt)?;
+    let home = prepare(workspace)?;
+    let pid = shell.launch(&adapt(
+        Step::new("smoke: window", &program, &["--minimized"]).with_env("APPDATA", &home),
+    ))?;
+    window(shell, pid)
+}
+
+fn window(shell: &mut dyn Shell, pid: u32) -> Result<(), String> {
+    for _attempt in 0..ATTEMPTS {
+        let asked = shell.close(pid);
+        let waited = if asked { CLOSE_GRACE } else { POLL };
+        match shell.wait(pid, waited) {
+            Some(0_i32) if asked => return Ok(()),
+            Some(code) if asked => return Err(format!("the window closed with exit code {code}")),
+            Some(code) => {
+                return Err(format!("the app exited with code {code} before showing a window"));
+            }
+            None => {}
+        }
+    }
+    let _killed = shell.kill(pid);
+    Err("the window did not close when asked".to_owned())
+}

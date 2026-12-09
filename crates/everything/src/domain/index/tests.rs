@@ -1,0 +1,135 @@
+use proptest::prelude::*;
+
+use super::{BuildError, EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, fold};
+use crate::test_support::index_of;
+
+fn sample() -> Index {
+    index_of(&[
+        ("C:", Meta::dir(10)),
+        ("C:\\Users", Meta::dir(20)),
+        ("C:\\Users\\Report.TXT", Meta::file(2048, 30)),
+        ("D:", Meta::dir(40)),
+    ])
+}
+
+const fn id(raw: u32) -> EntryId {
+    EntryId(raw)
+}
+
+#[test]
+fn entries_keep_their_names_metadata_and_paths() {
+    let index = sample();
+    assert_eq!(index.len(), 4);
+    assert_eq!(index.name(id(2)), "Report.TXT");
+    assert_eq!(index.names().folded(id(2)), "report.txt");
+    assert_eq!(index.meta(id(2)), Meta::file(2048, 30));
+    assert_eq!(index.meta(id(1)), Meta::dir(20));
+    assert_eq!(index.path(id(2)), "C:\\Users\\Report.TXT");
+    assert_eq!(index.folder(id(2)), "C:\\Users");
+    assert_eq!(index.folder(id(0)), "");
+    assert_eq!(index.parent(id(1)), Some(id(0)));
+    assert_eq!(index.parent(id(3)), None);
+    assert_eq!(index.path(id(3)), "D:");
+}
+
+#[test]
+fn ids_cover_every_entry_in_order() {
+    assert_eq!(sample().ids().collect::<Vec<_>>(), vec![id(0), id(1), id(2), id(3)]);
+    assert_eq!(Index::empty().ids().count(), 0);
+}
+
+#[test]
+fn unknown_ids_read_as_empty() {
+    let index = sample();
+    let unknown = id(99);
+    assert_eq!(index.name(unknown), "");
+    assert_eq!(index.names().folded(unknown), "");
+    assert_eq!(index.meta(unknown), Meta::file(0, 0));
+    assert_eq!(index.parent(unknown), None);
+}
+
+#[test]
+fn folded_offsets_map_back_to_their_entry() {
+    let index = sample();
+    let names = index.names();
+    let text = names.folded_text();
+    assert_eq!(text, "c:\0users\0report.txt\0d:\0");
+    assert_eq!(names.id_at(0), id(0));
+    assert_eq!(names.id_at(3), id(1));
+    assert_eq!(names.id_at(9), id(2));
+    assert_eq!(names.id_at(text.len().saturating_sub(1)), id(3));
+    assert_eq!(names.folded_start(2), 9);
+    assert_eq!(names.folded_start(99), text.len());
+}
+
+#[test]
+fn a_parent_must_exist_before_its_children() {
+    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    assert_eq!(builder.push(Some(id(0)), "orphan", Meta::dir(0)), Err(BuildError::UnknownParent));
+    let root = builder.push(None, "C:", Meta::dir(0)).expect("root fits");
+    assert_eq!(builder.push(Some(root), "child", Meta::dir(0)), Ok(id(1)));
+    assert_eq!(builder.push(Some(id(1)), "self", Meta::dir(0)), Ok(id(2)));
+    assert_eq!(builder.push(Some(id(3)), "itself", Meta::dir(0)), Err(BuildError::UnknownParent));
+    assert_eq!(builder.finish().len(), 3);
+}
+
+#[test]
+fn the_name_limit_is_enforced_without_partial_writes() {
+    let mut builder = IndexBuilder::new(8);
+    let root = builder.push(None, "abc", Meta::dir(0)).expect("4 folded bytes fit");
+    assert_eq!(builder.push(Some(root), "defg", Meta::dir(0)), Err(BuildError::Full));
+    assert_eq!(builder.push(Some(root), "def", Meta::dir(0)), Ok(id(1)));
+    let index = builder.finish();
+    assert_eq!(index.names().folded_text(), "abc\0def\0");
+    assert_eq!(index.path(id(1)), "abc\\def");
+}
+
+#[test]
+fn folding_that_grows_a_name_counts_against_the_limit() {
+    let mut builder = IndexBuilder::new(3);
+    assert_eq!(builder.push(None, "\u{130}", Meta::dir(0)), Err(BuildError::Full));
+    assert_eq!(builder.push(None, "ab", Meta::dir(0)), Ok(id(0)));
+    assert_eq!(builder.finish().names().folded_text(), "ab\0");
+}
+
+#[test]
+fn build_errors_explain_what_to_do() {
+    assert!(BuildError::Full.to_string().contains("exclude more paths in Settings"));
+    assert!(BuildError::UnknownParent.to_string().contains("before its parent"));
+}
+
+#[test]
+fn folding_lowercases_per_character_and_neutralises_nul() {
+    assert_eq!(fold("\u{c4}bC"), "\u{e4}bc");
+    assert_eq!(fold("\u{3a3}\u{391}\u{3a3}"), "\u{3c3}\u{3b1}\u{3c3}");
+    assert_eq!(fold("\u{130}"), "i\u{307}");
+    assert_eq!(fold("a\0b"), "a\u{fffd}b");
+}
+
+fn chain(names: &[String]) -> (Index, Vec<String>) {
+    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut expected: Vec<String> = Vec::new();
+    let mut parent: Option<EntryId> = None;
+    for (position, name) in names.iter().enumerate() {
+        let entry = builder.push(parent, name, Meta::dir(0)).expect("fits");
+        expected.push(
+            parent.map_or_else(
+                || name.clone(),
+                |folder| format!("{}\\{name}", expected[folder.slot()]),
+            ),
+        );
+        if !position.is_multiple_of(3) {
+            parent = Some(entry);
+        }
+    }
+    (builder.finish(), expected)
+}
+
+proptest! {
+    #[test]
+    fn every_built_path_reads_back(names in prop::collection::vec("[^\\\\\0]{1,8}", 1..40)) {
+        let (index, expected) = chain(&names);
+        let actual: Vec<String> = index.ids().map(|entry| index.path(entry)).collect();
+        prop_assert_eq!(actual, expected);
+    }
+}

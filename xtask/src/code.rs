@@ -1,0 +1,93 @@
+mod arch;
+mod dupes;
+mod metrics;
+
+use core::fmt;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use proc_macro2::Span;
+
+use crate::config::SOURCE_ROOTS;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Finding {
+    file: String,
+    line: usize,
+    message: String,
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}: {}", self.file, self.line, self.message)
+    }
+}
+
+pub(crate) struct Source {
+    path: String,
+    syntax: syn::File,
+    text: String,
+}
+
+impl fmt::Debug for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Source({})", self.path)
+    }
+}
+
+impl Source {
+    fn finding(&self, span: Span, message: String) -> Finding {
+        Finding { file: self.path.clone(), line: span.start().line, message }
+    }
+
+    pub(crate) fn parse(path: &str, text: &str) -> Result<Self, String> {
+        let syntax = syn::parse_file(text).map_err(|error| format!("{path}: {error}"))?;
+        Ok(Self { path: path.to_owned(), syntax, text: text.to_owned() })
+    }
+}
+
+pub(crate) fn check(root: &Path) -> Result<Vec<Finding>, String> {
+    let mut sources = Vec::new();
+    for source_root in SOURCE_ROOTS {
+        collect(root, &root.join(source_root), &mut sources)?;
+    }
+    Ok(check_sources(&sources))
+}
+
+pub(crate) fn check_sources(sources: &[Source]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for source in sources {
+        metrics::check(source, &mut findings);
+        arch::check(source, &mut findings);
+    }
+    metrics::check_types(sources, &mut findings);
+    dupes::check(sources, &mut findings);
+    findings.sort();
+    findings.dedup();
+    findings
+}
+
+fn failure(path: &Path) -> impl Fn(io::Error) -> String + '_ {
+    move |error| format!("{}: {error}", path.display())
+}
+
+fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(failure(dir))?;
+    let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
+    paths.sort();
+    for folder in paths.iter().filter(|path| path.is_dir()) {
+        collect(root, folder, sources)?;
+    }
+    for file in
+        paths.iter().filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
+    {
+        let text = fs::read_to_string(file).map_err(failure(file))?;
+        let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+        sources.push(Source::parse(&relative, &text)?);
+    }
+    Ok(())
+}

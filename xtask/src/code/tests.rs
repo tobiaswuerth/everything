@@ -1,0 +1,211 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use super::{Source, check, check_sources};
+
+fn findings(files: &[(&str, &str)]) -> Vec<String> {
+    let sources: Vec<Source> =
+        files.iter().map(|&(path, text)| Source::parse(path, text).expect("parses")).collect();
+    check_sources(&sources).iter().map(ToString::to_string).collect()
+}
+
+fn one(path: &str, text: &str) -> Vec<String> {
+    findings(&[(path, text)])
+}
+
+fn repeated(line: &str, count: usize) -> String {
+    (0..count).map(|index| line.replace('#', &index.to_string())).collect::<Vec<_>>().concat()
+}
+
+#[test]
+fn small_clean_code_has_no_findings() {
+    assert_eq!(
+        one("xtask/src/a.rs", "fn small(a: u8) -> u8 { a + a * a }\n"),
+        Vec::<String>::new()
+    );
+    let source = Source::parse("xtask/src/a.rs", "").expect("parses");
+    assert_eq!(format!("{source:?}"), "Source(xtask/src/a.rs)");
+}
+
+#[test]
+fn long_modules_are_reported() {
+    let text = repeated("const C#: u8 = #;\n", 401);
+    assert_eq!(
+        one("xtask/src/a.rs", &text),
+        ["xtask/src/a.rs:1: the module has 401 lines, the limit is 400"]
+    );
+}
+
+#[test]
+fn function_limits_cover_parameters_statements_and_complexity() {
+    let many_parameters = "fn wide(&self, a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) {}";
+    let many_statements = format!("fn tall() {{ {} }}", repeated("let _v# = #;", 51));
+    let branches = "fn twisty(a: bool, b: Option<u8>) -> Option<u8> {
+        if a && a || a { }
+        while a { }
+        for _x in 0..1 { }
+        let Some(_y) = b else { return None };
+        let _z = b?;
+        match b { Some(1) => {}, Some(2) => {}, _ => {} }
+        if a { } else if a { }
+        None
+    }";
+    let found =
+        one("xtask/src/a.rs", &format!("{many_parameters}\n{many_statements}\n{branches}\n"));
+    assert_eq!(
+        found,
+        [
+            "xtask/src/a.rs:1: wide has parameters 6, the limit is 5",
+            "xtask/src/a.rs:2: tall has statements 51, the limit is 50",
+            "xtask/src/a.rs:3: twisty has cyclomatic complexity 12, the limit is 10",
+        ]
+    );
+}
+
+#[test]
+fn nested_functions_and_trait_defaults_are_measured_on_their_own() {
+    let inner = repeated("if a# {} ", 6);
+    let outer = repeated("if b# {} ", 6);
+    let default = repeated("if c# {} ", 12);
+    let text = format!(
+        "fn outer() {{ fn inner() {{ {inner} }} {outer} }}\ntrait T {{ fn d() {{ {default} }} fn r(); }}\n"
+    );
+    let found = one("xtask/src/a.rs", &text);
+    assert_eq!(found, ["xtask/src/a.rs:2: d has cyclomatic complexity 13, the limit is 10"]);
+}
+
+#[test]
+fn types_with_too_many_inherent_methods_are_reported_across_impl_blocks() {
+    let first = format!("struct S;\nimpl S {{ {} }}\n", repeated("fn a#(&self) {}", 6));
+    let second = format!(
+        "impl S {{ {} }}\nimpl Clone for S {{ fn clone(&self) -> Self {{ S }} }}\n",
+        repeated("fn b#(&self) {}", 5)
+    );
+    let found = findings(&[("xtask/src/a.rs", &first), ("xtask/src/b.rs", &second)]);
+    assert_eq!(found, ["xtask/src/a.rs:2: S has 11 methods, the limit is 10"]);
+}
+
+#[test]
+fn renamed_copies_of_a_function_are_duplicates() {
+    let body = "(a: u8) -> u8 { let b = a; let c = b; let d = c; d }";
+    let found = findings(&[
+        ("xtask/src/a.rs", &format!("fn one{body}\n")),
+        ("xtask/src/b.rs", &format!("struct S;\nimpl S {{ fn two{body} }}\n")),
+    ]);
+    assert_eq!(found, ["xtask/src/b.rs:2: duplicates the code at xtask/src/a.rs:1; extract it"]);
+    assert_eq!(
+        one("xtask/src/a.rs", "fn one(a: u8) -> u8 { a }\nfn two(a: u8) -> u8 { a }\n"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn repeated_statement_runs_are_duplicates() {
+    let run = repeated("call(#);\n", 6);
+    let text = format!("fn first() {{\n{run}}}\nfn second(x: u8) {{\nlet _y = x;\n{run}}}\n");
+    let found = one("xtask/src/a.rs", &text);
+    assert_eq!(found, ["xtask/src/a.rs:11: duplicates the code at xtask/src/a.rs:2; extract it"]);
+}
+
+#[test]
+fn the_domain_layer_does_no_io() {
+    let text = "use std::{fs::{self, File}, io as stdio};\nuse std::collections::*;\nfn f() { std::process::exit(0) }\n";
+    assert_eq!(
+        one("crates/everything/src/domain/a.rs", text),
+        [
+            "crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs",
+            "crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs::File",
+            "crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::io",
+            "crates/everything/src/domain/a.rs:3: the domain layer does no I/O, but uses std::process::exit",
+        ]
+    );
+    assert_eq!(one("crates/everything/src/system/a.rs", text), Vec::<String>::new());
+}
+
+#[test]
+fn layers_depend_only_on_lower_layers() {
+    let text = "use crate::app::ui;\nuse crate::system::scan;\nuse crate::domain::index;\nuse crate::test_support::tree;\n";
+    assert_eq!(
+        one("crates/everything/src/domain.rs", text),
+        [
+            "crates/everything/src/domain.rs:1: the domain layer must not depend on app",
+            "crates/everything/src/domain.rs:2: the domain layer must not depend on system",
+        ]
+    );
+    assert_eq!(
+        one("crates/everything/src/system/scan/tests.rs", text),
+        ["crates/everything/src/system/scan/tests.rs:1: the system layer must not depend on app"]
+    );
+    assert_eq!(one("crates/everything/src/app/ui.rs", text), Vec::<String>::new());
+    assert_eq!(one("crates/everything/src/main.rs", text), Vec::<String>::new());
+}
+
+#[test]
+fn contained_libraries_stay_in_their_owning_module() {
+    let text = "use eframe::egui as gui;\nfn f() { let _t = toml::from_str::<u8>(\"\"); }\n";
+    assert_eq!(
+        one("crates/everything/src/app/controller.rs", text),
+        [
+            "crates/everything/src/app/controller.rs:1: eframe may only be used in crates/everything/src/app/ui",
+            "crates/everything/src/app/controller.rs:2: toml may only be used in crates/everything/src/system/store",
+        ]
+    );
+    assert_eq!(one("crates/everything/src/app/ui.rs", "use eframe::egui;\n"), Vec::<String>::new());
+    assert_eq!(
+        one("crates/everything/src/app/ui/tests.rs", "use eframe::egui;\n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(one("crates/everything/src/app/uix.rs", "use eframe::egui;\n").len(), 1);
+    let local = "fn f(toml: u8) -> u8 {\n    toml\n}\n";
+    assert_eq!(one("crates/everything/src/app/controller.rs", local), Vec::<String>::new());
+    assert_eq!(one("crates/everything/src/app/controller.rs", "use toml;\n").len(), 1);
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let full = root.join(path);
+    fs::create_dir_all(full.parent().expect("has a folder")).expect("folder");
+    let mut file = fs::File::create(full).expect("create");
+    io::Write::write_all(&mut file, text.as_bytes()).expect("write");
+}
+
+#[test]
+fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    write(root.path(), "crates/everything/src/domain/a.rs", "use std::fs;\n");
+    write(root.path(), "crates/everything/src/notes.txt", "not rust");
+    write(root.path(), "xtask/src/main.rs", "fn main() {}\n");
+    let found: Vec<String> =
+        check(root.path()).expect("reads").iter().map(ToString::to_string).collect();
+    assert_eq!(
+        found,
+        ["crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs"]
+    );
+    write(root.path(), "xtask/src/broken.rs", "fn (");
+    assert!(check(root.path()).is_err_and(|error| error.starts_with("xtask/src/broken.rs: ")));
+    drop(check(&root.path().join("missing")).expect_err("no such folder"));
+}
+
+#[test]
+fn code_exactly_at_every_limit_passes() {
+    let at_limit = format!(
+        "struct S;\nimpl S {{ {} }}\nfn edge(a: u8, b: u8, c: u8, d: u8, e: u8) {{ {} }}\nfn branchy(x: bool) {{ {} }}\n",
+        repeated("fn m#(&self) {}", 10),
+        repeated("let _v# = #;", 50),
+        repeated("if x# {} ", 9),
+    );
+    let padding = repeated("\n", 400_usize.saturating_sub(at_limit.lines().count()));
+    let text = format!("{at_limit}{padding}");
+    assert_eq!(text.lines().count(), 400);
+    assert_eq!(one("xtask/src/a.rs", &text), Vec::<String>::new());
+}
+
+#[test]
+fn methods_inside_impl_blocks_are_measured() {
+    let text =
+        "struct S;\nimpl S {\n    fn wide(&self, a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) {}\n}\n";
+    assert_eq!(
+        one("xtask/src/a.rs", text),
+        ["xtask/src/a.rs:3: wide has parameters 6, the limit is 5"]
+    );
+}

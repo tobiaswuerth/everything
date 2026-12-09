@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "target/ is git-ignored build output; the gate scans what can be committed"
+paths = ['''^target[\\/]''']

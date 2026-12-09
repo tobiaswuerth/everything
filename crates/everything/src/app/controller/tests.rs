@@ -1,0 +1,195 @@
+use core::time::Duration;
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
+
+use super::{Controller, Job, Spawner, ThreadSpawner};
+use crate::domain::index::MAX_NAME_BYTES;
+use crate::domain::settings::{Settings, SettingsDraft, Theme};
+use crate::system::store::SettingsStore;
+use crate::test_support::{HeldSpawner, InlineSpawner, tree, write_tree};
+
+#[derive(Debug)]
+struct DroppingSpawner;
+
+impl Spawner for DroppingSpawner {
+    fn spawn(&self, job: Job) -> io::Result<()> {
+        drop(job);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct FailingSpawner;
+
+impl Spawner for FailingSpawner {
+    fn spawn(&self, job: Job) -> io::Result<()> {
+        drop(job);
+        Err(io::Error::other("no threads left"))
+    }
+}
+
+fn settings(root: &Path, names: &str) -> Settings {
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = root.display().to_string();
+    *draft.exclude_names_mut() = names.to_owned();
+    draft.parse().expect("valid")
+}
+
+fn store_with(dir: &Path, settings: &Settings) -> SettingsStore {
+    let store = SettingsStore::in_dir(&dir.join("appdata"));
+    store.save(settings).expect("saves");
+    store
+}
+
+fn names(controller: &Controller) -> Vec<String> {
+    let results = controller.results();
+    let mut names: Vec<String> =
+        results.rows().iter().map(|&id| results.catalog().index().name(id).to_owned()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_configured_roots_are_scanned_on_start() {
+    let data = tree(&["files/a.txt", "files/skip.tmp"]);
+    let store = store_with(data.path(), &settings(&data.path().join("files"), "*.tmp"));
+    let mut controller = Controller::new(store, Box::new(InlineSpawner), MAX_NAME_BYTES);
+    assert_eq!(controller.scanned(), Some(1));
+    controller.poll();
+    assert_eq!(controller.scanned(), None);
+    assert_eq!(
+        names(&controller),
+        [data.path().join("files").display().to_string(), "a.txt".to_owned()]
+    );
+    assert_eq!(controller.unreadable().len(), 0);
+    assert_eq!(controller.message(), None);
+    controller.poll();
+    assert_eq!(names(&controller).len(), 2);
+}
+
+#[test]
+fn applied_settings_are_saved_and_rescanned() {
+    let data = tree(&["files/a.txt", "files/b.log"]);
+    let root = data.path().join("files");
+    let store = store_with(data.path(), &settings(&root, ""));
+    let mut controller = Controller::new(store.clone(), Box::new(InlineSpawner), MAX_NAME_BYTES);
+    controller.poll();
+    controller.results_mut().set_query("a");
+    let updated = settings(&root, "*.log");
+    controller.apply_settings(updated.clone()).expect("applies");
+    controller.poll();
+    assert_eq!(controller.settings(), &updated);
+    assert_eq!(store.load().expect("loads"), updated);
+    assert_eq!(names(&controller), [root.display().to_string(), "a.txt".to_owned()]);
+}
+
+#[test]
+fn settings_that_cannot_be_saved_are_not_applied() {
+    let data = tree(&["files/a.txt", "appdata"]);
+    let store = SettingsStore::in_dir(&data.path().join("appdata").join("everything"));
+    let first = settings(&data.path().join("files"), "");
+    let mut controller = Controller::new(store, Box::new(HeldSpawner::default()), MAX_NAME_BYTES);
+    assert!(controller.apply_settings(first).is_err());
+    assert_eq!(controller.settings(), &Settings::default());
+}
+
+#[test]
+fn a_running_scan_reports_progress_until_its_result_arrives() {
+    let data = tree(&["files/a.txt"]);
+    let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
+    let spawner = HeldSpawner::default();
+    let mut controller = Controller::new(store, Box::new(spawner), MAX_NAME_BYTES);
+    controller.poll();
+    assert_eq!(controller.scanned(), Some(0));
+    assert_eq!(names(&controller).len(), 0);
+}
+
+#[test]
+fn a_scan_that_cannot_start_or_dies_says_so() {
+    let data = tree(&["files/"]);
+    let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
+    let failing = Controller::new(store.clone(), Box::new(FailingSpawner), MAX_NAME_BYTES);
+    assert_eq!(failing.message(), Some("could not start the scan: no threads left"));
+    assert_eq!(failing.scanned(), None);
+    let mut dropped = Controller::new(store, Box::new(DroppingSpawner), MAX_NAME_BYTES);
+    dropped.poll();
+    assert_eq!(dropped.message(), Some("the scan stopped unexpectedly; change a setting to retry"));
+    assert_eq!(dropped.scanned(), None);
+}
+
+#[test]
+fn a_full_index_is_reported_instead_of_partial_results() {
+    let data = tree(&["files/a-long-enough-name.txt"]);
+    let store = store_with(data.path(), &settings(&data.path().join("files"), ""));
+    let mut controller = Controller::new(store, Box::new(InlineSpawner), 8);
+    controller.poll();
+    assert!(controller.message().is_some_and(|message| message.starts_with("the index is full")));
+    assert_eq!(names(&controller).len(), 0);
+}
+
+#[test]
+fn broken_settings_files_are_reported_and_defaults_used() {
+    let data = tree(&["appdata/settings.toml"]);
+    let store = SettingsStore::in_dir(&data.path().join("appdata"));
+    let controller = Controller::new(store, Box::new(HeldSpawner::default()), MAX_NAME_BYTES);
+    assert!(controller.message().is_some_and(|message| message.contains("fix or delete it")));
+    assert_eq!(controller.settings(), &Settings::default());
+}
+
+#[test]
+fn invalid_patterns_in_the_file_stop_the_scan_with_a_message() {
+    let data = tree(&[]);
+    write_tree(data.path(), &["appdata/"]);
+    let path = data.path().join("appdata").join("settings.toml");
+    let mut file = fs::File::create(path).expect("create");
+    io::Write::write_all(&mut file, b"exclude_names = [\"[\"]\n").expect("write");
+    let store = SettingsStore::in_dir(&data.path().join("appdata"));
+    let controller = Controller::new(store, Box::new(InlineSpawner), MAX_NAME_BYTES);
+    assert!(controller.message().is_some_and(|message| message.starts_with("invalid pattern")));
+    assert_eq!(controller.scanned(), None);
+}
+
+#[test]
+fn a_newer_scan_replaces_one_still_running() {
+    let data = tree(&["files/a.txt", "files/b.log"]);
+    let root = data.path().join("files");
+    let store = store_with(data.path(), &settings(&root, ""));
+    let spawner = HeldSpawner::default();
+    let mut controller = Controller::new(store, Box::new(spawner.clone()), MAX_NAME_BYTES);
+    controller.apply_settings(settings(&root, "*.log")).expect("applies");
+    spawner.run_all();
+    controller.poll();
+    assert_eq!(names(&controller), [root.display().to_string(), "a.txt".to_owned()]);
+}
+
+#[test]
+fn the_thread_spawner_runs_jobs_on_another_thread() {
+    let (sender, receiver) = mpsc::channel();
+    let caller = thread::current().id();
+    ThreadSpawner
+        .spawn(Box::new(move || {
+            let _sent = sender.send(thread::current().id());
+        }))
+        .expect("spawns");
+    let worker = receiver.recv_timeout(Duration::from_secs(10)).expect("the job ran");
+    assert_ne!(worker, caller);
+}
+
+#[test]
+fn changing_only_the_theme_saves_without_rescanning() {
+    let data = tree(&["files/a.txt"]);
+    let root = data.path().join("files");
+    let store = store_with(data.path(), &settings(&root, ""));
+    let spawner = HeldSpawner::default();
+    let mut controller = Controller::new(store.clone(), Box::new(spawner.clone()), MAX_NAME_BYTES);
+    let mut draft = SettingsDraft::new(controller.settings());
+    *draft.theme_mut() = Theme::Dark;
+    controller.apply_settings(draft.parse().expect("valid")).expect("applies");
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)");
+    assert_eq!(store.load().expect("loads").theme(), Theme::Dark);
+    controller.apply_settings(settings(&root, "*.log")).expect("applies");
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(2 jobs)");
+}

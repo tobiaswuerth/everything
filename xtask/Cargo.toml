@@ -1,0 +1,20 @@
+[package]
+name = "xtask"
+description = "Project gate: runs every check and fails if any fails"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+proc-macro2 = { version = "1.0.106", features = ["span-locations"] }
+quote = "1.0.40"
+syn = { version = "2.0.110", features = ["full", "visit"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
