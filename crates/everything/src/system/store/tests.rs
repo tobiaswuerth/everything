@@ -1,6 +1,8 @@
 use std::fs;
 
-use super::SettingsStore;
+use super::{LayoutStore, SettingsStore};
+use crate::domain::layout::{Layout, Side};
+use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::test_support::{tree, write_file};
 
@@ -137,4 +139,31 @@ fn a_file_changed_since_it_was_loaded_is_not_overwritten() {
     let error = store.save(&custom(), &Settings::default()).expect_err("changed").to_string();
     assert!(error.contains("settings.toml was changed by another program"), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), b"theme = \"dark\"\n");
+}
+
+#[test]
+fn a_saved_layout_loads_back_and_a_missing_one_is_the_default() {
+    let dir = tree(&[]);
+    let store = LayoutStore::in_dir(dir.path());
+    assert_eq!(store.load().expect("default"), Layout::default());
+    let mut layout = Layout::default();
+    layout.toggle(Column::Path);
+    layout.set_width(Column::Name, 321.5);
+    layout.shift(Column::Size, Side::Left);
+    store.save(&layout).expect("saves");
+    assert_eq!(store.load().expect("loads"), layout);
+}
+
+#[test]
+fn a_partial_layout_file_is_completed_and_a_damaged_one_reported() {
+    let dir = tree(&[]);
+    let store = LayoutStore::in_dir(dir.path());
+    let path = dir.path().join("layout.toml");
+    write_file(&path, b"[[columns]]\ncolumn = \"size\"\nvisible = true\nwidth = 99.0\n");
+    let order: Vec<Column> =
+        store.load().expect("loads").visible().map(|(column, _)| column).collect();
+    assert_eq!(order, [Column::Size, Column::Name, Column::Path, Column::Modified]);
+    write_file(&path, b"columns = 5\n");
+    let error = store.load().expect_err("damaged").to_string();
+    assert!(error.contains("layout.toml is not valid; fix or delete it"), "{error}");
 }

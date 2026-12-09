@@ -1,4 +1,5 @@
 mod settings;
+mod table;
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ use crate::app::controller::Spawner;
 use crate::app::format::Formatter;
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{Settings, SettingsDraft};
-use crate::system::store::SettingsStore;
+use crate::system::store::{LayoutStore, SettingsStore};
 use crate::test_support::{HeldSpawner, InlineSpawner, tree};
 
 fn store(dir: &Path) -> SettingsStore {
@@ -38,7 +39,8 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
 
 fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
     let controller = Controller::new(store(dir), spawner, MAX_NAME_BYTES);
-    EverythingApp::new(controller, Formatter::utc(), start)
+    let layouts = LayoutStore::in_dir(&dir.join("appdata"));
+    EverythingApp::new(controller, layouts, Formatter::utc(), start)
 }
 
 fn open_started(
@@ -153,13 +155,17 @@ fn clicking_a_header_sorts_and_clicking_again_reverses() {
     let mut harness = open(dir.path());
     let files = ["Report.txt", "report-old.txt", "song.mp3"];
     assert_eq!(row_order(&harness, &files), ["report-old.txt", "Report.txt", "song.mp3"]);
-    harness.get_by_label("Size").click();
+    harness.get_by_role_and_label(Role::ColumnHeader, "Size").click();
     settle(&mut harness);
-    assert!(visible(&harness, "Size ^"));
+    assert!(
+        harness.query_by_role_and_label(Role::ColumnHeader, "Size, sorted ascending").is_some()
+    );
     assert_eq!(row_order(&harness, &files), ["song.mp3", "Report.txt", "report-old.txt"]);
-    harness.get_by_label("Size ^").click();
+    harness.get_by_role_and_label(Role::ColumnHeader, "Size, sorted ascending").click();
     settle(&mut harness);
-    assert!(visible(&harness, "Size v"));
+    assert!(
+        harness.query_by_role_and_label(Role::ColumnHeader, "Size, sorted descending").is_some()
+    );
     assert_eq!(row_order(&harness, &files), ["report-old.txt", "Report.txt", "song.mp3"]);
 }
 

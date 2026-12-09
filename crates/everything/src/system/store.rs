@@ -5,12 +5,17 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::domain::layout::Layout;
 use crate::domain::settings::Settings;
 
 #[cfg(test)]
 mod tests;
 
-const FILE_NAME: &str = "settings.toml";
+const LAYOUT_FILE: &str = "layout.toml";
+const SETTINGS_FILE: &str = "settings.toml";
 
 #[derive(Debug)]
 pub(crate) enum StoreError {
@@ -43,24 +48,27 @@ impl fmt::Display for StoreError {
 impl Error for StoreError {}
 
 #[derive(Clone, Debug)]
-pub(crate) struct SettingsStore {
+struct TomlFile {
     dir: PathBuf,
     path: PathBuf,
 }
 
-impl SettingsStore {
-    pub(crate) fn in_dir(dir: &Path) -> Self {
-        Self { dir: dir.to_path_buf(), path: dir.join(FILE_NAME) }
+impl TomlFile {
+    fn in_dir(dir: &Path, name: &str) -> Self {
+        Self { dir: dir.to_path_buf(), path: dir.join(name) }
     }
 
     fn io_error(&self, source: io::Error) -> StoreError {
         StoreError::Io { path: self.path.clone(), source }
     }
 
-    pub(crate) fn load(&self) -> Result<Settings, StoreError> {
+    fn load<T>(&self) -> Result<T, StoreError>
+    where
+        T: DeserializeOwned + Default,
+    {
         let text = match fs::read_to_string(&self.path) {
             Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
             Err(source) => return Err(self.io_error(source)),
         };
         toml::from_str(&text).map_err(|error| StoreError::Parse {
@@ -69,16 +77,18 @@ impl SettingsStore {
         })
     }
 
-    pub(crate) fn save(&self, expected: &Settings, settings: &Settings) -> Result<(), StoreError> {
-        let current = self.load()?;
-        if current != *expected {
-            return Err(StoreError::Changed { current, path: self.path.clone() });
-        }
-        self.write(settings).map_err(|source| self.io_error(source))
+    fn write<T>(&self, value: &T) -> Result<(), StoreError>
+    where
+        T: Serialize,
+    {
+        self.write_text(value).map_err(|source| self.io_error(source))
     }
 
-    fn write(&self, settings: &Settings) -> io::Result<()> {
-        let text = toml::to_string(settings).map_err(io::Error::other)?;
+    fn write_text<T>(&self, value: &T) -> io::Result<()>
+    where
+        T: Serialize,
+    {
+        let text = toml::to_string(value).map_err(io::Error::other)?;
         fs::create_dir_all(&self.dir)?;
         let temporary = self.path.with_extension(format!("toml.{}.tmp", process::id()));
         write_synced(&temporary, text.as_bytes())
@@ -87,6 +97,47 @@ impl SettingsStore {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct SettingsStore {
+    file: TomlFile,
+}
+
+impl SettingsStore {
+    pub(crate) fn in_dir(dir: &Path) -> Self {
+        Self { file: TomlFile::in_dir(dir, SETTINGS_FILE) }
+    }
+
+    pub(crate) fn load(&self) -> Result<Settings, StoreError> {
+        self.file.load()
+    }
+
+    pub(crate) fn save(&self, expected: &Settings, settings: &Settings) -> Result<(), StoreError> {
+        let current: Settings = self.file.load()?;
+        if current != *expected {
+            return Err(StoreError::Changed { current, path: self.file.path.clone() });
+        }
+        self.file.write(settings)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LayoutStore {
+    file: TomlFile,
+}
+
+impl LayoutStore {
+    pub(crate) fn in_dir(dir: &Path) -> Self {
+        Self { file: TomlFile::in_dir(dir, LAYOUT_FILE) }
+    }
+
+    pub(crate) fn load(&self) -> Result<Layout, StoreError> {
+        self.file.load::<Layout>().map(Layout::normalized)
+    }
+
+    pub(crate) fn save(&self, layout: &Layout) -> Result<(), StoreError> {
+        self.file.write(layout)
+    }
+}
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(bytes)?;

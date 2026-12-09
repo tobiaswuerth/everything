@@ -1,29 +1,27 @@
+mod table;
+
 use core::time::Duration;
+use std::path::Path;
 
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
-use eframe::egui::{
-    self, Align, CentralPanel, Context, Layout, Panel, ScrollArea, TextEdit, Ui, ViewportCommand,
-};
-use egui_extras::{Column as Width, TableBuilder, TableRow};
+use eframe::egui::{self, CentralPanel, Context, Panel, ScrollArea, TextEdit, Ui, ViewportCommand};
 
 use super::cli::Start;
 use super::controller::{Controller, ThreadSpawner};
-use super::format::{Formatter, count, size};
+use super::format::{Formatter, count};
 use crate::domain::index::MAX_NAME_BYTES;
-use crate::domain::order::{Column, Direction};
+use crate::domain::layout::Layout;
 use crate::domain::settings::{SettingsDraft, Theme};
-use crate::system::store::{SettingsStore, StoreError};
+use crate::system::store::{LayoutStore, SettingsStore, StoreError};
 
 #[cfg(test)]
 mod tests;
 
 const APP_NAME: &str = "everything";
 const FIELD_HEIGHT: f32 = 110.0;
-const HEADER_HEIGHT: f32 = 22.0;
 const MAX_LISTED_UNREADABLE: usize = 20;
 const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
-const ROW_HEIGHT: f32 = 18.0;
 const SCAN_REPAINT: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,50 +48,48 @@ pub(crate) struct EverythingApp {
     controller: Controller,
     draft: Option<Draft>,
     formatter: Formatter,
+    layout: Layout,
+    layout_store: LayoutStore,
+    notice: Option<String>,
     query: String,
+    saved_layout: Layout,
     startup: Startup,
 }
 
 impl EverythingApp {
-    pub(crate) const fn new(controller: Controller, formatter: Formatter, start: Start) -> Self {
+    pub(crate) fn new(
+        controller: Controller,
+        layout_store: LayoutStore,
+        formatter: Formatter,
+        start: Start,
+    ) -> Self {
         let startup = match start {
             Start::Minimized => Startup::FirstFrame,
             Start::Hidden | Start::Normal => Startup::Shown,
         };
-        Self { controller, draft: None, formatter, query: String::new(), startup }
+        let (layout, notice) = match layout_store.load() {
+            Ok(layout) => (layout, None),
+            Err(error) => (Layout::default(), Some(error.to_string())),
+        };
+        Self {
+            controller,
+            draft: None,
+            formatter,
+            saved_layout: layout.clone(),
+            layout,
+            layout_store,
+            notice,
+            query: String::new(),
+            startup,
+        }
     }
 
-    fn results_table(&mut self, ui: &mut Ui) {
-        let (sorted_by, direction) = self.controller.results().sort();
-        let mut clicked = None;
-        let results = self.controller.results();
-        let index = results.catalog().index();
-        let rows = results.rows();
-        let formatter = &self.formatter;
-        let _: ScrollAreaOutput<()> = TableBuilder::new(ui)
-            .striped(true)
-            .resizable(true)
-            .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Width::initial(260.0).at_least(60.0))
-            .column(Width::initial(380.0).at_least(60.0))
-            .column(Width::initial(100.0).at_least(40.0))
-            .column(Width::remainder().at_least(120.0))
-            .header(HEADER_HEIGHT, |mut header| {
-                clicked = header_row(&mut header, sorted_by, direction);
-            })
-            .body(|body| {
-                body.rows(ROW_HEIGHT, rows.len(), |mut row| {
-                    let Some(&id) = rows.get(row.index()) else { return };
-                    let meta = index.meta(id);
-                    text_cell(&mut row, index.name(id));
-                    text_cell(&mut row, &index.folder(id));
-                    text_cell(&mut row, &size(meta));
-                    text_cell(&mut row, &formatter.modified(meta));
-                });
-            });
-        if let Some(column) = clicked {
-            self.controller.results_mut().sort_by(column);
+    fn persist_layout(&mut self, context: &Context) {
+        if self.layout == self.saved_layout || context.input(|input| input.pointer.any_down()) {
+            return;
         }
+        self.notice = self.layout_store.save(&self.layout).err().map(|error| error.to_string());
+        self.saved_layout = self.layout.clone();
     }
 
     fn search_bar(&mut self, ui: &mut Ui) {
@@ -168,6 +164,7 @@ impl EverythingApp {
             parts.push(format!("{} not readable", count(unreadable.len())));
         }
         parts.extend(self.controller.message().map(clipped));
+        parts.extend(self.notice.as_deref().map(clipped));
         let listed: Vec<&str> =
             unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
         let label = ui.label(parts.join(" | "));
@@ -197,7 +194,15 @@ impl eframe::App for EverythingApp {
         }
         drop(Panel::top("search").show(ui, |top| top.horizontal(|row| self.search_bar(row))));
         drop(Panel::bottom("status").show(ui, |bottom| self.status_bar(bottom)));
-        drop(CentralPanel::default().show(ui, |central| self.results_table(central)));
+        let sorted = CentralPanel::default()
+            .show(ui, |central| {
+                table::show(central, self.controller.results(), &mut self.layout, &self.formatter)
+            })
+            .inner;
+        if let Some(column) = sorted {
+            self.controller.results_mut().sort_by(column);
+        }
+        self.persist_layout(&ui.ctx().clone());
         self.settings_window(&ui.ctx().clone());
     }
 }
@@ -233,31 +238,6 @@ fn edit_lines(ui: &mut Ui, label: &str, text: &mut String) {
         });
 }
 
-fn header_row(
-    header: &mut TableRow<'_, '_>,
-    sorted_by: Column,
-    direction: Direction,
-) -> Option<Column> {
-    let mut clicked = None;
-    for column in Column::ALL {
-        drop(header.col(|cell| {
-            if cell.button(header_label(column, sorted_by, direction)).clicked() {
-                clicked = Some(column);
-            }
-        }));
-    }
-    clicked
-}
-
-fn header_label(column: Column, sorted_by: Column, direction: Direction) -> String {
-    let mark = match direction {
-        _ if column != sorted_by => "",
-        Direction::Ascending => " ^",
-        Direction::Descending => " v",
-    };
-    format!("{}{mark}", column.label())
-}
-
 fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
     match start {
         Start::Normal => viewport,
@@ -281,7 +261,9 @@ fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
     draft.error.is_none()
 }
 
-pub(crate) fn launch(store: SettingsStore, start: Start) -> eframe::Result {
+pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
+    let store = SettingsStore::in_dir(dir);
+    let layout_store = LayoutStore::in_dir(dir);
     let viewport = placed(
         egui::ViewportBuilder::default().with_title(APP_NAME).with_inner_size([960.0, 600.0]),
         start,
@@ -292,7 +274,7 @@ pub(crate) fn launch(store: SettingsStore, start: Start) -> eframe::Result {
         options,
         Box::new(move |_creation| {
             let controller = Controller::new(store, Box::new(ThreadSpawner), MAX_NAME_BYTES);
-            Ok(Box::new(EverythingApp::new(controller, Formatter::system(), start)))
+            Ok(Box::new(EverythingApp::new(controller, layout_store, Formatter::system(), start)))
         }),
     )
 }
@@ -301,10 +283,4 @@ fn theme_choice(ui: &mut Ui, theme: &mut Theme) {
     drop(ui.label("Theme"));
     drop(ui.radio_value(theme, Theme::Light, "Light"));
     drop(ui.radio_value(theme, Theme::Dark, "Dark"));
-}
-
-fn text_cell(row: &mut TableRow<'_, '_>, text: &str) {
-    drop(row.col(|cell| {
-        drop(cell.label(text));
-    }));
 }

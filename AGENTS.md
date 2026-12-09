@@ -23,6 +23,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 
 - Data folder `%APPDATA%\everything-index` (or `everything-index-<suffix>` when that name holds someone else's files): chosen and created by `system/data_dir.rs`, which marks it with `.everything-index` and finds it again by that marker. Never deleted by the app.
 - `settings.toml` in the data folder: written only by `system/store.rs` (atomically: temporary file, then rename). Never deleted by the app; the user deletes it to reset settings.
+- `layout.toml` in the data folder: column order, visibility and widths, written only by `system/store.rs` (atomically) when they change. Never deleted by the app; deleting it resets the columns.
 - The gate writes only below `target/` (`target/gate`, `target/coverage`), recreated on every run.
 
 ## Dependencies

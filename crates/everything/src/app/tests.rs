@@ -3,12 +3,11 @@ use core::error::Error;
 use core::iter;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use super::cli::Start;
 use super::{Outputs, run};
-use crate::system::store::SettingsStore;
 use crate::test_support::write_file;
 
 struct Closed;
@@ -32,8 +31,8 @@ struct Run {
 
 fn start(arguments: &[&str], dir: Option<&str>, result: &Result<(), &str>) -> Run {
     let launched = RefCell::new(Vec::new());
-    let launch = |store: SettingsStore, start: Start| {
-        launched.borrow_mut().push(format!("{store:?} {start:?}"));
+    let launch = |data: &Path, start: Start| {
+        launched.borrow_mut().push(format!("{} {start:?}", data.display()));
         result.map_err(Box::<dyn Error>::from)
     };
     let (mut output, mut error) = (Vec::new(), Vec::new());
@@ -110,7 +109,7 @@ fn help_version_and_bad_arguments_print_and_exit_accordingly() {
 
 #[test]
 fn closed_output_streams_turn_into_failure() {
-    let launch = |_store: SettingsStore, _start: Start| Ok(());
+    let launch = |_dir: &Path, _start: Start| Ok(());
     let (mut closed_out, mut closed_err) = (Closed, Closed);
     let mut outputs = Outputs::new(&mut closed_out, &mut closed_err);
     let help =

@@ -12,7 +12,7 @@ Instant file name search for Windows that needs no administrator rights. It inde
 ## Features
 
 - **Search as you type**: case-insensitive substring match on names. Space-separated terms must all match (`report 2024`). A term containing `\` or `/` matches against the full path (`docs\rep`).
-- **Sortable columns**: Name, Path, Size, Date Modified. Click a header to sort, click again to reverse. Every sort order is precomputed once, so results come back already sorted.
+- **Sortable columns**: Name, Path, Size, Date Modified. Click a header to sort, click again to reverse. Every sort order is precomputed once, so results come back already sorted. Right-click a header to show, hide or reorder columns; drag a column edge to resize it. Column layout and widths are kept between sessions.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Light and dark theme**, chosen in Settings.

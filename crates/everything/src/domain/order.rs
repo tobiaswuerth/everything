@@ -1,13 +1,15 @@
 use std::sync::OnceLock;
 
 use rayon::slice::ParallelSliceMut as _;
+use serde::{Deserialize, Serialize};
 
 use super::index::{EntryId, Index, Meta};
 
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Column {
     Modified,
     Name,

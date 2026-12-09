@@ -14,15 +14,13 @@ use std::process::ExitCode;
 use cli::Start;
 
 use crate::system::data_dir;
-use crate::system::store::SettingsStore;
 
 #[cfg(test)]
 mod tests;
 
 const USAGE_ERROR: u8 = 2;
 
-pub(crate) type Launch<'launch> =
-    &'launch dyn Fn(SettingsStore, Start) -> Result<(), Box<dyn Error>>;
+pub(crate) type Launch<'launch> = &'launch dyn Fn(&Path, Start) -> Result<(), Box<dyn Error>>;
 
 pub(crate) struct Outputs<'streams> {
     error: &'streams mut dyn Write,
@@ -51,8 +49,8 @@ fn prepare(appdata: &Path) -> Result<PathBuf, String> {
     })
 }
 
-pub(crate) fn launch_window(store: SettingsStore, start: Start) -> Result<(), Box<dyn Error>> {
-    ui::launch(store, start).map_err(Into::into)
+pub(crate) fn launch_window(dir: &Path, start: Start) -> Result<(), Box<dyn Error>> {
+    ui::launch(dir, start).map_err(Into::into)
 }
 
 pub(crate) fn run<I>(
@@ -70,9 +68,7 @@ where
             let outcome = appdata
                 .ok_or_else(|| "APPDATA is not set; everything keeps its settings there".to_owned())
                 .and_then(|base| prepare(&base))
-                .and_then(|dir| {
-                    launch(SettingsStore::in_dir(&dir), start).map_err(|error| error.to_string())
-                });
+                .and_then(|dir| launch(&dir, start).map_err(|error| error.to_string()));
             outcome.map_or_else(
                 |message| emit(outputs.error, &failed(message), ExitCode::FAILURE),
                 |()| ExitCode::SUCCESS,

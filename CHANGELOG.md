@@ -4,7 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Right-click a column header to show, hide, reorder or reset columns. Column order, visibility and widths are kept in `layout.toml`.
+
 ### Changed
+
+- Column headers are plain clickable labels with a sort arrow instead of buttons.
+- Columns keep their width: long names are cut off with an ellipsis (full text on hover) instead of widening the column while scrolling.
+- Sizes are right-aligned.
 
 - Sizes are shown in B, KB, MB, GB, TB or EB with three significant digits instead of always in KB.
 - Counts group thousands with an apostrophe, such as 7'170'316 objects.
