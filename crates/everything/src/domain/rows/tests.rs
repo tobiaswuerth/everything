@@ -5,7 +5,7 @@ use proptest::prelude::*;
 
 use super::{compare, sorted};
 use crate::domain::index::{EntryId, MAX_NAME_BYTES, Meta};
-use crate::domain::merge::{Renumbering, compacted, purged, updated};
+use crate::domain::merge::{MergeError, Renumbering, compacted, purged, updated};
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::search::Query;
 use crate::domain::snapshot::Snapshot;
@@ -28,19 +28,30 @@ proptest! {
         names in prop::collection::vec("[a-d]{1,2}", 1..12),
         rounds in rounds()
     ) {
-        let mut model = initial(&names);
-        let mut live = Snapshot::new(Arc::new(Catalog::new(build(&model, &root()).0)), MAX_NAME_BYTES);
-        for round in &rounds {
-            let (folders, _gone) = changed(&mut model, round);
-            live = updated(&live, relists(&live, &model, &folders)).expect("applies");
-        }
-        let (index, renumbering) = compacted(&live, MAX_NAME_BYTES).expect("fits");
-        let merged = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
-        let (clean, moves) = purged(live.clone()).expect("fits");
-        prop_assert_eq!(clean.delta().sizes(), (live.delta().sizes().0, 0), "nothing dead is kept");
-        agree(&live, &clean, &moves)?;
-        agree(&live, &merged, &renumbering)?;
+        // One worker: each case runs many tiny parallel steps, and handing each of them to a pool
+        // of many threads makes the test crawl on a busy machine.
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("a pool");
+        pool.install(|| merged_rows_agree(&names, &rounds))?;
     }
+}
+
+fn failed(error: MergeError) -> TestCaseError {
+    TestCaseError::fail(error.to_string())
+}
+
+fn merged_rows_agree(names: &[String], rounds: &[Vec<Step>]) -> Result<(), TestCaseError> {
+    let mut model = initial(names);
+    let mut live = Snapshot::new(Arc::new(Catalog::new(build(&model, &root()).0)), MAX_NAME_BYTES);
+    for round in rounds {
+        let (folders, _gone) = changed(&mut model, round);
+        live = updated(&live, relists(&live, &model, &folders)).map_err(failed)?;
+    }
+    let (index, renumbering) = compacted(&live, MAX_NAME_BYTES).map_err(failed)?;
+    let merged = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
+    let (clean, moves) = purged(live.clone()).map_err(failed)?;
+    prop_assert_eq!(clean.delta().sizes(), (live.delta().sizes().0, 0), "nothing dead is kept");
+    agree(&live, &clean, &moves)?;
+    agree(&live, &merged, &renumbering)
 }
 
 fn agree(
@@ -62,6 +73,7 @@ fn agree(
     }
     Ok(())
 }
+
 #[test]
 fn in_path_order_roots_come_first_by_name_and_folders_before_their_contents() {
     let index = index_of(&[("B", Meta::dir(0)), ("B\\inner", Meta::dir(0)), ("A", Meta::dir(0))]);

@@ -62,8 +62,10 @@ impl Watcher for NotifyWatcher {
     fn watch(&self, roots: &[PathBuf]) -> Result<Watching, String> {
         let (sender, changes) = mpsc::channel();
         let wake = self.wake.clone();
-        let mut watcher = notify::recommended_watcher(move |event| forward(&sender, &wake, event))
-            .map_err(unavailable)?;
+        let followed = roots.to_vec();
+        let mut watcher =
+            notify::recommended_watcher(move |event| forward(&sender, &wake, &followed, event))
+                .map_err(unavailable)?;
         let problems = roots
             .iter()
             .filter_map(|root| {
@@ -87,9 +89,11 @@ fn arrives(kind: EventKind) -> bool {
     }
 }
 
-fn change_of(outcome: notify::Result<Event>) -> Changes {
+fn change_of(outcome: notify::Result<Event>, roots: &[PathBuf]) -> Changes {
     match outcome {
-        Ok(event) if !event.need_rescan() => {
+        Ok(event)
+            if !event.need_rescan() && !event.paths.iter().any(|path| roots.contains(path)) =>
+        {
             let arrived = arrives(event.kind);
             let change = |path: PathBuf| {
                 if arrived { Changes::arrival(path) } else { Changes::entry(&path) }
@@ -100,8 +104,8 @@ fn change_of(outcome: notify::Result<Event>) -> Changes {
     }
 }
 
-fn forward(sender: &Sender<Changes>, wake: &Wake, event: notify::Result<Event>) {
-    let _: Option<()> = sender.send(change_of(event)).ok();
+fn forward(sender: &Sender<Changes>, wake: &Wake, roots: &[PathBuf], event: notify::Result<Event>) {
+    let _: Option<()> = sender.send(change_of(event, roots)).ok();
     wake.wake();
 }
 

@@ -5,7 +5,7 @@ use crate::ui::Start;
 #[cfg(test)]
 mod tests;
 
-pub(crate) const USAGE: &str = "Usage: everything [--minimized | --hidden | --help | --version]\n\nOpens the file search window. --minimized starts it minimized; --hidden starts it off-screen\nwithout a taskbar button, for automated checks.\n";
+pub(crate) const USAGE: &str = "Usage: everything [--minimized | --hidden | --help | --version]\n\nOpens the file search window. --minimized starts it minimized; --hidden starts it off-screen\nwithout a taskbar button or tray icon, for automated checks; closing it quits.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {

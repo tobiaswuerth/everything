@@ -20,11 +20,13 @@ pub(crate) enum Due {
 
 #[derive(Debug, Default)]
 pub(crate) struct Live {
+    began: Option<Duration>,
     complete: bool,
     feed: Option<Box<dyn Feed>>,
     pending: Changes,
     ready: Duration,
     relisting: Option<Duration>,
+    rescan_ready: Duration,
     scanned: Option<Duration>,
     since: Option<Duration>,
 }
@@ -45,19 +47,23 @@ impl Live {
         let fallback = interval.filter(|_| !self.complete);
         let periodic =
             self.scanned.zip(fallback).map(|(scanned, every)| scanned.saturating_add(every));
-        if self.pending.was_lost() || periodic.is_some_and(|due| now >= due) {
+        let lost = self.pending.was_lost().then_some(self.rescan_ready);
+        if lost.into_iter().chain(periodic).any(|due| now >= due) {
             self.scanned = Some(now);
             self.pending = Changes::default();
             self.since = None;
             return Due::Rescan;
         }
-        let relist = self.since.map(|since| since.saturating_add(QUIET).max(self.ready));
+        let relist = self
+            .since
+            .filter(|_| lost.is_none())
+            .map(|since| since.saturating_add(QUIET).max(self.ready));
         if relist.is_some_and(|due| now >= due) {
             self.since = None;
             self.relisting = Some(now);
             return Due::Relist(mem::take(&mut self.pending));
         }
-        let next = periodic.into_iter().chain(relist).min();
+        let next = periodic.into_iter().chain(relist).chain(lost).min();
         next.map_or(Due::Idle, |due| Due::Wait(due.saturating_sub(now)))
     }
 
@@ -67,6 +73,10 @@ impl Live {
         self.complete = complete;
     }
 
+    pub(crate) fn lose(&mut self) {
+        self.pending.merge(Changes::lost());
+    }
+
     fn pace(&mut self, now: Duration) {
         if let Some(started) = self.relisting.take() {
             let cost = now.saturating_sub(started).saturating_mul(2);
@@ -74,14 +84,26 @@ impl Live {
         }
     }
 
-    pub(crate) const fn scanned(&mut self, now: Duration) {
+    pub(crate) fn scanned(&mut self, now: Duration) {
+        if let Some(began) = self.began.take() {
+            let cost = now.saturating_sub(began).saturating_mul(2);
+            self.rescan_ready = now.saturating_add(cost.max(MIN_GAP));
+        }
         self.scanned = Some(now);
     }
 
     pub(crate) fn unfollow(&mut self) {
+        self.began = None;
         self.complete = false;
         self.feed = None;
         self.pending = Changes::default();
         self.since = None;
+    }
+
+    pub(crate) fn wait(&mut self, now: Duration, scanning: bool) {
+        self.collect(now);
+        if scanning {
+            let _began: &mut Duration = self.began.get_or_insert(now);
+        }
     }
 }

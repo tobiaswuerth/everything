@@ -1,11 +1,37 @@
+use std::env;
 use std::os::windows::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
 use tempfile::TempDir;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Debug)]
+pub(crate) struct Locked {
+    path: PathBuf,
+    user: String,
+}
+
+impl Locked {
+    fn icacls(path: &Path, arguments: &[&str]) {
+        let status = hidden("icacls").arg(path).args(arguments).output().expect("icacls runs");
+        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stdout));
+    }
+
+    pub(crate) fn new(path: &Path) -> Self {
+        let user = env::var("USERNAME").expect("Windows sets USERNAME");
+        Self::icacls(path, &["/deny", &format!("{user}:(RD)")]);
+        Self { path: path.to_path_buf(), user }
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        Self::icacls(&self.path, &["/remove:d", &self.user]);
+    }
+}
 
 pub(crate) fn hidden(program: &str) -> Command {
     let mut command = Command::new(program);

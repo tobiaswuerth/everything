@@ -14,6 +14,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 - Branch coverage is not measured: it needs a nightly toolchain.
 - Duplicate crate versions (owner decision 2026-12-09): clippy's `multiple_crate_versions` is off because it cannot be limited to Windows; cargo-deny fails on any duplicate in the Windows build except the five upstream ones listed in `deny.toml`.
 - Live updates (owner decision 2026-12-09): a directory watcher (notify, ReadDirectoryChangesW) for every user instead of the NTFS USN journal, whose reader needs administrator rights and so could never be covered by the gate, which runs without them. CC0-1.0, notify's license, is allowed in `deny.toml` for it.
+- Merging (owner decision 2026-12-09): `main` is protected. Changes land through a pull request whose `gate` check passed on a branch that is up to date with `main`; this binds administrators too, and force pushes and deleting `main` are blocked.
 - Lints switched off in `Cargo.toml`, `clippy.toml` and `.github/zizmor.yml` each contradict a kept lint or a rule of the owner; the reason is next to each.
 
 ## Layers
@@ -26,6 +27,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 - `settings.toml` in the data folder: written only by `system/store.rs` (atomically: temporary file, then rename). Never deleted by the app; the user deletes it to reset settings.
 - `layout.toml` in the data folder: column order, visibility and widths, written only by `system/store.rs` (atomically) when they change. Never deleted by the app; deleting it resets the columns.
 - `index.bin` in the data folder: the last scan's index (names, sizes, dates, unreadable folders) with a format version and the scan settings it was made for, written only by `system/cache.rs` (atomically) after each completed scan and read at startup. Never deleted by the app; a file of another version or for other settings is ignored and replaced by the next scan.
+- `<file>.<process id>.<n>.tmp` beside `settings.toml`, `layout.toml` and `index.bin`: the temporary file of an atomic write, renamed into place by `system/atomic.rs`. One is left behind only when the app is killed mid-write; the next write of that file deletes leftovers of other processes.
 - The gate writes only below `target/` (`target/gate`, `target/coverage`), recreated on every run.
 
 ## Dependencies
@@ -40,4 +42,4 @@ $env:RUSTC_BOOTSTRAP = '1'; cargo generate-lockfile -Zunstable-options --publish
 
 ## Releases
 
-Bump `version` in the workspace `Cargo.toml` and add its section to `CHANGELOG.md`, then push a tag `v<version>`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.
+Bump `version` in the workspace `Cargo.toml` and add its section to `CHANGELOG.md` in a pull request. Once it is merged, push a tag `v<version>` on that commit of `main`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.

@@ -108,23 +108,9 @@ struct Walker<'scan> {
 impl<'scan> Walker<'scan> {
     fn child(&'scan self, scope: &rayon::Scope<'scan>, entry: &DirEntry) -> Option<Child> {
         let (name, path) = admitted(self.rules, entry)?;
-        let metadata = self.readable(entry.metadata(), &path)?;
+        let metadata = readable(&self.unreadable, entry.metadata(), &path)?;
         let dir_key = metadata.is_dir().then(|| self.spawn(scope, path));
         Some(Child { dir_key, meta: meta_of(&metadata), name })
-    }
-
-    fn readable<T>(&self, result: io::Result<T>, path: &Path) -> Option<T> {
-        if result.is_err() {
-            self.record_unreadable(path);
-        }
-        result.ok()
-    }
-
-    fn record_unreadable(&self, path: &Path) {
-        self.unreadable
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(path.to_string_lossy().into_owned());
     }
 
     fn spawn(&'scan self, scope: &rayon::Scope<'scan>, dir: PathBuf) -> u32 {
@@ -137,9 +123,9 @@ impl<'scan> Walker<'scan> {
         if self.progress.is_cancelled() {
             return;
         }
-        let Some(entries) = self.readable(fs::read_dir(dir), dir) else { return };
+        let Some(entries) = readable(&self.unreadable, fs::read_dir(dir), dir) else { return };
         let mut children = Vec::new();
-        for found in entries.filter_map(|entry| self.readable(entry, dir)) {
+        for found in entries.filter_map(|entry| readable(&self.unreadable, entry, dir)) {
             children.extend(self.child(scope, &found));
         }
         let count = u64::try_from(children.len()).unwrap_or(u64::MAX);
@@ -196,6 +182,20 @@ fn meta_of(metadata: &Metadata) -> Meta {
     }
 }
 
+fn readable<T>(unreadable: &Mutex<Vec<String>>, result: io::Result<T>, path: &Path) -> Option<T> {
+    if result.is_err() {
+        record(unreadable, path);
+    }
+    result.ok()
+}
+
+fn record(unreadable: &Mutex<Vec<String>>, path: &Path) {
+    unreadable
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(path.to_string_lossy().into_owned());
+}
+
 fn root_name(path: &Path) -> String {
     let text = path.to_string_lossy();
     let trimmed = text.trim_end_matches(['\\', '/']);
@@ -224,7 +224,7 @@ pub(crate) fn scan(
                     meta: meta_of(&metadata),
                     name: root_name(root),
                 }),
-                Ok(_) | Err(_) => walker.record_unreadable(root),
+                Ok(_) | Err(_) => record(&walker.unreadable, root),
             }
         }
     });

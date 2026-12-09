@@ -46,14 +46,9 @@ fn invalid_patterns_are_reported_with_the_pattern() {
 
 #[test]
 fn patterns_too_large_to_compile_are_rejected() {
-    let alternatives: Vec<String> = (0..400_000_u32).map(|value| format!("x{value}")).collect();
-    let huge = format!("*{{{}}}*", alternatives.join(","));
+    let huge = format!("x{}", "?".repeat(200_000));
     let error = rules(&[&huge], &[]).expect_err("too large");
-    assert!(
-        error.starts_with("invalid pattern \"*{x0,x1,"),
-        "{}",
-        error.get(..80).unwrap_or_default()
-    );
+    assert!(error.starts_with("invalid pattern \"x???"), "{}", error.get(..80).unwrap_or_default());
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crate::domain::index::{Index, IndexBuilder, MAX_NAME_BYTES, Meta};
 use crate::domain::merge::{compacted, updated};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
-use crate::test_support::{hidden, tree, write_file};
+use crate::test_support::{Locked, hidden, tree, write_file};
 
 fn listing(index: Index, root: &Path) -> Vec<(String, Meta)> {
     relative(ScanReport::new(index, Vec::new()), root).0
@@ -29,7 +29,7 @@ fn listings(folders: &[PathBuf]) -> Changes {
 fn reported(snapshot: &Snapshot, changes: &Changes, rules: &ExcludeRules) -> Snapshot {
     let relisted =
         relist(snapshot, changes, rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
-    updated(snapshot, relisted).expect("applies")
+    updated(snapshot, relisted.into_parts().0).expect("applies")
 }
 
 fn live(snapshot: &Snapshot, changed: &[PathBuf], rules: &ExcludeRules) -> Snapshot {
@@ -84,7 +84,8 @@ fn changes_in_excluded_folders_or_outside_every_root_relist_nothing() {
     let snapshot = snapshot_of(old);
     let relisted =
         relist(&snapshot, &listings(&changed), &rules, &Progress::default(), MAX_NAME_BYTES);
-    assert_eq!(relisted.expect("relists").len(), 0);
+    let (folders, unreadable) = relisted.expect("relists").into_parts();
+    assert_eq!((folders.len(), unreadable.len()), (0, 0));
 }
 
 #[test]
@@ -102,7 +103,7 @@ fn a_folder_that_vanished_since_the_scan_is_left_to_its_parent() {
         &Progress::default(),
         MAX_NAME_BYTES,
     );
-    assert_eq!(alone.expect("relists").len(), 0);
+    assert_eq!(alone.expect("relists").into_parts().0.len(), 0);
     let index = merged(&live(&snapshot, &[root.join("gone"), root.clone()], &rules));
     assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }
@@ -116,7 +117,7 @@ fn a_cancelled_relist_stops() {
     let progress = Progress::default();
     progress.cancel();
     let outcome = relist(&snapshot_of(old), &listings(&[root]), &rules, &progress, MAX_NAME_BYTES);
-    assert_eq!(outcome.map(|relisted| relisted.len()), Err(ScanError::Cancelled));
+    assert_eq!(outcome.map(|relisted| relisted.into_parts().0.len()), Err(ScanError::Cancelled));
 }
 
 #[test]
@@ -198,6 +199,27 @@ fn folders_renamed_away_and_made_again_or_replaced_hold_what_is_on_disk_now() {
 }
 
 #[test]
+fn folders_that_cannot_be_read_are_reported_and_listed_empty_as_in_a_scan() {
+    let dir = tree(&["data/docs/a.txt", "data/old/o.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    let snapshot = snapshot_of(old);
+    write_file(&root.join("new").join("locked").join("secret.txt"), b"s");
+    let locks = [Locked::new(&root.join("new").join("locked")), Locked::new(&root.join("old"))];
+    let changes = listings(&[root.clone(), root.join("old")]);
+    let relisted = relist(&snapshot, &changes, &rules, &Progress::default(), MAX_NAME_BYTES);
+    let scanned = relative(run(slice::from_ref(&root), &rules), &root);
+    drop(locks);
+    let (folders, unreadable) = relisted.expect("relists").into_parts();
+    let index = merged(&updated(&snapshot, folders).expect("applies"));
+    assert_eq!(listing(index, &root), scanned.0);
+    let mut reported: Vec<String> = unreadable;
+    reported.sort();
+    assert_eq!(reported, scanned.1);
+}
+
+#[test]
 fn a_new_folder_inside_a_known_one_leaves_the_known_one_as_it_was() {
     let dir = tree(&["data/docs/a.txt"]);
     let root = dir.path().join("data");
@@ -213,6 +235,35 @@ fn a_new_folder_inside_a_known_one_leaves_the_known_one_as_it_was() {
         &Progress::default(),
         MAX_NAME_BYTES,
     );
-    let kinds = format!("{:?}", relisted.expect("relists"));
+    let kinds = format!("{:?}", relisted.expect("relists").into_parts().0);
     assert!(kinds.contains("Kept"), "docs is kept, not scanned again: {kinds}");
+}
+
+#[test]
+fn junctions_keep_their_identity_and_a_folder_replaced_by_one_loses_its_contents() {
+    let dir = tree(&["data/real/inner.txt", "data/swap/old.txt"]);
+    let root = dir.path().join("data");
+    junction(&root.join("link"), &root.join("real"));
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    let link = old.ids().find(|&id| old.name(id) == "link").expect("indexed");
+    fs::remove_dir_all(root.join("swap")).expect("removed");
+    junction(&root.join("swap"), &root.join("real"));
+    let next = live(&snapshot_of(old), slice::from_ref(&root), &rules);
+    assert!(next.alive(link), "the junction is the same entry");
+    assert_eq!(
+        listing(merged(&next), &root),
+        relative(run(slice::from_ref(&root), &rules), &root).0
+    );
+}
+
+#[test]
+fn exclusions_that_match_above_a_root_do_not_hide_changes_below_it() {
+    let dir = tree(&["node_modules/pkg/a.txt"]);
+    let root = dir.path().join("node_modules").join("pkg");
+    let rules = rules(&["node_modules"], &[dir.path().display().to_string()]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    write_file(&root.join("b.txt"), b"b");
+    let index = merged(&live(&snapshot_of(old), slice::from_ref(&root), &rules));
+    assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }

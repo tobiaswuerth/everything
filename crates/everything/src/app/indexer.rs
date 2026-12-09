@@ -16,7 +16,7 @@ use crate::system::scan::Progress;
 use crate::system::watch::Watcher;
 
 pub(crate) const BUSY_POLL: Duration = Duration::from_millis(100);
-const STOPPED: &str = "the scan stopped unexpectedly; change a setting to retry";
+const STOPPED: &str = "the scan stopped unexpectedly; click Rescan to try again";
 
 #[derive(Debug)]
 struct Running {
@@ -44,6 +44,9 @@ impl Indexer {
         running.scanning = scanning && !update.ends_scan();
         if scanning && running.full && update.ends_scan() {
             self.live.scanned(now);
+        }
+        if !running.full && matches!(update, Update::Failed(_)) {
+            self.live.lose();
         }
         (scanning || !update.is_saved_index()).then_some(update)
     }
@@ -164,6 +167,7 @@ impl Indexer {
         snapshot: &Arc<Snapshot>,
     ) -> Result<Option<Duration>, String> {
         if self.busy() {
+            self.live.wait(now, self.scanned().is_some());
             return Ok(Some(BUSY_POLL));
         }
         match self.live.due(now, settings.rescan_interval()) {

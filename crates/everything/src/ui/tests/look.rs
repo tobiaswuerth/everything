@@ -62,7 +62,7 @@ fn both_palettes_are_installed_and_list_text_is_not_selectable() {
 }
 
 #[test]
-fn a_font_problem_is_shown_unless_the_layout_file_already_reports_one() {
+fn a_font_problem_and_a_damaged_layout_file_are_both_reported() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let fonts = "could not read fonts: segoeui.ttf (access denied)";
@@ -74,12 +74,8 @@ fn a_font_problem_is_shown_unless_the_layout_file_already_reports_one() {
         harness
     };
     assert!(started(fonts).query_by_label_contains(fonts).is_some());
-    write_file(
-        &dir.path().join("appdata").join("layout.toml"),
-        b"columns = 5
-",
-    );
+    write_file(&dir.path().join("appdata").join("layout.toml"), b"columns = 5\n");
     let damaged = started(fonts);
     assert!(damaged.query_by_label_contains("layout.toml is not valid").is_some());
-    assert!(damaged.query_by_label_contains(fonts).is_none());
+    assert!(damaged.query_by_label_contains(fonts).is_some());
 }

@@ -130,6 +130,7 @@ impl Query {
             .collect()
     }
 }
+
 fn hits_in(names: &Names, term: &Finder<'_>, first: usize, last: usize) -> Vec<EntryId> {
     let text = names.folded_text().as_bytes();
     let end = names.folded_start(last);

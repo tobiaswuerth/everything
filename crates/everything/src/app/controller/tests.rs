@@ -169,7 +169,7 @@ fn a_scan_that_cannot_start_or_dies_says_so() {
     assert_eq!(failing.indexer().scanned(), None);
     let mut dropped = Controller::new(store, indexer(data.path(), DroppingSpawner, MAX_NAME_BYTES));
     polled(&mut dropped);
-    assert_eq!(dropped.message(), Some("the scan stopped unexpectedly; change a setting to retry"));
+    assert_eq!(dropped.message(), Some("the scan stopped unexpectedly; click Rescan to try again"));
     assert_eq!(dropped.indexer().scanned(), None);
 }
 

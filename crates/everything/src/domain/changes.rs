@@ -4,12 +4,9 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 mod tests;
 
-/// What a watcher saw since it was last asked: the folders whose listings
-/// changed, the paths that appeared in them (created or renamed into place, so
-/// a folder known at such a path now holds other contents), and whether
-/// changes were lost.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Changes {
+    // Paths created or renamed into place: a folder known at such a path holds other contents now.
     arrivals: BTreeSet<PathBuf>,
     folders: BTreeSet<PathBuf>,
     lost: bool,

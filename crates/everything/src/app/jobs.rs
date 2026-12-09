@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::thread;
 
+use rayon::ThreadPool;
+
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::Index;
@@ -23,18 +25,31 @@ pub(crate) trait Spawner: fmt::Debug {
     fn spawn(&self, job: Job) -> io::Result<()>;
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ThreadSpawner;
+// Background jobs get a pool of their own: rayon serves work from outside a pool last, so the
+// window's parallel searches would otherwise wait for a running scan.
+#[derive(Clone, Debug)]
+pub(crate) struct ThreadSpawner(Arc<ThreadPool>);
+
+impl ThreadSpawner {
+    pub(crate) fn new() -> io::Result<Self> {
+        let pool = rayon::ThreadPoolBuilder::new().build().map_err(io::Error::other)?;
+        Ok(Self(Arc::new(pool)))
+    }
+}
 
 impl Spawner for ThreadSpawner {
     fn spawn(&self, job: Job) -> io::Result<()> {
-        thread::Builder::new().name("scan".to_owned()).spawn(job).map(|_detached| ())
+        let pool = Arc::clone(&self.0);
+        thread::Builder::new()
+            .name("scan".to_owned())
+            .spawn(move || pool.install(job))
+            .map(|_detached| ())
     }
 }
 
 #[derive(Debug)]
 pub(crate) enum Update {
-    Changed { snapshot: Arc<Snapshot>, renumbering: Option<Renumbering> },
+    Changed { snapshot: Arc<Snapshot>, renumbering: Option<Renumbering>, unreadable: Vec<String> },
     Failed(String),
     Found { snapshot: Arc<Snapshot>, fresh: bool, unreadable: Vec<String> },
     Problem(String),
@@ -44,7 +59,7 @@ impl Update {
     pub(crate) const fn ends_scan(&self) -> bool {
         matches!(
             self,
-            Self::Changed { snapshot: _, renumbering: _ }
+            Self::Changed { snapshot: _, renumbering: _, unreadable: _ }
                 | Self::Failed(_)
                 | Self::Found { snapshot: _, fresh: true, unreadable: _ }
         )
@@ -117,12 +132,20 @@ pub(crate) fn relist(relisting: Relisting, progress: Arc<Progress>, sender: Send
         let Relisting { changes, limit, rules, snapshot } = relisting;
         let update = scan::relist::relist(&snapshot, &changes, &rules, &progress, limit)
             .map_err(|error| error.to_string())
-            .and_then(|fresh| {
-                merge::live(&snapshot, fresh, limit).map_err(|error| error.to_string())
+            .and_then(|found| {
+                let (folders, unreadable) = found.into_parts();
+                let merged = merge::live(&snapshot, folders, limit);
+                merged
+                    .map(|(next, renumbering)| (next, renumbering, unreadable))
+                    .map_err(|error| error.to_string())
             })
             .map_or_else(
                 |error| Update::Failed(format!("the live update failed: {error}")),
-                |(next, renumbering)| Update::Changed { snapshot: Arc::new(next), renumbering },
+                |(next, renumbering, unreadable)| Update::Changed {
+                    snapshot: Arc::new(next),
+                    renumbering,
+                    unreadable,
+                },
             );
         send(&sender, update);
     })

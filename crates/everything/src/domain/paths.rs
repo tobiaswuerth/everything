@@ -53,6 +53,7 @@ impl PathTerm {
         }
         states
     }
+
     pub(crate) fn new(needle: &[u8]) -> Self {
         let mut fallback = vec![0_u32; needle.len()];
         let mut matched = 0_u32;

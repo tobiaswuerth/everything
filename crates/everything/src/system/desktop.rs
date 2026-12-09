@@ -1,9 +1,8 @@
 use core::fmt;
-use std::io;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
+use std::{env, io};
 
 #[cfg(test)]
 mod tests;
@@ -23,20 +22,19 @@ pub(crate) struct Explorer {
 
 impl Explorer {
     pub(crate) fn new() -> Self {
-        Self { program: PathBuf::from(EXPLORER) }
+        // A bare program name would be looked up in this program's own folder first.
+        let windows = env::var_os("WINDIR").map_or_else(PathBuf::new, PathBuf::from);
+        Self { program: windows.join(EXPLORER) }
     }
 
     fn spawn(&self, argument: &str) -> io::Result<()> {
-        let mut child = Command::new(&self.program)
+        Command::new(&self.program)
             .raw_arg(argument)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
-        thread::Builder::new()
-            .name("explorer".to_owned())
-            .spawn(move || child.wait().map(drop))
+            .spawn()
             .map(drop)
     }
 }

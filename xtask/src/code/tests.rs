@@ -207,6 +207,7 @@ fn contained_libraries_stay_in_their_owning_module() {
     assert_eq!(one("crates/everything/src/app/controller.rs", local), Vec::<String>::new());
     assert_eq!(one("crates/everything/src/app/controller.rs", "use toml;\n").len(), 1);
 }
+
 #[test]
 fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
     let root = tempfile::tempdir().expect("temporary folder");

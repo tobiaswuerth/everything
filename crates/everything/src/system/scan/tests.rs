@@ -1,36 +1,11 @@
 use core::time::Duration;
-use std::env;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::{Progress, ScanError, ScanReport, root_name, scan, unix_seconds};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, MAX_NAME_BYTES, Meta};
-use crate::test_support::{hidden, tree, write_tree};
-
-struct Locked {
-    path: PathBuf,
-    user: String,
-}
-
-impl Locked {
-    fn icacls(path: &Path, arguments: &[&str]) {
-        let status = hidden("icacls").arg(path).args(arguments).output().expect("icacls runs");
-        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stdout));
-    }
-
-    fn new(path: &Path) -> Self {
-        let user = env::var("USERNAME").expect("Windows sets USERNAME");
-        Self::icacls(path, &["/deny", &format!("{user}:(RD)")]);
-        Self { path: path.to_path_buf(), user }
-    }
-}
-
-impl Drop for Locked {
-    fn drop(&mut self) {
-        Self::icacls(&self.path, &["/remove:d", &self.user]);
-    }
-}
+use crate::test_support::{Locked, hidden, tree, write_tree};
 
 pub(super) fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
     let owned: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
