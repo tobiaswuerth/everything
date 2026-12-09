@@ -1,6 +1,9 @@
 use core::time::Duration;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
+use std::sync::Barrier;
+use std::thread;
 
 use super::{LayoutStore, SettingsStore};
 use crate::domain::layout::{Layout, Side};
@@ -250,4 +253,52 @@ fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
     layout.set_width(Column::Name, 322.0);
     layout.shift(Column::Size, Side::Left);
     assert_eq!(LayoutStore::in_dir(dir.path()).load().expect("loads"), layout);
+}
+
+#[test]
+fn two_saves_started_at_once_never_both_succeed() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    let theme = |name: Theme| {
+        let mut draft = SettingsDraft::new(&Settings::default());
+        *draft.theme_mut() = name;
+        draft.parse().expect("valid")
+    };
+    for _round in 0..100_u32 {
+        store.save(&store.load().expect("loads"), &Settings::default()).expect("reset");
+        let start = Barrier::new(2);
+        let saved = thread::scope(|scope| {
+            let saving = |next: Settings| {
+                let (saver, barrier) = (&store, &start);
+                scope.spawn(move || {
+                    let _ready = barrier.wait();
+                    saver.save(&Settings::default(), &next).is_ok()
+                })
+            };
+            let (dark, light) = (saving(theme(Theme::Dark)), saving(theme(Theme::Light)));
+            [dark.join().expect("saved"), light.join().expect("saved")]
+        });
+        assert_ne!(saved, [true, true], "one of two saves from the same settings was lost");
+    }
+}
+
+#[test]
+fn a_save_while_another_instance_saves_is_refused_and_says_so() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    let held = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(dir.path().join("settings.lock"))
+        .expect("held by another instance");
+    let refused = store.save(&Settings::default(), &custom()).expect_err("busy").to_string();
+    assert!(refused.contains("is being saved by another instance; try again"), "{refused}");
+    drop(held);
+    store.save(&Settings::default(), &custom()).expect("free again");
+    fs::create_dir_all(dir.path().join("other").join("settings.lock")).expect("blocks the lock");
+    let blocked = SettingsStore::in_dir(&dir.path().join("other"));
+    let error = blocked.save(&Settings::default(), &custom()).expect_err("no lock").to_string();
+    assert!(error.starts_with("could not access") && error.contains("settings.lock"), "{error}");
 }
