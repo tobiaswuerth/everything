@@ -59,7 +59,7 @@ impl Update {
     pub(crate) const fn ends_scan(&self) -> bool {
         matches!(
             self,
-            Self::Changed { snapshot: _, renumbering: _ }
+            Self::Changed { snapshot: _, renumbering: _, unreadable: _ }
                 | Self::Failed(_)
                 | Self::Found { snapshot: _, fresh: true, unreadable: _ }
         )
@@ -132,12 +132,20 @@ pub(crate) fn relist(relisting: Relisting, progress: Arc<Progress>, sender: Send
         let Relisting { changes, limit, rules, snapshot } = relisting;
         let update = scan::relist::relist(&snapshot, &changes, &rules, &progress, limit)
             .map_err(|error| error.to_string())
-            .and_then(|fresh| {
-                merge::live(&snapshot, fresh, limit).map_err(|error| error.to_string())
+            .and_then(|found| {
+                let (folders, unreadable) = found.into_parts();
+                let merged = merge::live(&snapshot, folders, limit);
+                merged
+                    .map(|(next, renumbering)| (next, renumbering, unreadable))
+                    .map_err(|error| error.to_string())
             })
             .map_or_else(
                 |error| Update::Failed(format!("the live update failed: {error}")),
-                |(next, renumbering)| Update::Changed { snapshot: Arc::new(next), renumbering },
+                |(next, renumbering, unreadable)| Update::Changed {
+                    snapshot: Arc::new(next),
+                    renumbering,
+                    unreadable,
+                },
             );
         send(&sender, update);
     })

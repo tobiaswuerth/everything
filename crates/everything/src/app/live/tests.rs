@@ -100,3 +100,48 @@ fn following_a_new_feed_forgets_old_pending_changes() {
     live.follow(Box::new(FakeFeed::default()), true);
     assert_eq!(live.due(seconds(9), None), Due::Idle);
 }
+
+#[test]
+fn changes_seen_while_the_indexer_is_busy_count_from_when_they_were_seen() {
+    let (mut live, feed) = following(true);
+    feed.changed(&PathBuf::from("C:\\a"));
+    live.wait(seconds(1), false);
+    assert_eq!(relisted(live.due(seconds(10), None)), [PathBuf::from("C:\\a")], "quiet since 1 s");
+}
+
+#[test]
+fn changes_lost_during_a_full_scan_rescan_only_after_twice_its_duration() {
+    let (mut live, feed) = following(true);
+    live.wait(seconds(10), true);
+    feed.overflow();
+    feed.changed(&PathBuf::from("C:\\a"));
+    live.wait(seconds(40), true);
+    live.scanned(seconds(70));
+    assert_eq!(live.due(seconds(71), None), Due::Wait(seconds(119)), "60 s scan, 120 s apart");
+    assert_eq!(live.due(seconds(190), None), Due::Rescan);
+    live.scanned(seconds(200));
+    feed.overflow();
+    assert_eq!(live.due(seconds(201), None), Due::Rescan, "a scan not seen running sets no gap");
+    live.wait(seconds(300), true);
+    live.scanned(millis(300_500));
+    feed.overflow();
+    assert_eq!(live.due(seconds(301), None), Due::Wait(millis(1_500)), "at least two seconds");
+}
+
+#[test]
+fn a_lost_update_asks_for_a_full_rescan() {
+    let (mut live, _feed) = following(true);
+    live.lose();
+    assert_eq!(live.due(seconds(5), None), Due::Rescan);
+}
+
+#[test]
+fn a_scan_replaced_before_it_ended_does_not_count_toward_the_next_ones_duration() {
+    let (mut live, feed) = following(true);
+    live.wait(seconds(10), true);
+    live.follow(Box::new(feed.clone()), true);
+    live.wait(seconds(100), true);
+    live.scanned(seconds(130));
+    feed.overflow();
+    assert_eq!(live.due(seconds(131), None), Due::Wait(seconds(59)), "30 s scan, 60 s apart");
+}

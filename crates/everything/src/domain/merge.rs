@@ -171,8 +171,9 @@ fn place(
 ) -> Result<Option<EntryId>, MergeError> {
     let known =
         |id: EntryId, is_dir: bool| current.contains(&id) && next.meta(id).is_dir() == is_dir;
+    let leaf = |id: EntryId| children(next, id).is_empty();
     match child.kind {
-        Kind::File(Some(previous)) if known(previous, false) => {
+        Kind::File(Some(previous)) if known(previous, child.meta.is_dir()) && leaf(previous) => {
             set_meta(next, previous, child.meta);
             Ok(Some(previous))
         }

@@ -45,7 +45,7 @@ fn an_event_names_the_folders_whose_listings_changed() {
     let event = Event::new(EventKind::Any)
         .add_path(PathBuf::from("C:\\data\\docs\\a.txt"))
         .add_path(PathBuf::from("C:\\"));
-    let changes = change_of(Ok(event));
+    let changes = change_of(Ok(event), &[]);
     let folders: Vec<&Path> = changes.folders().collect();
     assert_eq!(folders, [Path::new("C:\\"), Path::new("C:\\data\\docs")]);
     assert!(!changes.arrived(Path::new("C:\\data\\docs\\a.txt")));
@@ -54,7 +54,7 @@ fn an_event_names_the_folders_whose_listings_changed() {
 #[test]
 fn created_and_renamed_in_folders_arrive_and_other_changes_only_name_their_folder() {
     let path = || PathBuf::from("C:\\data\\docs");
-    let event = |kind| change_of(Ok(Event::new(kind).add_path(path())));
+    let event = |kind| change_of(Ok(Event::new(kind).add_path(path())), &[]);
     let arrival = Changes::arrival(path());
     assert_eq!(event(EventKind::Create(CreateKind::Folder)), arrival);
     assert_eq!(event(EventKind::Create(CreateKind::Any)), arrival);
@@ -70,14 +70,14 @@ fn created_and_renamed_in_folders_arrive_and_other_changes_only_name_their_folde
         .add_path(PathBuf::from("C:\\data\\old"))
         .add_path(path());
     let moved = [Changes::arrival(PathBuf::from("C:\\data\\old")), arrival];
-    assert_eq!(change_of(Ok(both)), moved.into_iter().collect());
+    assert_eq!(change_of(Ok(both), &[]), moved.into_iter().collect());
 }
 
 #[test]
 fn an_overflow_or_a_watcher_error_asks_for_a_full_rescan() {
     let overflow = Event::new(EventKind::Any).set_flag(Flag::Rescan);
-    assert_eq!(change_of(Ok(overflow)), Changes::lost());
-    assert_eq!(change_of(Err(Error::generic("buffer lost"))), Changes::lost());
+    assert_eq!(change_of(Ok(overflow), &[]), Changes::lost());
+    assert_eq!(change_of(Err(Error::generic("buffer lost")), &[]), Changes::lost());
     assert_eq!(unavailable(Error::generic("no threads")), "live updates are off: no threads");
 }
 
@@ -121,4 +121,25 @@ fn a_root_that_cannot_be_watched_is_reported_and_the_others_are_still_watched() 
     write_file(&root.join("late.txt"), b"x");
     assert!(waited(feed.as_ref(), &woken, listed(&root)));
     assert!(format!("{feed:?}").contains("NotifyFeed"));
+}
+
+#[test]
+fn a_change_to_a_watched_root_itself_asks_for_a_full_rescan() {
+    let root = PathBuf::from("C:\\data");
+    let removed = |path: PathBuf| Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(path);
+    assert_eq!(change_of(Ok(removed(root.clone())), slice::from_ref(&root)), Changes::lost());
+    let inside = root.join("docs");
+    let changes = change_of(Ok(removed(inside.clone())), slice::from_ref(&root));
+    assert_eq!(changes, Changes::entry(&inside));
+}
+
+#[test]
+fn a_watched_root_that_is_deleted_asks_for_a_full_rescan() {
+    let dir = tree(&["data/docs/a.txt"]);
+    let root = dir.path().join("data");
+    let (wake, woken) = signalled();
+    let watching = NotifyWatcher::new(wake).watch(slice::from_ref(&root)).expect("watches");
+    let (feed, _problems) = watching.into_parts();
+    fs::remove_dir_all(&root).expect("deleted");
+    assert!(waited(feed.as_ref(), &woken, Changes::was_lost), "the loss is reported");
 }

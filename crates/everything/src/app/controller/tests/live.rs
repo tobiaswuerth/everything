@@ -10,7 +10,7 @@ use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::settings::{SettingsDraft, Theme};
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
-use crate::test_support::{FakeWatcher, HeldSpawner, InlineSpawner, tree, write_file};
+use crate::test_support::{FakeWatcher, HeldSpawner, InlineSpawner, Locked, tree, write_file};
 
 const BUSY: Option<Duration> = Some(Duration::from_millis(100));
 
@@ -85,6 +85,48 @@ fn roots_that_cannot_be_watched_are_reported_and_periodic_rescans_stay_on() {
     let mut controller = watching(data.path(), InlineSpawner, &watcher);
     assert_eq!(controller.poll(seconds(1)), Some(Duration::from_mins(10)));
     assert_eq!(controller.message(), Some(problem));
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_in_a_live_update_is_reported_as_unreadable() {
+    let data = tree(&["files/a.txt"]);
+    let root = data.path().join("files");
+    let watcher = FakeWatcher::default();
+    let mut controller = watching(data.path(), InlineSpawner, &watcher);
+    let _wait = controller.poll(seconds(1));
+    let locked = root.join("locked");
+    write_file(&locked.join("secret.txt"), b"s");
+    let lock = Locked::new(&locked);
+    watcher.feed().changed(&root);
+    let _first = controller.poll(seconds(2));
+    let _relisted = controller.poll(seconds(3));
+    let _applied = controller.poll(seconds(4));
+    drop(lock);
+    assert_eq!(controller.unreadable(), [locked.display().to_string()]);
+    assert!(names(&controller).contains(&"locked".to_owned()));
+    assert!(!names(&controller).contains(&"secret.txt".to_owned()));
+}
+
+#[test]
+fn a_live_update_that_fails_is_followed_by_a_full_rescan() {
+    let data = tree(&["files/a.txt"]);
+    let root = data.path().join("files");
+    let store = store_with(data.path(), &settings(&root, ""));
+    let (spawner, watcher) = (HeldSpawner::default(), FakeWatcher::default());
+    let limit = u32::try_from(root.display().to_string().len() + 8).expect("short");
+    let mut controller =
+        Controller::new(store, watched(data.path(), spawner.clone(), &watcher, limit));
+    spawner.run_all();
+    let _scanned = controller.poll(seconds(1));
+    write_file(&root.join("a-name-too-long-to-fit.txt"), b"");
+    watcher.feed().changed(&root);
+    let _first = controller.poll(seconds(2));
+    let _relisting = controller.poll(seconds(3));
+    spawner.run_all();
+    assert_eq!(controller.indexer().scanned(), None);
+    let _failed = controller.poll(seconds(4));
+    assert!(controller.message().unwrap_or_default().starts_with("the live update failed"));
+    assert_eq!(controller.indexer().scanned(), Some(0), "a full rescan runs");
 }
 
 #[test]

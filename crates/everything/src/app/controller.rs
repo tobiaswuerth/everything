@@ -64,9 +64,12 @@ impl Controller {
     pub(crate) fn poll(&mut self, now: Duration) -> Option<Duration> {
         while let Some(update) = self.indexer.next(now) {
             match update {
-                Update::Changed { snapshot, renumbering } => {
+                Update::Changed { snapshot, renumbering, unreadable } => {
                     let change = renumbering.as_ref().map_or(Change::Live, Change::Renumbered);
                     self.results.replace(snapshot, change);
+                    self.unreadable.extend(unreadable);
+                    self.unreadable.sort_unstable();
+                    self.unreadable.dedup();
                 }
                 Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
                 Update::Found { snapshot, fresh: _, unreadable } => {
