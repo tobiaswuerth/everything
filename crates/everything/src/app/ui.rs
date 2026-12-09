@@ -12,7 +12,7 @@ use super::format::{Formatter, size};
 use crate::domain::index::MAX_NAME_BYTES;
 use crate::domain::order::{Column, Direction};
 use crate::domain::settings::{SettingsDraft, Theme};
-use crate::system::store::SettingsStore;
+use crate::system::store::{SettingsStore, StoreError};
 
 #[cfg(test)]
 mod tests;
@@ -267,10 +267,17 @@ fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilde
 }
 
 fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
-    let outcome = draft.settings.parse().map_err(|error| error.to_string()).and_then(|settings| {
-        controller.apply_settings(settings).map_err(|error| error.to_string())
-    });
-    draft.error = outcome.err();
+    draft.error = match draft.settings.parse() {
+        Err(error) => Some(error.to_string()),
+        Ok(settings) => match controller.apply_settings(settings) {
+            Ok(()) => None,
+            Err(error @ StoreError::Changed { current: _, path: _ }) => {
+                draft.settings = SettingsDraft::new(controller.settings());
+                Some(format!("{error}; the fields now show its current contents"))
+            }
+            Err(error) => Some(error.to_string()),
+        },
+    };
     draft.error.is_none()
 }
 

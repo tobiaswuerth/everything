@@ -24,7 +24,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::Changed { current: _, path } => write!(
                 formatter,
-                "{} was changed by another program; open Settings again to edit its current contents",
+                "{} was changed by another program, so nothing was saved",
                 path.display()
             ),
             Self::Io { path, source } => {

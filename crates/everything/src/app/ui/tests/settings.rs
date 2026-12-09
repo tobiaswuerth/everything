@@ -122,6 +122,32 @@ fn a_settings_file_fixed_while_the_dialog_is_open_is_kept_and_used() {
 }
 
 #[test]
+fn after_a_change_by_another_program_the_dialog_shows_the_current_contents() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    harness.get_by_label("Settings").click();
+    settle(&mut harness);
+    let mut other = SettingsDraft::new(&Settings::default());
+    *other.roots_mut() = dir.path().join("data").display().to_string();
+    *other.exclude_names_mut() = "music".to_owned();
+    let theirs = other.parse().expect("valid");
+    let current = store(dir.path()).load().expect("loads");
+    store(dir.path()).save(&current, &theirs).expect("another program saves");
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert!(harness.query_by_label_contains("the fields now show its current contents").is_some());
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert!(
+        harness.query_by_label("Save").is_none(),
+        "saving the shown contents closes the dialog"
+    );
+    assert_eq!(store(dir.path()).load().expect("loads"), theirs, "their settings survive");
+    assert!(!visible(&harness, "song.mp3"));
+}
+
+#[test]
 fn an_invalid_pattern_is_shown_and_nothing_is_saved() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
