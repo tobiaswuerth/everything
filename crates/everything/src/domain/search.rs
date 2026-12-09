@@ -40,23 +40,33 @@ impl Query {
     pub(crate) fn matching(&self, snapshot: &Snapshot) -> Matches {
         let delta = snapshot.delta();
         let added = delta.added();
-        let main = self.candidates(snapshot.main().index().names());
         let fresh =
             self.candidates(added.index().names()).into_iter().map(|local| added.unified(local));
-        let (moved, kept): (Vec<EntryId>, Vec<EntryId>) =
-            self.on_paths(snapshot, main).into_iter().partition(|&id| delta.meta(id).is_some());
         let mut extra = self.on_paths(snapshot, fresh.collect());
+        if self.name_terms.is_empty() && self.path_terms.is_empty() {
+            let moved = delta
+                .moved()
+                .ones()
+                .filter_map(|slot| u32::try_from(slot).ok())
+                .map(EntryId::from_raw);
+            extra.extend(moved.filter(|&id| snapshot.alive(id)));
+            return Matches::new(None, extra);
+        }
+        let main = self.on_paths(snapshot, self.candidates(snapshot.main().index().names()));
+        let (moved, kept): (Vec<EntryId>, Vec<EntryId>) =
+            main.into_iter().partition(|id| delta.moved().contains(id.slot()));
         extra.extend(moved);
-        Matches::new(kept, extra)
+        Matches::new(Some(kept), extra)
     }
 
     fn on_paths(&self, snapshot: &Snapshot, candidates: Vec<EntryId>) -> Vec<EntryId> {
+        if self.path_terms.is_empty() {
+            return candidates.into_par_iter().filter(|&id| snapshot.alive(id)).collect();
+        }
         candidates
             .into_par_iter()
             .map_init(PathBuffer::default, |buffer, id| {
-                let accepted = snapshot.alive(id)
-                    && (self.path_terms.is_empty() || self.accepts_path(snapshot, buffer, id));
-                accepted.then_some(id)
+                (snapshot.alive(id) && self.accepts_path(snapshot, buffer, id)).then_some(id)
             })
             .flatten()
             .collect()

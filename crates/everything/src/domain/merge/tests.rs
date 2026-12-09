@@ -4,7 +4,8 @@ use alloc::sync::Arc;
 use proptest::prelude::*;
 
 use super::{
-    Fresh, Kind, MergeError, Relisted, Renumbering, compacted, needs_compaction, settled, updated,
+    Fresh, Kind, MergeError, Relisted, Renumbering, compacted, live, needs_compaction, settled,
+    updated,
 };
 use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
 use crate::domain::order::Catalog;
@@ -248,17 +249,17 @@ fn relisted_docs(count: usize) -> Snapshot {
 #[test]
 fn a_delta_is_merged_into_a_new_index_once_it_outgrows_its_share() {
     let at_limit = relisted_docs(253);
-    assert_eq!(at_limit.delta().size(), 256, "three removed, 253 added, the folder unchanged");
+    assert_eq!(at_limit.delta().sizes().0, 256, "three removed, 253 added, the folder unchanged");
     assert!(!needs_compaction(&at_limit), "a delta of 256 changes stays a delta");
     let (kept, none) = settled(at_limit, MAX_NAME_BYTES).expect("fits");
     assert!(none.is_none());
-    assert_eq!(kept.delta().size(), 256);
+    assert_eq!(kept.delta().sizes().0, 256);
     let over = relisted_docs(254);
     assert!(needs_compaction(&over));
     let docs = id(&sample(), "R\\docs");
     let (merged, renumbering) = settled(over, MAX_NAME_BYTES).expect("fits");
     assert!(renumbering.is_some_and(|moved| moved.get(docs).is_some()));
-    assert_eq!(merged.delta().size(), 0);
+    assert_eq!(merged.delta().sizes().0, 0);
     assert_eq!(merged.main().index().len(), 4 + 254, "root, docs, music, its song, and the files");
 }
 
@@ -269,7 +270,7 @@ fn a_listing_of_something_that_is_no_folder_is_ignored() {
     let start = Snapshot::new(Arc::new(Catalog::new(old.clone())), MAX_NAME_BYTES);
     let relisted = vec![Relisted::new(song, Meta::file(1, 1), vec![file("inside", 1, 1)])];
     let next = updated(&start, relisted).expect("applies");
-    assert_eq!(next.delta().size(), 0);
+    assert_eq!(next.delta().sizes().0, 0);
     assert_eq!(listing(&compacted(&next, MAX_NAME_BYTES).expect("fits").0), listing(&old));
 }
 
@@ -301,10 +302,46 @@ fn names_that_would_not_fit_the_merged_index_are_refused_right_away() {
     let start = Snapshot::new(Arc::new(Catalog::new(builder.finish())), 14);
     let long = vec![Relisted::new(top, Meta::dir(0), vec![file("abcdefgh", 1, 1)])];
     assert_eq!(
-        updated(&start, long).map(|next| next.delta().size()),
+        updated(&start, long).map(|next| next.delta().sizes().0),
         Err(MergeError::Build(BuildError::Full))
     );
     let short = updated(&start, vec![Relisted::new(top, Meta::dir(0), vec![file("a", 1, 1)])])
         .expect("fits");
     assert_eq!(compacted(&short, 14).map(|(index, _)| index.len()), Ok(2));
+}
+
+#[test]
+fn files_created_and_deleted_again_are_purged_from_the_delta() {
+    let old = sample();
+    let (docs, song) = (id(&old, "R\\docs"), id(&old, "R\\music\\song.mp3"));
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    let created: Vec<Fresh> =
+        (0..5_000_u32).map(|number| file(&format!("t{number}"), 1, 1)).collect();
+    let full = updated(&start, vec![Relisted::new(docs, Meta::dir(2), created)]).expect("applies");
+    let keep = |name: &str| Fresh::new(name, Meta::file(1, 1), Kind::File(None));
+    let emptied = vec![Relisted::new(docs, Meta::dir(2), vec![keep("stays.txt")])];
+    let (next, renumbered) = live(&full, emptied, MAX_NAME_BYTES).expect("fits");
+    let moves = renumbered.expect("purged");
+    assert_eq!(next.delta().sizes(), (4, 0), "three old entries gone, one file added");
+    assert_eq!(moves.get(song), Some(song), "indexed entries keep their ids");
+    let stays = next.delta().added().unified(EntryId::from_raw(0));
+    assert_eq!(next.path(stays), "R\\docs\\stays.txt");
+    assert_eq!(next.delta().added().index().len(), 1, "the dead entries are gone");
+    let before = full.delta().added().unified(EntryId::from_raw(0));
+    assert_eq!(moves.get(before), None, "a purged entry has no new id");
+}
+
+#[test]
+fn a_few_dead_entries_stay_until_there_are_enough_to_purge() {
+    let old = sample();
+    let docs = id(&old, "R\\docs");
+    let start = Snapshot::new(Arc::new(Catalog::new(old)), MAX_NAME_BYTES);
+    let created: Vec<Fresh> =
+        (0..100_u32).map(|number| file(&format!("t{number}"), 1, 1)).collect();
+    let full = updated(&start, vec![Relisted::new(docs, Meta::dir(2), created)]).expect("applies");
+    let (next, renumbered) =
+        live(&full, vec![Relisted::new(docs, Meta::dir(2), Vec::new())], MAX_NAME_BYTES)
+            .expect("fits");
+    assert!(renumbered.is_none());
+    assert_eq!(next.delta().sizes(), (3, 100));
 }

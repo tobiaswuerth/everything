@@ -5,7 +5,7 @@ use proptest::prelude::*;
 
 use super::{compare, sorted};
 use crate::domain::index::{EntryId, MAX_NAME_BYTES, Meta};
-use crate::domain::merge::{compacted, updated};
+use crate::domain::merge::{Renumbering, compacted, purged, updated};
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::search::Query;
 use crate::domain::snapshot::Snapshot;
@@ -36,19 +36,32 @@ proptest! {
         }
         let (index, renumbering) = compacted(&live, MAX_NAME_BYTES).expect("fits");
         let merged = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
-        for text in QUERIES {
-            for column in Column::ALL {
-                for direction in [Direction::Ascending, Direction::Descending] {
-                    let moved: Option<Vec<EntryId>> =
-                        rows(&live, text, column, direction).into_iter().map(|id| renumbering.get(id)).collect();
-                    let expected = rows(&merged, text, column, direction);
-                    prop_assert_eq!(moved, Some(expected), "{:?} {:?} {:?}", text, column, direction);
-                }
-            }
-        }
+        let (clean, moves) = purged(live.clone()).expect("fits");
+        prop_assert_eq!(clean.delta().sizes(), (live.delta().sizes().0, 0), "nothing dead is kept");
+        agree(&live, &clean, &moves)?;
+        agree(&live, &merged, &renumbering)?;
     }
 }
 
+fn agree(
+    live: &Snapshot,
+    other: &Snapshot,
+    renumbering: &Renumbering,
+) -> Result<(), TestCaseError> {
+    for text in QUERIES {
+        for column in Column::ALL {
+            for direction in [Direction::Ascending, Direction::Descending] {
+                let moved: Option<Vec<EntryId>> = rows(live, text, column, direction)
+                    .into_iter()
+                    .map(|id| renumbering.get(id))
+                    .collect();
+                let expected = rows(other, text, column, direction);
+                prop_assert_eq!(moved, Some(expected), "{:?} {:?} {:?}", text, column, direction);
+            }
+        }
+    }
+    Ok(())
+}
 #[test]
 fn in_path_order_roots_come_first_by_name_and_folders_before_their_contents() {
     let index = index_of(&[("B", Meta::dir(0)), ("B\\inner", Meta::dir(0)), ("A", Meta::dir(0))]);

@@ -12,11 +12,11 @@ mod tests;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Matches {
     extra: Vec<EntryId>,
-    main: Vec<EntryId>,
+    main: Option<Vec<EntryId>>,
 }
 
 impl Matches {
-    pub(crate) const fn new(main: Vec<EntryId>, extra: Vec<EntryId>) -> Self {
+    pub(crate) const fn new(main: Option<Vec<EntryId>>, extra: Vec<EntryId>) -> Self {
         Self { extra, main }
     }
 }
@@ -72,8 +72,13 @@ fn compare_names(snapshot: &Snapshot, left: EntryId, right: EntryId) -> Ordering
         .then(left.cmp(&right))
 }
 
-fn main_rows(snapshot: &Snapshot, matches: &[EntryId], column: Column) -> Vec<EntryId> {
+fn main_rows(snapshot: &Snapshot, found: Option<&[EntryId]>, column: Column) -> Vec<EntryId> {
     let order = snapshot.main().order(column);
+    let Some(matches) = found else {
+        let delta = snapshot.delta();
+        let shown = |id: &EntryId| !delta.is_gone(*id) && !delta.moved().contains(id.slot());
+        return order.par_iter().filter(|id| shown(id)).copied().collect();
+    };
     let mut pending = matches.iter().peekable();
     let selected: Vec<bool> =
         (0..order.len()).map(|slot| pending.next_if(|id| id.slot() == slot).is_some()).collect();
@@ -87,7 +92,7 @@ pub(crate) fn sorted(
     column: Column,
     direction: Direction,
 ) -> Vec<EntryId> {
-    let main = main_rows(snapshot, &matches.main, column);
+    let main = main_rows(snapshot, matches.main.as_deref(), column);
     let mut extra = matches.extra.clone();
     extra.sort_by(|&left, &right| compare(snapshot, column, left, right));
     let mut rows = Vec::with_capacity(main.len().saturating_add(extra.len()));

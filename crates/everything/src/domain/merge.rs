@@ -11,6 +11,7 @@ use super::snapshot::{Snapshot, children};
 mod tests;
 
 const MIN_COMPACTION: usize = 256;
+const MIN_PURGE: usize = 4_096;
 const MAIN_SHARE: usize = 64;
 const UNMAPPED: u32 = u32::MAX;
 
@@ -72,11 +73,16 @@ impl Relisted {
 }
 
 #[derive(Debug)]
-pub(crate) struct Renumbering(Vec<u32>);
+pub(crate) struct Renumbering {
+    kept_below: u32,
+    mapped: Vec<u32>,
+}
 
 impl Renumbering {
     pub(crate) fn get(&self, old: EntryId) -> Option<EntryId> {
-        lookup(&self.0, old)
+        old.raw()
+            .checked_sub(self.kept_below)
+            .map_or(Some(old), |offset| lookup(&self.mapped, EntryId::from_raw(offset)))
     }
 }
 
@@ -117,7 +123,7 @@ pub(crate) fn compacted(
         let placed = builder.push_copy(parent, source, snapshot.meta(id))?;
         mapped.get_mut(id.slot()).into_iter().for_each(|slot| *slot = placed.raw());
     }
-    Ok((builder.finish(), Renumbering(mapped)))
+    Ok((builder.finish(), Renumbering { kept_below: 0, mapped }))
 }
 
 fn graft(
@@ -154,7 +160,7 @@ pub(crate) fn live(
 
 pub(crate) fn needs_compaction(snapshot: &Snapshot) -> bool {
     let share = snapshot.main().index().len().div_euclid(MAIN_SHARE);
-    snapshot.delta().size() > share.max(MIN_COMPACTION)
+    snapshot.delta().sizes().0 > share.max(MIN_COMPACTION)
 }
 
 fn place(
@@ -193,15 +199,26 @@ fn remove_subtree(next: &mut Snapshot, top: EntryId) {
     }
 }
 
+pub(crate) fn purged(snapshot: Snapshot) -> Result<(Snapshot, Renumbering), MergeError> {
+    let (delta, mapped) = snapshot.delta().purged()?;
+    let kept_below = snapshot.delta().added().first();
+    let mut clean = snapshot;
+    *clean.delta_mut() = delta;
+    Ok((clean, Renumbering { kept_below, mapped }))
+}
+
 pub(crate) fn settled(
     next: Snapshot,
     limit: u32,
 ) -> Result<(Snapshot, Option<Renumbering>), MergeError> {
-    if !needs_compaction(&next) {
+    if needs_compaction(&next) {
+        let (index, renumbering) = compacted(&next, limit)?;
+        return Ok((Snapshot::new(Arc::new(Catalog::prepared(index)), limit), Some(renumbering)));
+    }
+    if next.delta().sizes().1 < MIN_PURGE {
         return Ok((next, None));
     }
-    let (index, renumbering) = compacted(&next, limit)?;
-    Ok((Snapshot::new(Arc::new(Catalog::prepared(index)), limit), Some(renumbering)))
+    purged(next).map(|(clean, renumbering)| (clean, Some(renumbering)))
 }
 
 fn set_meta(next: &mut Snapshot, id: EntryId, meta: Meta) {
