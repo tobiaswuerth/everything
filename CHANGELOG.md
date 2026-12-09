@@ -22,15 +22,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - Column headers are plain clickable labels with a sort arrow instead of buttons.
 - Columns keep their width: long names are cut off with an ellipsis (full text on hover) instead of widening the column while scrolling.
 - Sizes are right-aligned.
-- Sizes are shown in B, KB, MB, GB, TB or EB with three significant digits instead of always in KB.
+- Sizes are shown in B, KB, MB, GB, TB, PB or EB with three significant digits instead of always in KB.
 - Counts group thousands with an apostrophe, such as 7'170'316 objects.
+
+### Fixed
+
+- Typing a search while a scan runs no longer waits for the scan: scans run on worker threads of their own.
+- Folders to index must be full paths such as `D:\Data`. Other entries, in the dialog or in `settings.toml`, are reported instead of being scanned relative to the folder everything happened to start in.
 
 ## [0.1.0] - 2026-12-09
 
 ### Added
 
-- The index of the last scan is saved in `index.bin` and listed right away on the next start while a fresh scan updates it in the background; the status bar shows the update's progress.
-- Selectable rows (click, Ctrl+click, Shift+click) with a context menu to open an item, show it in Explorer, or copy the names or full paths of the selection. Double-click opens an item.
 - Search as you type over file and folder names: case-insensitive, every space-separated term must match, and a term containing `\` or `/` matches the full path.
 - Sortable Name, Path, Size and Date Modified columns; clicking a header again reverses the order.
 - Parallel indexing of the configured folders, or of every drive, with user rights only. Junctions are listed but not followed, and unreadable folders are counted in the status bar.

@@ -14,6 +14,7 @@ Tools the gate needs (CI installs the same versions through `.github/actions/gat
 - Branch coverage is not measured: it needs a nightly toolchain.
 - Duplicate crate versions (owner decision 2026-12-09): clippy's `multiple_crate_versions` is off because it cannot be limited to Windows; cargo-deny fails on any duplicate in the Windows build except the five upstream ones listed in `deny.toml`.
 - Live updates (owner decision 2026-12-09): a directory watcher (notify, ReadDirectoryChangesW) for every user instead of the NTFS USN journal, whose reader needs administrator rights and so could never be covered by the gate, which runs without them. CC0-1.0, notify's license, is allowed in `deny.toml` for it.
+- Merging (owner decision 2026-12-09): `main` is protected. Changes land through a pull request whose `gate` check passed on a branch that is up to date with `main`; this binds administrators too, and force pushes and deleting `main` are blocked.
 - Lints switched off in `Cargo.toml`, `clippy.toml` and `.github/zizmor.yml` each contradict a kept lint or a rule of the owner; the reason is next to each.
 
 ## Layers
@@ -41,4 +42,4 @@ $env:RUSTC_BOOTSTRAP = '1'; cargo generate-lockfile -Zunstable-options --publish
 
 ## Releases
 
-Bump `version` in the workspace `Cargo.toml` and add its section to `CHANGELOG.md`, then push a tag `v<version>`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.
+Bump `version` in the workspace `Cargo.toml` and add its section to `CHANGELOG.md` in a pull request. Once it is merged, push a tag `v<version>` on that commit of `main`. `.github/workflows/release.yml` runs the gate, zips `everything.exe` with README and LICENSE, and attaches the zip and its SHA-256 to a GitHub release.
