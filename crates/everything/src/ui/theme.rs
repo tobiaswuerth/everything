@@ -10,6 +10,8 @@ use crate::domain::settings::Theme;
 use crate::system::fonts::FontFile;
 
 const BAR_MARGIN: Margin = Margin::symmetric(8, 5);
+// No margin on the right, where the list's scroll bar meets the window's edge.
+const LIST_MARGIN: Margin = Margin { left: 8, right: 0, top: 8, bottom: 8 };
 const CONTROL_RADIUS: CornerRadius = CornerRadius::same(4);
 const MENU_RADIUS: CornerRadius = CornerRadius::same(6);
 const WINDOW_RADIUS: CornerRadius = CornerRadius::same(8);
@@ -105,6 +107,10 @@ pub(super) fn install_fonts(context: &Context, fonts: Vec<FontFile>) {
     let family = definitions.families.entry(FontFamily::Proportional).or_default();
     drop(family.splice(0..0, preferred));
     context.set_fonts(definitions);
+}
+
+pub(super) fn list(ui: &Ui) -> Frame {
+    Frame::central_panel(ui.style()).inner_margin(LIST_MARGIN)
 }
 
 pub(super) fn primary(ui: &Ui, text: &str) -> Button<'static> {

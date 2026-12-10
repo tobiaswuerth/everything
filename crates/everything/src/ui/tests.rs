@@ -3,6 +3,7 @@ mod live;
 mod look;
 mod rescan;
 mod rows;
+mod scroll;
 mod settings;
 mod table;
 mod tray;

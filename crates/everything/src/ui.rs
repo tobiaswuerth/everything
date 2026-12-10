@@ -1,5 +1,6 @@
 mod dock;
 mod format;
+mod scrubber;
 mod settings;
 mod table;
 mod theme;
@@ -270,6 +271,7 @@ impl eframe::App for EverythingApp {
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         let (sort, action) = CentralPanel::default()
+            .frame(theme::list(ui))
             .show(ui, |central| {
                 table::show(
                     central,
