@@ -36,7 +36,7 @@ fn folders_that_only_share_a_name_prefix_are_both_kept() {
 }
 
 #[test]
-fn without_configured_roots_every_present_drive_is_used() {
+fn without_configured_roots_the_fixed_drives_are_used() {
     let found = roots(&[]);
     let system_drive = env::var("SystemDrive").expect("Windows sets SystemDrive");
     assert!(found.contains(&PathBuf::from(format!("{system_drive}\\"))));

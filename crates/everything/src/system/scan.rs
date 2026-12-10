@@ -4,13 +4,14 @@ use core::error::Error;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::collections::HashMap;
-use std::fs::{self, DirEntry, Metadata};
+use std::fs::{self, Metadata};
 use std::io;
 use std::os::windows::fs::FileTypeExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::win32::{self, Entry};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, Meta, widen};
 
@@ -87,6 +88,7 @@ struct Child {
 struct Listing {
     children: Vec<Child>,
     key: u32,
+    own: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -106,11 +108,13 @@ struct Walker<'scan> {
 }
 
 impl<'scan> Walker<'scan> {
-    fn child(&'scan self, scope: &rayon::Scope<'scan>, entry: &DirEntry) -> Option<Child> {
-        let (name, path) = admitted(self.rules, entry)?;
-        let metadata = readable(&self.unreadable, entry.metadata(), &path)?;
-        let dir_key = metadata.is_dir().then(|| self.spawn(scope, path));
-        Some(Child { dir_key, meta: meta_of(&metadata), name })
+    fn child(&'scan self, scope: &rayon::Scope<'scan>, dir: &Path, entry: &Entry) -> Option<Child> {
+        let path = dir.join(entry.name());
+        if !admitted(self.rules, entry.name(), &path) {
+            return None;
+        }
+        let dir_key = is_followed(entry).then(|| self.spawn(scope, path));
+        Some(Child { dir_key, meta: listed_meta(entry), name: entry.name().to_owned() })
     }
 
     fn spawn(&'scan self, scope: &rayon::Scope<'scan>, dir: PathBuf) -> u32 {
@@ -123,30 +127,24 @@ impl<'scan> Walker<'scan> {
         if self.progress.is_cancelled() {
             return;
         }
-        let Some(entries) = readable(&self.unreadable, fs::read_dir(dir), dir) else { return };
-        let mut children = Vec::new();
-        for found in entries.filter_map(|entry| readable(&self.unreadable, entry, dir)) {
-            children.extend(self.child(scope, &found));
-        }
+        let Some(listing) = readable(&self.unreadable, win32::list(dir), dir) else { return };
+        let (own_entry, entries) = listing.into_parts();
+        let children: Vec<Child> =
+            entries.iter().filter_map(|entry| self.child(scope, dir, entry)).collect();
         let count = u64::try_from(children.len()).unwrap_or(u64::MAX);
         let _previous_total = self.progress.entries.fetch_add(count, Ordering::Relaxed);
-        self.listings
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Listing { children, key });
+        let own = own_entry.as_ref().map(Entry::modified_seconds);
+        self.listings.lock().unwrap_or_else(PoisonError::into_inner).push(Listing {
+            children,
+            key,
+            own,
+        });
     }
 }
 
-fn admitted(rules: &ExcludeRules, entry: &DirEntry) -> Option<(String, PathBuf)> {
-    let name = entry.file_name().to_string_lossy().into_owned();
-    if rules.excludes_name(&name) {
-        return None;
-    }
-    let path = entry.path();
-    if rules.has_path_rules() && rules.excludes_path(&path.to_string_lossy()) {
-        return None;
-    }
-    Some((name, path))
+fn admitted(rules: &ExcludeRules, name: &str, path: &Path) -> bool {
+    !(rules.excludes_name(name)
+        || (rules.has_path_rules() && rules.excludes_path(&path.to_string_lossy())))
 }
 
 fn assemble(
@@ -157,6 +155,8 @@ fn assemble(
 ) -> Result<Index, ScanError> {
     let mut builder = IndexBuilder::new(limit);
     let mut ids: HashMap<u32, EntryId> = HashMap::with_capacity(widen(keys));
+    let own: HashMap<u32, i64> =
+        listings.iter().filter_map(|listing| Some((listing.key, listing.own?))).collect();
     for root in roots {
         let _previous = ids.insert(root.key, builder.push(None, &root.name, root.meta)?);
     }
@@ -164,13 +164,33 @@ fn assemble(
     for listing in listings {
         let parent = ids.get(&listing.key).copied().ok_or(BuildError::UnknownParent)?;
         for child in listing.children {
-            let id = builder.push(Some(parent), &child.name, child.meta)?;
+            let own_time = child.dir_key.and_then(|key| own.get(&key).copied());
+            let id = builder.push(Some(parent), &child.name, exact(child.meta, own_time))?;
             if let Some(dir_key) = child.dir_key {
                 let _previous = ids.insert(dir_key, id);
             }
         }
     }
     Ok(builder.finish())
+}
+
+// Junctions and symbolic links are listed as what they name, but never followed.
+const fn is_followed(entry: &Entry) -> bool {
+    entry.is_directory() && !entry.is_link()
+}
+
+// A folder's date in its parent's listing is a copy that Windows refreshes only once the folder is
+// opened again; the folder's own entry, read when it is listed, holds the current date.
+fn exact(listed: Meta, own: Option<i64>) -> Meta {
+    own.map_or(listed, Meta::dir)
+}
+
+fn listed_meta(entry: &Entry) -> Meta {
+    if entry.is_directory() {
+        Meta::dir(entry.modified_seconds())
+    } else {
+        Meta::file(entry.size(), entry.modified_seconds())
+    }
 }
 
 fn meta_of(metadata: &Metadata) -> Meta {
@@ -218,7 +238,7 @@ pub(crate) fn scan(
     let mut found = Vec::new();
     rayon::scope(|scope| {
         for root in roots {
-            match fs::metadata(root) {
+            match fs::metadata(win32::verbatim(root)) {
                 Ok(metadata) if metadata.is_dir() => found.push(Root {
                     key: walker.spawn(scope, root.clone()),
                     meta: meta_of(&metadata),
@@ -241,8 +261,11 @@ pub(crate) fn scan(
 fn unix_seconds(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
+        // Whole seconds round down before 1970 too, as in directory listings.
         Err(before) => {
-            i64::try_from(before.duration().as_secs()).map_or(i64::MIN, i64::wrapping_neg)
+            let span = before.duration();
+            let seconds = span.as_secs().saturating_add(u64::from(span.subsec_nanos() > 0));
+            i64::try_from(seconds).map_or(i64::MIN, i64::wrapping_neg)
         }
     }
 }

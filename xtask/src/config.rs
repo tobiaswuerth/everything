@@ -29,14 +29,13 @@ pub(crate) const CLOCK_READS: [&str; 4] =
     ["Instant::elapsed", "Instant::now", "SystemTime::elapsed", "SystemTime::now"];
 pub(crate) const CLOCK_METHODS: [&str; 1] = ["elapsed"];
 
-pub(crate) const CONTAINED: [(&str, &str); 13] = [
+pub(crate) const CONTAINED: [(&str, &str); 12] = [
     ("eframe", "crates/everything/src/ui"),
     ("egui_extras", "crates/everything/src/ui"),
     ("egui_kittest", "crates/everything/src/ui"),
     ("globset", "crates/everything/src/domain/filter"),
     ("jiff", "crates/everything/src/ui/format"),
     ("notify", "crates/everything/src/system/watch"),
-    ("same_file", "crates/everything/src/system/watch"),
     ("windows_sys", "crates/everything/src/system/win32"),
     ("toml", "crates/everything/src/system/store"),
     ("tray_icon", "crates/everything/src/system/tray"),

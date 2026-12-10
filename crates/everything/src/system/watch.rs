@@ -1,16 +1,13 @@
 use alloc::sync::Arc;
 use core::fmt;
-use std::ffi::{OsStr, OsString};
-use std::fs::{self, DirEntry, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::SystemTime;
 
 use notify::event::{CreateKind, EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
-use same_file::Handle;
 
 use super::wake::{Doorbell, Wake};
+use super::win32;
 use crate::domain::changes::Changes;
 
 #[cfg(test)]
@@ -133,8 +130,11 @@ fn long_form(path: &Path, roots: &[PathBuf]) -> PathBuf {
     let Some((root, rest)) = below else { return path.to_path_buf() };
     let mut resolved = root.clone();
     for part in rest {
-        let long = is_alias(&part.to_string_lossy()).then(|| long_name(&resolved, part));
-        resolved.push(long.flatten().as_deref().unwrap_or(part));
+        // An alias that no longer exists names nothing left to resolve, so it stays.
+        let long = is_alias(&part.to_string_lossy())
+            .then(|| win32::long_name(&resolved.join(part)).ok())
+            .flatten();
+        resolved.push(long.as_deref().unwrap_or(part));
     }
     resolved
 }
@@ -154,26 +154,6 @@ fn is_alias(name: &str) -> bool {
         && extension.len() <= 3
         && short(stem)
         && short(extension)
-}
-
-// The file system's own alias lookup needs unsafe code, so an alias is matched to the sibling that
-// is the same file. Only siblings created at the same moment are opened to compare.
-fn long_name(folder: &Path, alias: &OsStr) -> Option<OsString> {
-    let aliased = folder.join(alias);
-    let wanted = stamp(&fs::symlink_metadata(&aliased).ok()?)?;
-    let target = Handle::from_path(&aliased).ok()?;
-    let entries = fs::read_dir(folder).ok()?.filter_map(Result::ok);
-    let same = |entry: &DirEntry| {
-        let created_together = entry.metadata().ok().and_then(|meta| stamp(&meta)) == Some(wanted);
-        created_together && Handle::from_path(entry.path()).is_ok_and(|handle| handle == target)
-    };
-    let name = entries.filter(same).map(|entry| entry.file_name()).next()?;
-    (name != alias).then_some(name)
-}
-
-fn stamp(meta: &Metadata) -> Option<(SystemTime, bool, bool)> {
-    let kind = meta.file_type();
-    Some((meta.created().ok()?, kind.is_dir(), kind.is_symlink()))
 }
 
 fn refused(root: &Path, error: &notify::Error) -> String {

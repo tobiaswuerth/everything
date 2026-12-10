@@ -1,9 +1,11 @@
 use alloc::sync::Arc;
 use core::slice;
+use core::time::Duration;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
-use super::super::tests::{relative, rules, run};
+use super::super::tests::{entry, own, relative, rules, run};
 use super::super::{Progress, ScanError, ScanReport};
 use super::{folder_path, relist};
 use crate::domain::changes::Changes;
@@ -12,7 +14,9 @@ use crate::domain::index::{Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::merge::{compacted, updated};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
-use crate::test_support::{Locked, junction, tree, write_file};
+use crate::test_support::{
+    Locked, dated_then_changed, junction, set_times, tree, verbatim, write_file,
+};
 
 fn listing(index: Index, root: &Path) -> Vec<(String, Meta)> {
     relative(ScanReport::new(index, Vec::new()), root).0
@@ -26,22 +30,7 @@ fn listings(folders: &[PathBuf]) -> Changes {
     folders.iter().cloned().map(Changes::listing).collect()
 }
 
-// Windows refreshes the copy of a folder's times in its parent's listing only once the folder is
-// opened, so a scan made right after a change may still read the old time. Opening every folder
-// first makes the relist and the scan it is compared with read the same times.
-fn settled(folder: &Path) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    for entry in entries.filter_map(Result::ok) {
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            drop(fs::metadata(entry.path()));
-            settled(&entry.path());
-        }
-    }
-}
-
 fn reported(snapshot: &Snapshot, changes: &Changes, rules: &ExcludeRules) -> Snapshot {
-    let roots = snapshot.main().index().ids().filter(|&id| snapshot.parent(id).is_none());
-    roots.for_each(|root| settled(Path::new(&folder_path(snapshot, root))));
     let relisted =
         relist(snapshot, changes, rules, &Progress::default(), NAMES_BUDGET).expect("relists");
     updated(snapshot, relisted.into_parts().0).expect("applies")
@@ -299,4 +288,35 @@ fn a_folder_whose_details_cannot_be_read_is_reported_and_left_to_its_parent() {
     let (folders, unreadable) = relisted.expect("relists").into_parts();
     assert_eq!(folders.len(), 0);
     assert_eq!(unreadable, [sub.display().to_string()]);
+}
+
+#[test]
+fn a_kept_folder_set_back_by_hand_and_a_new_folder_carry_their_current_dates() {
+    let dir = tree(&["data/a/sub/x.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    let past = UNIX_EPOCH.checked_add(Duration::from_secs(1_300_000_000)).expect("in 2011");
+    set_times(&root.join("a").join("sub"), past, past);
+    write_file(&root.join("a").join("new").join("first.txt"), b"n");
+    dated_then_changed(&root.join("a").join("new"));
+    let changed = [root.join("a")];
+    let entries = listing(merged(&live(&snapshot_of(old), &changed, &rules)), &root);
+    assert_eq!(entry(&entries, "<root>\\a\\sub"), Some(own(&root.join("a").join("sub"))));
+    assert_eq!(entry(&entries, "<root>\\a\\new"), Some(own(&root.join("a").join("new"))));
+    assert_eq!(entries, relative(run(slice::from_ref(&root), &rules), &root).0);
+}
+
+#[test]
+fn folders_named_with_a_final_dot_are_relisted_as_they_are() {
+    let dir = tree(&["data/a.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    write_file(&verbatim(&root.join("kept.").join("old.txt")), b"o");
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    write_file(&verbatim(&root.join("kept.").join("new.txt")), b"n");
+    write_file(&verbatim(&root.join("arrived.").join("inner.txt")), b"i");
+    let changed = [root.clone(), root.join("kept.")];
+    let index = merged(&live(&snapshot_of(old), &changed, &rules));
+    assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }

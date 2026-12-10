@@ -1,5 +1,7 @@
 use std::path::{self, Component, Path, PathBuf};
 
+use super::win32;
+
 #[cfg(test)]
 mod tests;
 
@@ -35,10 +37,8 @@ fn key_of(path: &Path) -> Vec<String> {
 
 pub(crate) fn roots_or_drives(configured: &[String]) -> Vec<PathBuf> {
     if configured.is_empty() {
-        (b'C'..=b'Z')
-            .map(|letter| PathBuf::from(format!("{}:\\", char::from(letter))))
-            .filter(|root| Path::is_dir(root))
-            .collect()
+        // A locked drive is left out as well, as a drive that is not there.
+        win32::fixed_drives().into_iter().filter(|root| root.is_dir()).collect()
     } else {
         distinct(configured.iter().map(PathBuf::from).collect())
     }
