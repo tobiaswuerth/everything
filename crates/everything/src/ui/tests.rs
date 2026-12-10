@@ -2,6 +2,7 @@ mod hidden;
 mod live;
 mod look;
 mod map;
+mod map_look;
 mod rescan;
 mod rows;
 mod scroll;
@@ -146,6 +147,12 @@ fn startup_commands(start: Start) -> Vec<ViewportCommand> {
         harness.step();
     }
     commands
+}
+
+// Hovers a node until egui shows its tooltip, half a second later: 36 frames at 60 a second.
+fn hover_for_tip(harness: &mut Harness<'_, EverythingApp>, node: &str) {
+    harness.get_by_label(node).hover();
+    harness.run_steps(36);
 }
 
 fn settle(harness: &mut Harness<'_, EverythingApp>) {
@@ -303,8 +310,7 @@ fn hovering_the_unreadable_count_lists_the_locations() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let mut harness = open(dir.path());
-    harness.get_by_label("6 objects | 1 not readable").hover();
-    harness.run_steps(60);
+    hover_for_tip(&mut harness, "6 objects | 1 not readable");
     assert!(harness.query_by_label(&missing.display().to_string()).is_some());
 }
 

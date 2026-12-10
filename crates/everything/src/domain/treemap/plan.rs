@@ -152,11 +152,15 @@ impl Planner<'_> {
         (Placed { depth: level.depth, group, holds, item, openable, tile: room, weight }, next)
     }
 
-    // Where the map starts: above the indexed folders, or inside the only one, which would
-    // otherwise be one tile.
+    // Where the map starts: above the indexed folders, or inside the only one when it holds listed
+    // entries, as it would otherwise be one tile.
     fn top(&self) -> Option<EntryId> {
+        let holds = |folder: EntryId| {
+            self.snapshot.meta(folder).is_dir()
+                && self.footprint.inside(self.snapshot, Some(folder)).by(self.view.measure) > 0
+        };
         match self.footprint.children(None, self.view.measure) {
-            [only] if self.snapshot.meta(*only).is_dir() => Some(*only),
+            [only] if holds(*only) => Some(*only),
             _ => None,
         }
     }

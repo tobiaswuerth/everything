@@ -1,13 +1,12 @@
 use alloc::sync::Arc;
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use eframe::egui::Key;
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Align2, Event, Key, Modifiers, PointerButton, Pos2, Shape, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::scroll::scroll_bar;
 use super::{
     EverythingApp, FRAME, Platform, Start, app_with, inline, layouts, open, prepare, settle,
     type_into_search, visible,
@@ -19,9 +18,10 @@ use crate::system::tray::Tray;
 use crate::test_support::{FakeClock, FakeSummons, HeldSpawner, RecordingDesktop};
 
 const MEASURING: &str = "Measuring\u{2026}";
+const NO_SPACE: &str = "The listed entries take up no space; Count shows how many there are.";
 const TOGGLE: &str = "Size map";
 
-fn sized(root: &Path, files: &[(&str, u64)]) {
+pub(super) fn sized(root: &Path, files: &[(&str, u64)]) {
     for &(name, bytes) in files {
         let path = root.join(name);
         fs::create_dir_all(path.parent().expect("in a folder")).expect("folder made");
@@ -30,7 +30,7 @@ fn sized(root: &Path, files: &[(&str, u64)]) {
 }
 
 // data: big 70 KB (a.bin 40, b.bin 20, inner/c.bin 10), small 4 KB (d.txt), tiny 100 B (e.txt).
-fn drive() -> tempfile::TempDir {
+pub(super) fn drive() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temporary folder");
     let data = dir.path().join("data");
     sized(
@@ -55,7 +55,10 @@ fn map_shown(dir: &Path, change: impl FnOnce(&mut Layout)) {
     layouts(dir).save(&layout).expect("saves");
 }
 
-fn with_map(dir: &Path, change: impl FnOnce(&mut Layout)) -> Harness<'static, EverythingApp> {
+pub(super) fn with_map(
+    dir: &Path,
+    change: impl FnOnce(&mut Layout),
+) -> Harness<'static, EverythingApp> {
     map_shown(dir, change);
     open(dir)
 }
@@ -71,7 +74,7 @@ fn tiles(harness: &Harness<'_, EverythingApp>) -> usize {
         .count()
 }
 
-fn saved(dir: &Path) -> Layout {
+pub(super) fn saved(dir: &Path) -> Layout {
     layouts(dir).load().expect("loads")
 }
 
@@ -81,34 +84,6 @@ fn step_value(harness: &mut Harness<'_, EverythingApp>, label: &str, key: Key) {
     settle(harness);
     harness.key_press(key);
     harness.key_press(Key::Enter);
-    settle(harness);
-}
-
-fn drag(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
-    for event in [
-        Event::PointerMoved(from),
-        Event::PointerButton {
-            pos: from,
-            button: PointerButton::Primary,
-            pressed: true,
-            modifiers: Modifiers::NONE,
-        },
-    ] {
-        harness.event(event);
-    }
-    harness.step();
-    for event in [
-        Event::PointerMoved(to),
-        Event::PointerButton {
-            pos: to,
-            button: PointerButton::Primary,
-            pressed: false,
-            modifiers: Modifiers::NONE,
-        },
-    ] {
-        harness.event(event);
-        harness.step();
-    }
     settle(harness);
 }
 
@@ -135,7 +110,7 @@ fn settle_steps(harness: &mut Harness<'_, EverythingApp>) {
     }
 }
 
-fn click(harness: &mut Harness<'_, EverythingApp>, label: &str) {
+pub(super) fn click(harness: &mut Harness<'_, EverythingApp>, label: &str) {
     harness.get_by_role_and_label(Role::Button, label).click();
     settle(harness);
 }
@@ -251,55 +226,6 @@ fn the_map_says_it_is_measuring_until_the_footprint_comes() {
 }
 
 #[test]
-fn beside_the_map_the_whole_scroll_bar_scrolls_the_list_and_the_map_keeps_its_width() {
-    let dir = drive();
-    let names: Vec<String> =
-        (0..80_u32).map(|number| format!("aaa/file-{number:02}.txt")).collect();
-    sized(
-        &dir.path().join("data"),
-        &names.iter().map(|name| (name.as_str(), 1)).collect::<Vec<_>>(),
-    );
-    let mut harness = with_map(dir.path(), |_| {});
-    let width = saved(dir.path()).map().width();
-    assert!(visible(&harness, "aaa"), "the top of the list");
-    let bar = scroll_bar(&harness);
-    let edge = Align2::RIGHT_TOP.anchor_size(bar.right_top(), vec2(1.0, 1.0)).center();
-    drag(
-        &mut harness,
-        edge,
-        Align2::RIGHT_BOTTOM.anchor_size(bar.right_bottom(), vec2(1.0, 1.0)).center(),
-    );
-    assert!(!visible(&harness, "aaa"), "dragging the bar's outer edge scrolled the list");
-    assert_eq!(
-        saved(dir.path()).map().width().to_bits(),
-        width.to_bits(),
-        "and did not resize the map"
-    );
-}
-
-#[test]
-fn hovering_a_box_tells_its_path_size_and_entries() {
-    let dir = drive();
-    let folders: Vec<String> =
-        (0..30_u32).map(|number| format!("many-{number:02}/f.txt")).collect();
-    sized(
-        &dir.path().join("data"),
-        &folders.iter().map(|name| (name.as_str(), 1024)).collect::<Vec<_>>(),
-    );
-    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Boxes(11)));
-    let data = dir.path().join("data");
-    let tips = [
-        ("big, 70.0 KB", format!("{}\n70.0 KB in 5 entries", data.join("big").display())),
-        ("Other, 22.1 KB", format!("Other entries in {}\n22.1 KB in 46 entries", data.display())),
-    ];
-    for (box_label, tip) in tips {
-        harness.get_by_role_and_label(Role::Button, box_label).hover();
-        harness.run_steps(60);
-        assert!(harness.query_by_label(&tip).is_some(), "{tip}");
-    }
-}
-
-#[test]
 fn while_a_new_search_is_measured_the_last_map_stays_and_says_so() {
     let dir = drive();
     let clock = FakeClock::default();
@@ -317,59 +243,6 @@ fn while_a_new_search_is_measured_the_last_map_stays_and_says_so() {
 }
 
 #[test]
-fn files_are_painted_paler_than_the_folders_beside_them() {
-    let dir = drive();
-    let harness = with_map(dir.path(), |_| {});
-    let surface = harness.ctx.global_style().visuals.panel_fill;
-    let distance = |label: &str| {
-        let rect = harness.get_by_role_and_label(Role::Button, label).rect();
-        let fill = harness
-            .output()
-            .shapes
-            .iter()
-            .find_map(|clipped| {
-                let Shape::Rect(painted) = &clipped.shape else { return None };
-                (painted.rect == rect).then_some(painted.fill)
-            })
-            .expect("painted");
-        [(fill.r(), surface.r()), (fill.g(), surface.g()), (fill.b(), surface.b())]
-            .map(|(own, back)| u32::from(own.abs_diff(back)))
-            .iter()
-            .sum::<u32>()
-    };
-    assert!(
-        distance("a.bin, 40.0 KB") < distance("inner, 10.0 KB"),
-        "a.bin lies beside inner in big"
-    );
-}
-
-#[test]
-fn boxes_are_labelled_as_far_as_they_have_room() {
-    let dir = drive();
-    let harness = with_map(dir.path(), |_| {});
-    let lines = |label: &str| -> Vec<String> {
-        let first =
-            harness.get_by_role_and_label(Role::Button, label).rect().shrink2(vec2(3.0, 1.0));
-        let second = first.translate(vec2(0.0, 14.0));
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                let Shape::Text(text) = &clipped.shape else { return None };
-                [first.left_top(), second.left_top()]
-                    .contains(&text.pos)
-                    .then(|| text.galley.text().to_owned())
-            })
-            .collect()
-    };
-    assert_eq!(lines("big, 70.0 KB"), ["big  70.0 KB"], "a folder showing what it holds: one line");
-    assert_eq!(lines("a.bin, 40.0 KB"), ["a.bin", "40.0 KB"], "room for name and size");
-    assert_eq!(lines("tiny, 100 B"), Vec::<String>::new(), "too narrow for a name");
-    assert_eq!(lines("d.txt, 4.00 KB"), Vec::<String>::new(), "too short for a name");
-}
-
-#[test]
 fn a_search_without_matches_leaves_nothing_to_map() {
     let dir = drive();
     let mut harness = with_map(dir.path(), |_| {});
@@ -379,21 +252,15 @@ fn a_search_without_matches_leaves_nothing_to_map() {
 }
 
 #[test]
-fn the_rest_of_several_indexed_folders_tells_what_it_holds_and_leads_nowhere() {
+fn entries_that_take_up_no_space_are_told_and_counted_instead() {
     let dir = tempfile::tempdir().expect("temporary folder");
-    let names: Vec<String> = (0..12_u32).map(|number| format!("root-{number:02}/f.bin")).collect();
-    let files: Vec<(&str, u64)> = names.iter().map(|name| (name.as_str(), 1024)).collect();
-    sized(dir.path(), &files);
-    let roots: Vec<PathBuf> =
-        (0..12_u32).map(|number| dir.path().join(format!("root-{number:02}"))).collect();
-    prepare(dir.path(), &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>());
-    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Boxes(10)));
-    let rest = "Other, 3.00 KB";
-    harness.get_by_role_and_label(Role::Button, rest).hover();
-    harness.run_steps(60);
-    assert!(harness.query_by_label("Other entries\n3.00 KB in 6 entries").is_some());
-    click(&mut harness, rest);
-    let app = harness.state_mut();
-    let (_, rows, selection) = app.controller.results_mut().view();
-    assert!(selection.ordered(rows).is_empty(), "the rest of the top has no row to lead to");
+    let data = dir.path().join("data");
+    sized(&data, &[("a/empty.txt", 0), ("b/also-empty.txt", 0)]);
+    prepare(dir.path(), &[&data]);
+    let mut harness = with_map(dir.path(), |_| {});
+    assert!(harness.query_by_label(NO_SPACE).is_some());
+    assert_eq!(tiles(&harness), 0);
+    click(&mut harness, "Count");
+    assert!(harness.query_by_label(NO_SPACE).is_none());
+    assert!(tile(&harness, "a, 2 entries"));
 }

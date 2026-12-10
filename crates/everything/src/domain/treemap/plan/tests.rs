@@ -199,3 +199,12 @@ fn a_single_file_listed_at_the_top_is_its_own_tile() {
     let found = plan(&snapshot, &footprint, &View::new(Measure::Bytes, 2, &opened, 100), AREA);
     assert_eq!(items(&found), [(Item::Entry(id(0)), 0)], "not the rest of a file");
 }
+
+#[test]
+fn a_single_indexed_folder_listed_alone_is_shown_itself() {
+    let snapshot = drives();
+    let footprint = Footprint::of(&snapshot, &[id(0)]);
+    let opened = HashSet::new();
+    let found = plan(&snapshot, &footprint, &View::new(Measure::Entries, 2, &opened, 100), AREA);
+    assert_eq!(items(&found), [(Item::Entry(id(0)), 0)], "D: holds nothing listed to start in");
+}

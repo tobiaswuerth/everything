@@ -12,7 +12,7 @@ use super::format::{bytes, count};
 use crate::app::measure::{Measured, Measurer};
 use crate::app::results::Results;
 use crate::app::selection::Pick;
-use crate::domain::footprint::{Measure, Weight, landing};
+use crate::domain::footprint::{Footprint, Measure, Weight, landing};
 use crate::domain::index::EntryId;
 use crate::domain::layout::{
     MAX_BOXES, MAX_LEVELS, MAX_WIDTH, MIN_BOXES, MIN_MAP_WIDTH, MapChange, MapLayout,
@@ -79,7 +79,7 @@ impl Map {
         let area = Tile::new(0, 0, whole(rect.width()), whole(rect.height()));
         let tiles = plan(snapshot, measured.footprint(), &view, area);
         if tiles.is_empty() {
-            drop(ui.label("Nothing listed"));
+            drop(ui.label(empty(snapshot, measured.footprint())));
         }
         let mut jump = None;
         for &tile in &tiles {
@@ -231,6 +231,16 @@ fn described(snapshot: &Snapshot, tile: Placed) -> String {
     };
     let weight = tile.weight();
     format!("{place}\n{} in {}", bytes(weight.bytes()), entries(weight))
+}
+
+// Why a map draws no tile: nothing is listed, or what is listed takes up no space; counted, every
+// listed entry weighs one.
+fn empty(snapshot: &Snapshot, footprint: &Footprint) -> &'static str {
+    if footprint.inside(snapshot, None).entries() == 0 {
+        "Nothing listed"
+    } else {
+        "The listed entries take up no space; Count shows how many there are."
+    }
 }
 
 fn entries(weight: Weight) -> String {
