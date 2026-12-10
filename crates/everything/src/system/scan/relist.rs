@@ -1,11 +1,14 @@
 use alloc::collections::BTreeSet;
 use std::collections::HashMap;
-use std::fs::{self, DirEntry, Metadata};
+use std::fs;
 use std::io;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use super::{Progress, ScanError, admitted, meta_of, readable, record, scan};
+use super::super::win32::{self, Entry};
+use super::{
+    Progress, ScanError, admitted, is_followed, listed_meta, meta_of, readable, record, scan,
+};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{EntryId, Index};
@@ -29,24 +32,29 @@ impl Lister<'_> {
     fn fresh(
         &self,
         known: &HashMap<&str, EntryId>,
-        entry: &DirEntry,
+        folder: &Path,
+        entry: &Entry,
     ) -> Result<Option<Fresh>, ScanError> {
-        let Some((name, path, metadata)) = self.listed(entry) else { return Ok(None) };
-        let previous = known.get(name.as_str()).copied();
-        let kind = match previous {
-            _ if !metadata.is_dir() => Kind::File(previous),
+        let path = folder.join(entry.name());
+        if !admitted(self.rules, entry.name(), &path) {
+            return Ok(None);
+        }
+        let previous = known.get(entry.name()).copied();
+        let meta = listed_meta(entry);
+        // A kept folder whose contents changed is relisted itself, after its parent, and its own
+        // date then replaces the copy listed here; a new folder takes the date of its own scan.
+        let (kind, recorded) = match previous {
+            _ if !is_followed(entry) => (Kind::File(previous), meta),
             Some(kept) if self.snapshot.meta(kept).is_dir() && !self.changes.arrived(&path) => {
-                Kind::Kept(kept)
+                (Kind::Kept(kept), meta)
             }
-            Some(_) | None => Kind::New(self.scanned(path)?),
+            Some(_) | None => {
+                let index = self.scanned(path)?;
+                let own = index.ids().next().map_or(meta, |root| index.meta(root));
+                (Kind::New(index), own)
+            }
         };
-        Ok(Some(Fresh::new(&name, meta_of(&metadata), kind)))
-    }
-
-    fn listed(&self, entry: &DirEntry) -> Option<(String, PathBuf, Metadata)> {
-        let (name, path) = admitted(self.rules, entry)?;
-        let metadata = readable(&self.unreadable, entry.metadata(), &path)?;
-        Some((name, path, metadata))
+        Ok(Some(Fresh::new(entry.name(), recorded, kind)))
     }
 
     fn relisted(&self, folder: EntryId) -> Result<Option<Relisted>, ScanError> {
@@ -54,7 +62,7 @@ impl Lister<'_> {
             return Err(ScanError::Cancelled);
         }
         let path = folder_path(self.snapshot, folder);
-        let metadata = match fs::metadata(&path) {
+        let metadata = match fs::metadata(win32::verbatim(&path)) {
             Ok(metadata) => metadata,
             Err(error) => {
                 if error.kind() != io::ErrorKind::NotFound {
@@ -65,9 +73,9 @@ impl Lister<'_> {
         };
         let known = named(self.snapshot, folder);
         let mut children = Vec::new();
-        let entries = readable(&self.unreadable, fs::read_dir(&path), &path).into_iter().flatten();
-        for entry in entries.filter_map(|entry| readable(&self.unreadable, entry, &path)) {
-            children.extend(self.fresh(&known, &entry)?);
+        let listing = readable(&self.unreadable, win32::list(&path), &path);
+        for entry in listing.map_or_else(Vec::new, |found| found.into_parts().1) {
+            children.extend(self.fresh(&known, &path, &entry)?);
         }
         Ok(Some(Relisted::new(folder, meta_of(&metadata), children)))
     }

@@ -1,10 +1,8 @@
 use core::slice;
 use core::time::Duration;
-use std::fs::{self, File, FileTimes};
-use std::os::windows::fs::{FileTimesExt as _, OpenOptionsExt as _};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
-use std::time::SystemTime;
 
 use notify::event::{CreateKind, EventKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use notify::{Error, Event};
@@ -14,9 +12,8 @@ use super::{
 };
 use crate::domain::changes::Changes;
 use crate::system::wake::{Doorbell, Wake};
-use crate::test_support::{junction, short_path, tree, write_file};
+use crate::test_support::{junction, set_times, short_path, tree, write_file};
 
-const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const PATIENCE: Duration = Duration::from_secs(5);
 
 fn signalled() -> (Wake, Receiver<()>) {
@@ -202,16 +199,6 @@ fn short_aliases_in_reported_paths_become_long_names() {
     assert_eq!(kept, linked, "a name listed as it is stays, even shaped like an alias");
 }
 
-fn set_times(folder: &Path, created: SystemTime, modified: SystemTime) {
-    let handle: File = fs::OpenOptions::new()
-        .write(true)
-        .custom_flags(BACKUP_SEMANTICS)
-        .open(folder)
-        .expect("a folder handle");
-    let times = FileTimes::new().set_created(created).set_modified(modified);
-    handle.set_times(times).expect("times set");
-}
-
 #[test]
 fn an_alias_is_told_apart_from_a_folder_created_at_the_same_moment() {
     let dir = tree(&["data/Long Folder Name/x.txt", "data/Twin/y.txt"]);
@@ -223,6 +210,15 @@ fn an_alias_is_told_apart_from_a_folder_created_at_the_same_moment() {
     let reported = alias_of(&data.join("Long Folder Name")).join("x.txt");
     let long = data.join("Long Folder Name").join("x.txt");
     assert_eq!(long_form(&reported, slice::from_ref(&data)), long);
+}
+
+#[test]
+fn a_hard_linked_file_resolves_to_the_name_its_alias_belongs_to() {
+    let dir = tree(&["data/b long file name.txt"]);
+    let data = dir.path().join("data");
+    let named = data.join("b long file name.txt");
+    fs::hard_link(&named, data.join("a link listed first.txt")).expect("a second link");
+    assert_eq!(long_form(&alias_of(&named), slice::from_ref(&data)), named);
 }
 
 #[test]

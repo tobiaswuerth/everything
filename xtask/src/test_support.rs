@@ -17,6 +17,7 @@ const HEADERS: [(usize, &[u8]); 9] = [
     (340, &[0, 0x10, 0, 0]),
     (348, &[0, 0x02, 0, 0]),
 ];
+const FIRST_PID: u32 = 7;
 const IMAGE_SIZE: usize = 0x1200;
 const SECTION_FILE_OFFSET: usize = 0x200;
 const SECTION_RVA: u32 = 0x1000;
@@ -29,8 +30,10 @@ pub(crate) struct FakeShell {
     early_exit: Option<i32>,
     exit_code: Option<i32>,
     failing: Vec<String>,
+    launches: u32,
     lingering: bool,
     outputs: HashMap<String, String>,
+    second: Option<i32>,
 }
 
 impl FakeShell {
@@ -79,14 +82,20 @@ impl Shell for FakeShell {
     }
 
     fn launch(&mut self, step: &Step) -> Result<u32, String> {
-        answer(self, "launch", step).map(|_| 7)
+        let pid = FIRST_PID.saturating_add(self.launches);
+        let _output = answer(self, "launch", step)?;
+        self.launches = self.launches.saturating_add(1);
+        Ok(pid)
     }
 
     fn run(&mut self, step: &Step) -> Result<(), String> {
         answer(self, "run", step).map(drop)
     }
 
-    fn wait(&mut self, _pid: u32, _timeout: Duration) -> Option<i32> {
+    fn wait(&mut self, pid: u32, _timeout: Duration) -> Option<i32> {
+        if pid != FIRST_PID {
+            return self.second;
+        }
         let exiting = self.lingering && self.closes == self.close_after.saturating_add(1);
         if exiting {
             None
@@ -96,6 +105,12 @@ impl Shell for FakeShell {
             self.early_exit
         }
     }
+}
+
+// How the second app started for one data folder ends: None keeps it running.
+pub(crate) const fn second_start(mut shell: FakeShell, exit_code: Option<i32>) -> FakeShell {
+    shell.second = exit_code;
+    shell
 }
 
 pub(crate) const fn lingering(mut shell: FakeShell) -> FakeShell {
@@ -146,12 +161,13 @@ fn put(image: &mut [u8], offset: usize, bytes: &[u8]) {
 }
 
 pub(crate) fn smoke_ready() -> FakeShell {
-    FakeShell::default()
+    let shell = FakeShell::default()
         .output("smoke: --version", &format!("everything {}\n", env!("CARGO_PKG_VERSION")))
         .output("smoke: --help", "Usage: everything [--help | --version]\n")
         .failing("smoke: unknown argument")
         .failing("smoke: no APPDATA")
-        .window(2, Some(0), None)
+        .window(2, Some(0_i32), None);
+    second_start(shell, Some(0_i32))
 }
 
 pub(crate) fn write_file(path: &Path, bytes: &[u8]) {

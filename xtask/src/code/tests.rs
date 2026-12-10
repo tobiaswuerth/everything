@@ -1,5 +1,6 @@
 mod arch;
 mod dupes;
+mod fence;
 mod metrics;
 
 use super::{Source, check, check_sources};

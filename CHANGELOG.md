@@ -7,10 +7,16 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - A `settings.toml` that does not load stops indexing instead of falling back to the default settings, which index every drive; fix or delete it, then click Rescan.
+- Without configured folders, only fixed drives are indexed: network, removable and optical drives and drives made with `subst` are left out, so a disconnected network drive no longer stalls the start.
+- Starting everything again brings the running window forward, from the tray too, instead of starting a second app.
 
 ### Fixed
 
 - An exclude rule also matches its exact text, so folders named with `[` or `{`, such as `[old]` or `{GUID}` folders, can be excluded by their path or name.
+- Folder dates are exact. They came from the copy in the parent folder's listing, which Windows refreshes only once the folder is opened again, so a folder whose files had just been added, renamed or deleted could show an old date.
+- Files and folders whose names end in a dot or a space are indexed and updated live; they were skipped as unreadable or mistaken for a sibling.
+- `--help` and `--version` print in the console they were started from, not only through a pipe, and an error at start shows a message box when started from Explorer instead of ending silently.
+- A file with two hard links in one folder, reported by its 8.3 short name, is updated under the right name.
 
 ## [0.3.0] - 2026-12-10
 

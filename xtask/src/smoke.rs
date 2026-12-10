@@ -62,10 +62,40 @@ pub(crate) fn run(
     let program = exe.display().to_string();
     command_line(shell, &program, adapt)?;
     let home = prepare(workspace)?;
-    let pid = shell.launch(&adapt(
-        Step::new("smoke: window", &program, &["--hidden"]).with_env("APPDATA", &home),
-    ))?;
-    window(shell, pid)
+    let start =
+        |name: &str| adapt(Step::new(name, &program, &["--hidden"]).with_env("APPDATA", &home));
+    let first = shell.launch(&start("smoke: window"))?;
+    let second = match shell.launch(&start("smoke: second start")) {
+        Ok(pid) => pid,
+        Err(error) => {
+            let _killed = shell.kill(first);
+            return Err(error);
+        }
+    };
+    let running = single(shell, first, second)?;
+    window(shell, running)
+}
+
+// Of two starts for one data folder, whichever comes second leaves at once; the other keeps
+// running and is returned.
+fn single(shell: &mut dyn Shell, first: u32, second: u32) -> Result<u32, String> {
+    for _attempt in 0..ATTEMPTS {
+        for (leaving, staying) in [(second, first), (first, second)] {
+            match shell.wait(leaving, POLL) {
+                Some(0_i32) => return Ok(staying),
+                Some(code) => {
+                    let _killed = shell.kill(staying);
+                    return Err(format!(
+                        "a start for the same data folder exited with code {code}"
+                    ));
+                }
+                None => {}
+            }
+        }
+    }
+    let _first = shell.kill(first);
+    let _second = shell.kill(second);
+    Err("two starts for the same data folder both kept running".to_owned())
 }
 
 // An app asked to close may need longer than the grace to exit (an instrumented build writes its

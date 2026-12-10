@@ -1131,11 +1131,11 @@ dependencies = [
  "notify",
  "proptest",
  "rayon",
- "same-file",
  "serde",
  "tempfile",
  "toml",
  "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

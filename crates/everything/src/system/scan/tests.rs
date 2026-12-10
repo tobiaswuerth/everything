@@ -1,11 +1,15 @@
+use core::slice;
 use core::time::Duration;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::{Progress, ScanError, ScanReport, root_name, scan, unix_seconds};
+use super::{Progress, ScanError, ScanReport, meta_of, root_name, scan, unix_seconds};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, Meta, NAMES_BUDGET};
-use crate::test_support::{Locked, hidden, tree, write_tree};
+use crate::test_support::{
+    Locked, dated_then_changed, hidden, set_times, tree, verbatim, write_file, write_tree,
+};
 
 pub(super) fn rules(names: &[&str], paths: &[String]) -> ExcludeRules {
     let owned: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
@@ -163,6 +167,9 @@ fn times_convert_to_signed_unix_seconds() {
     assert_eq!(unix_seconds(UNIX_EPOCH + five), 5);
     assert_eq!(unix_seconds(UNIX_EPOCH - five), -5);
     assert_eq!(unix_seconds(UNIX_EPOCH), 0);
+    let half = Duration::from_millis(500);
+    assert_eq!(unix_seconds(UNIX_EPOCH - half), -1, "rounds down, as directory listings do");
+    assert_eq!(unix_seconds(UNIX_EPOCH + half), 0);
 }
 
 #[test]
@@ -174,4 +181,58 @@ fn many_roots_and_deep_trees_are_complete() {
     write_tree(root.path(), &wide.iter().map(String::as_str).collect::<Vec<_>>());
     let (entries, _) = relative(run(&[root.path().to_path_buf()], &rules(&[], &[])), root.path());
     assert_eq!(entries.len(), 1 + 40 + 1 + 1 + 300);
+}
+
+pub(super) fn own(folder: &Path) -> Meta {
+    meta_of(&fs::symlink_metadata(folder).expect("the folder exists"))
+}
+
+pub(super) fn entry(entries: &[(String, Meta)], path: &str) -> Option<Meta> {
+    entries.iter().find(|found| found.0 == path).map(|found| found.1)
+}
+
+#[test]
+fn a_folder_carries_its_own_time_not_the_copy_in_its_parents_listing() {
+    let dir = tree(&["data/X/old.txt"]);
+    let root = dir.path().join("data");
+    dated_then_changed(&root.join("X"));
+    let (entries, _) = relative(run(slice::from_ref(&root), &rules(&[], &[])), &root);
+    assert_eq!(entry(&entries, "<root>\\X"), Some(own(&root.join("X"))));
+}
+
+#[test]
+fn names_ending_in_a_dot_and_paths_past_260_characters_are_scanned_as_they_are() {
+    let dir = tree(&["data/plain/a.txt"]);
+    let root = dir.path().join("data");
+    let dotted = verbatim(&root.join("plain."));
+    fs::create_dir_all(&dotted).expect("a folder named with a final dot");
+    write_file(&dotted.join("b.txt"), b"b");
+    write_file(&verbatim(&root.join("spaced ")), b"s");
+    let deep =
+        (0..40_u32).fold(root.join("deep"), |path, level| path.join(format!("level{level:02}")));
+    write_file(&deep.join("far.txt"), b"x");
+    let (entries, unreadable) = relative(run(slice::from_ref(&root), &rules(&[], &[])), &root);
+    let paths: Vec<&str> = entries.iter().map(|found| found.0.as_str()).collect();
+    assert!(
+        paths.contains(&"<root>\\plain.\\b.txt") && paths.contains(&"<root>\\plain\\a.txt"),
+        "{paths:?}"
+    );
+    assert!(!paths.contains(&"<root>\\plain.\\a.txt"), "not the contents of its sibling");
+    assert!(paths.contains(&"<root>\\spaced "), "{paths:?}");
+    assert!(paths.iter().any(|path| path.ends_with("level39\\far.txt")), "{paths:?}");
+    assert_eq!(unreadable, Vec::<String>::new());
+}
+
+#[test]
+fn a_folder_dated_into_the_future_then_changed_carries_its_current_date() {
+    let dir = tree(&["data/X/old.txt"]);
+    let root = dir.path().join("data");
+    let folder = root.join("X");
+    let future = UNIX_EPOCH.checked_add(Duration::from_secs(4_000_000_000)).expect("in 2096");
+    set_times(&folder, future, future);
+    drop(run(slice::from_ref(&root), &rules(&[], &[])));
+    write_file(&folder.join("added.txt"), b"x");
+    let (entries, _) = relative(run(slice::from_ref(&root), &rules(&[], &[])), &root);
+    assert_eq!(entry(&entries, "<root>\\X"), Some(own(&folder)));
+    assert!(own(&folder).modified() < 4_000_000_000, "the change moved the date back");
 }

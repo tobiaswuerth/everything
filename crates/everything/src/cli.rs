@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::system::data_dir;
+use crate::system::{data_dir, instance};
 use crate::ui::{self, Start};
 
 #[cfg(test)]
@@ -44,8 +44,15 @@ fn prepare(appdata: &Path) -> Result<PathBuf, String> {
     })
 }
 
+// One app runs for a data folder: a second start asks it for its window instead.
 pub(crate) fn launch_window(dir: &Path, start: Start) -> Result<(), Box<dyn Error>> {
-    ui::launch(dir, start).map_err(Into::into)
+    let claimed = instance::claim(&instance::name_for(dir)?, summons(start), instance::PATIENCE)?;
+    claimed.map_or_else(|| Ok(()), |held| ui::launch(dir, start, held).map_err(Into::into))
+}
+
+// A start minimized, as from autostart, or hidden leaves a running app as it is.
+const fn summons(start: Start) -> bool {
+    matches!(start, Start::Normal)
 }
 
 pub(crate) fn run<I>(

@@ -18,8 +18,9 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Live updates**: a directory watcher (no administrator rights needed) reports changes below the indexed folders. The changed folders are listed again and merged into the index a second or two later, without a full scan, and selected rows stay selected. If the watcher loses changes because too many arrive at once, a full rescan runs; folders that cannot be watched are reported in the status bar.
 - **Rescan**: the Rescan button scans again at any time. Where live updates are unavailable, a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
 - **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned. Each list holds at most 10'000 patterns of up to 1'000 characters, 100'000 characters in all. A rule also matches its exact text, so `D:\Photos\[old]` excludes that folder although `[` and `{` are glob syntax.
-- **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
+- **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed. Folder dates are exact: each folder's date comes from its own listing, not from the copy in its parent's listing, which Windows refreshes only once the folder is opened again. Names ending in a dot or a space are indexed as they are.
 - **Tray**: closing the window keeps everything running in the notification area, so the index stays current; click the tray icon or choose Show to bring the window back, and Exit to quit. Settings turn this off.
+- **One app**: starting everything again brings the running window forward, from the tray too, instead of starting a second app; a start with `--minimized` leaves the running app as it is.
 - **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
 - **Portable**: one `everything.exe`, no installer, no Visual C++ redistributable, no service; in the background only while its tray icon is shown.
 
@@ -39,7 +40,7 @@ Click **Settings** to edit, one entry per line:
 
 | Setting                  | Meaning                                                                                                              | Default                                |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Folders to index         | Full paths of the roots to scan, such as `D:\Data`; repeated or nested folders are scanned once                      | all drives `C:` to `Z:`                |
+| Folders to index         | Full paths of the roots to scan, such as `D:\Data`; repeated or nested folders are scanned once                      | all fixed drives                       |
 | Excluded names           | Globs matched against each file and folder name                                                                      | `.venv`, `__pycache__`, `node_modules` |
 | Excluded paths           | Globs matched against full paths                                                                                     | none                                   |
 | Rescan every N minutes   | Where live updates are unavailable, scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes                         |
@@ -49,6 +50,10 @@ Click **Settings** to edit, one entry per line:
 Settings are stored in `%APPDATA%\everything-index\settings.toml`. If a folder of that name already belongs to something else, a folder named `everything-index-<random suffix>` is used instead. The marker file `.everything-index` identifies the folder as ours. Delete `settings.toml` to reset the settings. The same folder holds `layout.toml` (column order and widths) and `index.bin`, the saved index with the names, sizes and dates of every indexed file; delete `index.bin` to start without it.
 
 You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes`, `close_to_tray` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten, and nothing is indexed until it loads: fix or delete it, then click Rescan. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
+
+"All fixed drives" leaves out network, removable and optical drives and drives made with `subst`, which may be slow, gone or a copy of another drive.
+
+Started from a console, `--help`, `--version` and errors print there; started from Explorer, an error at start is shown in a message box.
 
 ## Build from source
 
