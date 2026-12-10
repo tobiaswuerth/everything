@@ -219,12 +219,19 @@ fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
     write_file(&root.path().join("crates/everything/src/domain/a.rs"), b"use std::fs;\n");
     write_file(&root.path().join("crates/everything/src/notes.txt"), b"not rust");
     write_file(&root.path().join("xtask/src/main.rs"), b"fn main() {}\n");
+    write_file(&root.path().join("crates/icon/src/lib.rs"), b"pub mod drawing;\n");
     let found: Vec<String> =
         check(root.path()).expect("reads").iter().map(ToString::to_string).collect();
     assert_eq!(
         found,
         ["crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs"]
     );
+    let drawing = root.path().join("crates/icon/src/drawing.rs");
+    write_file(&drawing, b"fn (");
+    assert!(
+        check(root.path()).is_err_and(|error| error.starts_with("crates/icon/src/drawing.rs: "))
+    );
+    write_file(&drawing, b"pub const SIDE: u32 = 32;\n");
     write_file(&root.path().join("xtask/src/broken.rs"), b"fn (");
     assert!(check(root.path()).is_err_and(|error| error.starts_with("xtask/src/broken.rs: ")));
     drop(check(&root.path().join("missing")).expect_err("no such folder"));

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `everything.exe` carries the window's icon, so Explorer shows it too ([#19](https://github.com/tobiaswuerth/everything/issues/19)).
+
 ### Fixed
 
 - The title bar starts in the theme set in Settings instead of turning from the system's theme to it after the window appears, and what a frame does not cover, such as while the window is resized, shows the theme's background instead of black ([#15](https://github.com/tobiaswuerth/everything/issues/15)).

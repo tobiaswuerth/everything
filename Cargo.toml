@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/everything", "xtask"]
+members = ["crates/everything", "crates/icon", "xtask"]
 
 [workspace.package]
 version = "0.4.0"
@@ -8,6 +8,10 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/tobiaswuerth/everything"
 rust-version = "1.100"
+
+# Keep the version equal to the workspace version above; cargo fails to resolve it otherwise.
+[workspace.dependencies]
+everything-icon = { path = "crates/icon", version = "0.4.0" }
 
 [profile.release]
 lto = "thin"

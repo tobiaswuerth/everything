@@ -19,6 +19,7 @@ const HEADERS: [(usize, &[u8]); 9] = [
 ];
 const FIRST_PID: u32 = 7;
 const IMAGE_SIZE: usize = 0x1200;
+const RESOURCES_RVA: u32 = 0x1300;
 const SECTION_FILE_OFFSET: usize = 0x200;
 const SECTION_RVA: u32 = 0x1000;
 
@@ -127,7 +128,8 @@ fn answer(shell: &mut FakeShell, kind: &str, step: &Step) -> Result<String, Stri
     }
 }
 
-pub(crate) fn executable(imports: &[&str], delayed: &[&str]) -> Vec<u8> {
+// A 64-bit executable that imports the given DLLs and holds resources of the given numbered types.
+pub(crate) fn executable(imports: &[&str], delayed: &[&str], resources: &[u32]) -> Vec<u8> {
     let mut image = vec![0_u8; IMAGE_SIZE];
     for (offset, bytes) in HEADERS {
         put(&mut image, offset, bytes);
@@ -146,6 +148,16 @@ pub(crate) fn executable(imports: &[&str], delayed: &[&str]) -> Vec<u8> {
             put(&mut image, file_offset(names), dll.as_bytes());
             let length = u32::try_from(dll.len()).expect("short names");
             names = names.saturating_add(length).saturating_add(1);
+        }
+    }
+    if !resources.is_empty() {
+        put(&mut image, 216, &RESOURCES_RVA.to_le_bytes());
+        let root = file_offset(RESOURCES_RVA);
+        let count = u16::try_from(resources.len()).expect("a few");
+        put(&mut image, root.saturating_add(14), &count.to_le_bytes());
+        for (entry, kind) in resources.iter().enumerate() {
+            let at = root.saturating_add(16).saturating_add(entry.saturating_mul(8));
+            put(&mut image, at, &kind.to_le_bytes());
         }
     }
     image

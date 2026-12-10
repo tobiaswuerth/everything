@@ -18,6 +18,7 @@ eframe = { version = "0.38.0", default-features = false, features = [
   "wgpu",
 ] }
 egui_extras = { version = "0.38.0", default-features = false }
+everything-icon.workspace = true
 globset = { version = "0.4.22", default-features = false }
 jiff = "1.1.0"
 memchr = "2.8.3"
@@ -38,6 +39,9 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_WindowsProgramming",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[build-dependencies]
+everything-icon.workspace = true
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.0", features = ["eframe"] }
