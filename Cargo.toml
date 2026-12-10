@@ -40,7 +40,9 @@ trivial_numeric_casts = "warn"
 unit_bindings = "warn"
 unnameable_types = "warn"
 unreachable_pub = "warn"
-unsafe_code = "forbid"
+# Owner decision 2026-12-10: denied everywhere but crates/everything/src/system/win32, the one module
+# that calls the Windows API; xtask fails unsafe code and lint changes anywhere else.
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "warn"
 unused_crate_dependencies = "warn"
 unused_import_braces = "warn"

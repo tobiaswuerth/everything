@@ -22,13 +22,14 @@ pub(crate) const LAYERS: [(&str, &[&str]); 5] = [
 pub(crate) const CRATE_ROOTS: [&str; 2] = ["main.rs", "lib.rs"];
 
 pub(crate) const PURE_LAYER: &str = "domain";
+pub(crate) const UNSAFE_FENCE: &str = "crates/everything/src/system/win32";
 pub(crate) const IO_PATHS: [&str; 7] =
     ["std::env", "std::fs", "std::io", "std::net", "std::os", "std::process", "std::thread"];
 pub(crate) const CLOCK_READS: [&str; 4] =
     ["Instant::elapsed", "Instant::now", "SystemTime::elapsed", "SystemTime::now"];
 pub(crate) const CLOCK_METHODS: [&str; 1] = ["elapsed"];
 
-pub(crate) const CONTAINED: [(&str, &str); 12] = [
+pub(crate) const CONTAINED: [(&str, &str); 13] = [
     ("eframe", "crates/everything/src/ui"),
     ("egui_extras", "crates/everything/src/ui"),
     ("egui_kittest", "crates/everything/src/ui"),
@@ -36,6 +37,7 @@ pub(crate) const CONTAINED: [(&str, &str); 12] = [
     ("jiff", "crates/everything/src/ui/format"),
     ("notify", "crates/everything/src/system/watch"),
     ("same_file", "crates/everything/src/system/watch"),
+    ("windows_sys", "crates/everything/src/system/win32"),
     ("toml", "crates/everything/src/system/store"),
     ("tray_icon", "crates/everything/src/system/tray"),
     ("proc_macro2", "xtask/src/code"),

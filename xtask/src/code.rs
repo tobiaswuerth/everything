@@ -1,6 +1,7 @@
 mod arch;
 mod cycles;
 mod dupes;
+mod fence;
 mod metrics;
 mod modules;
 mod tokens;
@@ -66,6 +67,7 @@ pub(crate) fn check_sources(sources: &[Source]) -> Vec<Finding> {
     for source in sources {
         metrics::check(source, &mut findings);
         arch::check(source, &mut findings);
+        fence::check(source, &mut findings);
         modules::check(source, &mut findings);
     }
     metrics::check_types(sources, &mut findings);
