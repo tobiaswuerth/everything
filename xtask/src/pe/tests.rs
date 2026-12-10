@@ -51,10 +51,11 @@ fn tables_outside_the_image_are_errors() {
 }
 
 #[test]
-fn an_icon_group_among_the_resources_is_found() {
+fn an_icon_group_with_images_among_the_resources_is_found() {
     let with = |resources: &[u32]| has_icon(&executable(&["KERNEL32.dll"], &[], resources));
     assert_eq!(with(&[3, 14, 16]), Ok(true));
     assert_eq!(with(&[3, 16]), Ok(false), "images without a group");
+    assert_eq!(with(&[14, 16]), Ok(false), "a group without images");
     assert_eq!(with(&[]), Ok(false), "no resources at all");
     let mut stray = executable(&[], &[], &[14]);
     stray[217] = 0x70;

@@ -27,6 +27,7 @@ fn workspace() -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temporary folder");
     for (path, text) in [
         ("crates/everything/src/main.rs", "fn main() {}\n"),
+        ("crates/icon/src/lib.rs", "pub mod drawing;\n"),
         ("xtask/src/main.rs", "fn main() {}\n"),
     ] {
         write_file(&root.path().join(path), text.as_bytes());
@@ -305,5 +306,14 @@ fn a_release_build_without_an_icon_for_explorer_fails_the_package() {
     assert_eq!(
         outcome,
         Err("the release build has no icon for Explorer; the build script links it".to_owned())
+    );
+    let mut stray = executable(&["KERNEL32.dll"], &[], &[3, 14]);
+    stray[217] = 0x70;
+    write_file(&exe, &stray);
+    let mut again = smoke_ready();
+    let unparsed = execute(Task::Gate, &mut again, root.path(), &mut Vec::new());
+    assert_eq!(
+        unparsed,
+        Err("the release build: the address 0x7000 lies in no section".to_owned())
     );
 }
