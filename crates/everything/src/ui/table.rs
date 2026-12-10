@@ -172,12 +172,23 @@ pub(super) fn show(
     for (column, width) in measured {
         layout.set_width(column, width);
     }
-    scroll_map(ui, area, scrolled.inner_rect, &context, sorted_by);
+    scroll_map(ui, area, &scrolled, &context, sorted_by);
     (sort, action)
 }
 
-// Labels the scroll bar, which spans the list's body at the right edge of its space.
-fn scroll_map(ui: &Ui, area: Rect, body: Rect, context: &RowContext<'_>, sorted_by: Column) {
+// Labels the scroll bar, which spans the list's body at the right edge of its space. A list that
+// fits its view does not scroll, so there is nothing to map.
+fn scroll_map(
+    ui: &Ui,
+    area: Rect,
+    scrolled: &ScrollAreaOutput<()>,
+    context: &RowContext<'_>,
+    sorted_by: Column,
+) {
+    let body = scrolled.inner_rect;
+    if scrolled.content_size.y <= body.height() {
+        return;
+    }
     let edge = pos2(area.right(), body.top());
     let track = Align2::RIGHT_TOP.anchor_size(edge, vec2(BAR_WIDTH, body.height()));
     let named = |row: usize| {

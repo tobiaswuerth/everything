@@ -207,3 +207,10 @@ fn sorted_by_size_the_scroll_bar_shows_units() {
     use_scroll_bar(&mut harness);
     assert_eq!(shown(&harness, &["MB", "KB", "B"]), [true; 3]);
 }
+
+#[test]
+fn a_list_that_fits_its_view_gets_no_labels_since_nothing_scrolls() {
+    let (mut harness, _dir) = opened(&numbered(&["x", "y"], 2), |_| {});
+    use_scroll_bar(&mut harness);
+    assert_eq!(shown(&harness, &["X", "Y"]), [false; 2]);
+}
