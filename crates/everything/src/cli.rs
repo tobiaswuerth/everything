@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use crate::system::instance::{Dialog, Next};
 use crate::system::{data_dir, instance};
 use crate::ui::{self, Start};
 
@@ -44,10 +45,13 @@ fn prepare(appdata: &Path) -> Result<PathBuf, String> {
     })
 }
 
-// One app runs for a data folder: a second start asks it for its window instead.
+// One app runs for a data folder: a second start asks the user before it starts another.
 pub(crate) fn launch_window(dir: &Path, start: Start) -> Result<(), Box<dyn Error>> {
-    let claimed = instance::claim(&instance::name_for(dir)?, summons(start), instance::PATIENCE)?;
-    claimed.map_or_else(|| Ok(()), |held| ui::launch(dir, start, held).map_err(Into::into))
+    let name = instance::name_for(dir)?;
+    match instance::settle(&name, summons(start), &Dialog, instance::PATIENCE)? {
+        Next::Run(held) => ui::launch(dir, start, held).map_err(Into::into),
+        Next::Leave => Ok(()),
+    }
 }
 
 // A start minimized, as from autostart, or hidden leaves a running app as it is.

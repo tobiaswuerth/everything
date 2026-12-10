@@ -5,22 +5,20 @@ use std::io::{Read as _, Write as _};
 use std::os::windows::io::AsRawHandle as _;
 use std::os::windows::process::CommandExt as _;
 use std::process::{self, Child, Command, Stdio};
-use std::sync::mpsc;
 use std::thread;
 
 use windows_sys::Win32::System::Console::{
     COORD, FreeConsole, ReadConsoleOutputCharacterW, STD_ERROR_HANDLE, STD_HANDLE,
     STD_OUTPUT_HANDLE, SetStdHandle,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetDlgItemTextW, PostMessageW, WM_CLOSE,
-};
 
-use super::{Console, Stream, wide};
+use super::{Console, Stream};
+use crate::system::win32::{Press, press};
+
+// How long a message box may take to show.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-// The control of a message box that holds its text.
-const MESSAGE_TEXT: i32 = 0xFFFF;
 // No process has this id: attaching to its console fails.
 const NO_PROCESS: u32 = 0xFFFF_FFF0;
 
@@ -80,28 +78,6 @@ fn screen() -> String {
     String::from_utf16_lossy(text.get(..length).expect("within the buffer"))
 }
 
-// Waits until the message box shows its text, reads it and closes the box, as pressing OK would.
-fn closed_box(title: &str) -> Option<String> {
-    let (class, name) = (wide("#32770"), wide(title));
-    let (_keep, pause) = mpsc::channel::<()>();
-    for _attempt in 0..500_u32 {
-        // SAFETY: class and name are NUL-terminated and outlive the call.
-        let window = unsafe { FindWindowW(class.as_ptr(), name.as_ptr()) };
-        let mut text = vec![0_u16; 1024];
-        let capacity = i32::try_from(text.len()).ok()?;
-        // SAFETY: a null window has no items, and text is writable for the capacity passed.
-        let length = unsafe { GetDlgItemTextW(window, MESSAGE_TEXT, text.as_mut_ptr(), capacity) };
-        if length > 0 {
-            // SAFETY: a message may be posted to any window handle.
-            let _posted = unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
-            let shown = text.get(..usize::try_from(length).ok()?)?;
-            return Some(String::from_utf16_lossy(shown));
-        }
-        let _waited = pause.recv_timeout(Duration::from_millis(10));
-    }
-    None
-}
-
 #[test]
 fn text_reaches_the_console_the_program_was_started_from() {
     let console_host = host();
@@ -138,7 +114,8 @@ fn without_any_console_the_text_is_shown_in_a_message_box() {
                 console.write_all(format!("{text}\n").as_bytes())
             })
         };
-        assert_eq!(closed_box(&caption).as_deref(), Some(text), "{stream:?}");
+        let closed = press(&caption, Press::Close, PATIENCE).map(|(read, _)| read);
+        assert_eq!(closed.as_deref(), Some(text), "{stream:?}");
         shown.join().expect("the box closed").expect("written");
     }
 }

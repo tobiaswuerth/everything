@@ -17,6 +17,16 @@ mod tests;
 pub(crate) const PATIENCE: Duration = Duration::from_secs(2);
 // The listener also wakes when it is stopped; this only bounds each wait.
 const LISTENING: Duration = Duration::from_secs(10);
+const RUNNING: &str = "everything already runs for this data folder.\n\nStart a second everything anyway? No shows the one that runs.";
+const SILENT: &str =
+    "everything already runs for this data folder but does not answer; end it and start again";
+const TITLE: &str = "everything";
+const UNREACHABLE: &str = "everything already runs for this data folder, but this start cannot reach it, probably because one of the two runs as administrator.\n\nStart a second everything anyway?";
+
+// Asks the user a question with the answers Yes and No.
+pub(crate) trait Ask: fmt::Debug {
+    fn ask(&self, question: &str) -> bool;
+}
 
 pub(crate) trait Summons: fmt::Debug {
     // Whether a second start asked for the window since the last call.
@@ -30,22 +40,70 @@ pub(crate) struct Instance {
     asked: Event,
 }
 
+// What a start finds for its data folder.
+#[derive(Debug)]
+enum Claim {
+    Held(Instance),
+    Running(Running),
+    // An app that this start may not reach runs for the folder, such as one started as
+    // administrator.
+    Unreachable,
+}
+
+// Asks in a message box, as a start that has no window yet must.
+#[derive(Debug)]
+pub(crate) struct Dialog;
+
+// What a start does about its data folder: run the app, holding the folder or beside the app that
+// holds it, or leave the folder to that app.
+#[derive(Debug)]
+pub(crate) enum Next {
+    Leave,
+    Run(Option<Instance>),
+}
+
+// The app that runs for a data folder, as a second start sees it.
+#[derive(Debug)]
+struct Running {
+    answered: Event,
+    asked: Event,
+}
+
+impl Ask for Dialog {
+    fn ask(&self, question: &str) -> bool {
+        win32::ask(TITLE, question)
+    }
+}
+
+impl Running {
+    // Asks the app for its window; false when it does not answer in time, as one that is quitting.
+    fn summon(&self, patience: Duration) -> bool {
+        win32::lend_foreground();
+        self.asked.set();
+        self.answered.wait(patience)
+    }
+}
+
 // Forwards the asks of second starts to the window and answers them.
 #[derive(Debug)]
 pub(crate) struct Listener {
     asked: Receiver<()>,
     running: Arc<AtomicBool>,
-    stop: Event,
+    stop: Option<Event>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Listener {
-    pub(crate) fn start(instance: Instance, wake: Wake) -> io::Result<Self> {
+    // A second app that runs beside the one holding the folder is never asked.
+    pub(crate) fn start(instance: Option<Instance>, wake: Wake) -> io::Result<Self> {
         let (sender, asked) = mpsc::channel();
         let running = Arc::new(AtomicBool::new(true));
-        let stop = instance.asked.try_clone()?;
+        let Some(held) = instance else {
+            return Ok(Self { asked, running, stop: None, thread: None });
+        };
+        let stop = Some(held.asked.try_clone()?);
         let listening = Arc::clone(&running);
-        let body = move || listen(&instance, &listening, &sender, &wake);
+        let body = move || listen(&held, &listening, &sender, &wake);
         let thread = thread::Builder::new().name("summons".to_owned()).spawn(body)?;
         Ok(Self { asked, running, stop, thread: Some(thread) })
     }
@@ -54,7 +112,9 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Release);
-        self.stop.set();
+        if let Some(stop) = &self.stop {
+            stop.set();
+        }
         let _ended = self.thread.take().map(JoinHandle::join);
     }
 }
@@ -84,33 +144,50 @@ fn listen(instance: &Instance, listening: &AtomicBool, sender: &Sender<()>, wake
     }
 }
 
-// Claims the data folder for this app. A second start that should show the window asks the
-// running app to and leaves; one that gets no answer, from an app that is just quitting, claims
-// the folder once more.
-pub(crate) fn claim(
+fn claim(name: &str) -> Result<Claim, String> {
+    let named = |part: &str| Event::named(&format!("{name}-{part}"));
+    let opened =
+        named("asked").and_then(|(asked, existed)| Ok((asked, existed, named("answered")?.0)));
+    match opened {
+        Ok((asked, false, answered)) => Ok(Claim::Held(Instance { answered, asked })),
+        Ok((asked, true, answered)) => Ok(Claim::Running(Running { answered, asked })),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(Claim::Unreachable),
+        Err(error) => Err(checking(&error)),
+    }
+}
+
+const fn answered(yes: bool) -> Next {
+    if yes { Next::Run(None) } else { Next::Leave }
+}
+
+// One app runs for a data folder. A start that should show the window asks the user before it
+// starts a second app beside one that runs, and otherwise asks that app for its window; a start
+// minimized or hidden leaves quietly.
+pub(crate) fn settle(
     name: &str,
     summon: bool,
+    ask: &dyn Ask,
     patience: Duration,
-) -> Result<Option<Instance>, String> {
-    let named =
-        |part: &str| Event::named(&format!("{name}-{part}")).map_err(|error| checking(&error));
-    for _attempt in 0..2_u8 {
-        let (asked, existed) = named("asked")?;
-        let (answered, _) = named("answered")?;
-        if !existed {
-            return Ok(Some(Instance { answered, asked }));
-        }
-        if !summon {
-            return Ok(None);
-        }
-        win32::lend_foreground();
-        asked.set();
-        if answered.wait(patience) {
-            return Ok(None);
-        }
+) -> Result<Next, String> {
+    match claim(name)? {
+        Claim::Held(held) => Ok(Next::Run(Some(held))),
+        Claim::Running(_) | Claim::Unreachable if !summon => Ok(Next::Leave),
+        Claim::Unreachable => Ok(answered(ask.ask(UNREACHABLE))),
+        Claim::Running(_) if ask.ask(RUNNING) => Ok(Next::Run(None)),
+        Claim::Running(running) => shown(name, running, patience),
     }
-    Err("everything already runs for this data folder but does not answer; end it and start again"
-        .to_owned())
+}
+
+// An app that does not answer, as one that is just quitting, leaves the folder to this start.
+fn shown(name: &str, running: Running, patience: Duration) -> Result<Next, String> {
+    if running.summon(patience) {
+        return Ok(Next::Leave);
+    }
+    drop(running);
+    match claim(name)? {
+        Claim::Held(held) => Ok(Next::Run(Some(held))),
+        Claim::Running(_) | Claim::Unreachable => Err(SILENT.to_owned()),
+    }
 }
 
 // Named by the data folder's identity, so that every spelling of its path gets the same name.

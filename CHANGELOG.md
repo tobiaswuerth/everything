@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `everything.exe` carries the window's icon, so Explorer shows it too ([#19](https://github.com/tobiaswuerth/everything/issues/19)).
 
+### Changed
+
+- Starting everything while it already runs for the data folder asks whether to start a second app; No, the default, brings the running window forward as before ([#24](https://github.com/tobiaswuerth/everything/issues/24)).
+
+### Fixed
+
+- A start without administrator rights no longer fails with "Access is denied" while everything runs as administrator; it asks whether to start a second app.
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed

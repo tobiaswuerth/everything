@@ -302,7 +302,7 @@ fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilde
     }
 }
 
-pub(crate) fn launch(dir: &Path, start: Start, instance: Instance) -> eframe::Result {
+pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> eframe::Result {
     let store = SettingsStore::in_dir(dir);
     let layout_store = LayoutStore::in_dir(dir);
     let cache = IndexCache::in_dir(dir);
