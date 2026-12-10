@@ -1,14 +1,11 @@
 use alloc::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs;
-use std::io;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use super::super::win32::{self, Entry};
-use super::{
-    Progress, ScanError, admitted, is_followed, listed_meta, meta_of, readable, record, scan,
-};
+use super::{Progress, ScanError, admitted, is_followed, listed_meta, meta_of, readable, scan};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{EntryId, Index};
@@ -62,18 +59,16 @@ impl Lister<'_> {
             return Err(ScanError::Cancelled);
         }
         let path = folder_path(self.snapshot, folder);
-        let metadata = match fs::metadata(win32::verbatim(&path)) {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                if error.kind() != io::ErrorKind::NotFound {
-                    record(&self.unreadable, &path);
-                }
-                return Ok(None);
-            }
-        };
+        let described = fs::symlink_metadata(win32::verbatim(&path));
+        let Some(metadata) = readable(&self.unreadable, described, &path) else { return Ok(None) };
         let known = named(self.snapshot, folder);
         let mut children = Vec::new();
-        let listing = readable(&self.unreadable, win32::list(&path), &path);
+        // A file or a link in the folder's place is recorded as it is, without contents, as a
+        // scan records it.
+        let listing = metadata
+            .is_dir()
+            .then(|| readable(&self.unreadable, win32::list(&path), &path))
+            .flatten();
         for entry in listing.map_or_else(Vec::new, |found| found.into_parts().1) {
             children.extend(self.fresh(&known, &path, &entry)?);
         }
