@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `everything.exe` carries the window's icon, so Explorer shows it too ([#19](https://github.com/tobiaswuerth/everything/issues/19)).
 
+### Changed
+
+- While live updates follow every indexed folder, Settings show the Rescan option as not needed, and it cannot be changed: rescans run only where live updates are unavailable ([#18](https://github.com/tobiaswuerth/everything/issues/18)).
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed

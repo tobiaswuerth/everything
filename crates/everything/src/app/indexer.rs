@@ -27,6 +27,21 @@ struct Running {
     updates: Receiver<Update>,
 }
 
+impl Running {
+    fn launch(
+        spawner: &dyn Spawner,
+        jobs: Vec<Job>,
+        full: bool,
+        progress: Arc<Progress>,
+        updates: Receiver<Update>,
+    ) -> Result<Self, String> {
+        for job in jobs {
+            spawner.spawn(job).map_err(|error| format!("could not start the scan: {error}"))?;
+        }
+        Ok(Self { full, progress, scanning: true, updates })
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Indexer {
     cache: IndexCache,
@@ -63,20 +78,8 @@ impl Indexer {
         self.running.is_some()
     }
 
-    fn launch(
-        &mut self,
-        jobs: Vec<Job>,
-        full: bool,
-        progress: Arc<Progress>,
-        updates: Receiver<Update>,
-    ) -> Result<(), String> {
-        for job in jobs {
-            self.spawner
-                .spawn(job)
-                .map_err(|error| format!("could not start the scan: {error}"))?;
-        }
-        self.running = Some(Running { full, progress, scanning: true, updates });
-        Ok(())
+    pub(crate) const fn follows_everything(&self) -> bool {
+        self.live.follows_everything()
     }
 
     pub(crate) fn new(
@@ -118,7 +121,9 @@ impl Indexer {
         let relisting = Relisting::new(listed.clone(), changes, self.name_limit, rules);
         let clock = Arc::clone(&self.clock);
         let job = jobs::relist(relisting, clock, Arc::clone(&progress), sender);
-        self.launch(vec![job], false, progress, updates)
+        let running = Running::launch(self.spawner.as_ref(), vec![job], false, progress, updates)?;
+        self.running = Some(running);
+        Ok(())
     }
 
     pub(crate) fn scanned(&self) -> Option<u64> {
@@ -150,12 +155,10 @@ impl Indexer {
         let progress = Arc::new(Progress::default());
         let plan = Plan::new(self.cache.clone(), key, limit, roots, rules);
         let scanning = jobs::scan(plan, Arc::clone(&progress), sender);
-        self.launch(
-            loading.into_iter().chain(iter::once(scanning)).collect(),
-            true,
-            progress,
-            updates,
-        )
+        let jobs = loading.into_iter().chain(iter::once(scanning)).collect();
+        let running = Running::launch(self.spawner.as_ref(), jobs, true, progress, updates)?;
+        self.running = Some(running);
+        Ok(())
     }
 
     pub(crate) fn tick(
