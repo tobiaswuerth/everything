@@ -1,4 +1,5 @@
 use core::time::Duration;
+use std::io;
 use std::process;
 
 use super::Event;
@@ -31,4 +32,12 @@ fn an_event_ends_with_its_last_holder() {
 #[test]
 fn a_name_outside_every_namespace_is_an_error() {
     drop(Event::named(r"Nowhere\everything").expect_err("no such namespace"));
+}
+
+#[test]
+fn an_event_that_grants_no_access_cannot_be_opened() {
+    let name = unique("denied");
+    let _guarded = Event::denying(&name).expect("made");
+    let refused = Event::named(&name).expect_err("no access");
+    assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
 }

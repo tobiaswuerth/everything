@@ -1,3 +1,4 @@
+use core::cell::RefCell;
 use core::time::Duration;
 use std::fs;
 use std::path::PathBuf;
@@ -5,63 +6,150 @@ use std::process;
 use std::sync::mpsc;
 use std::thread;
 
-use super::{Listener, PATIENCE, Summons as _, claim, name_for};
+use super::{
+    Ask, Dialog, Instance, Listener, Next, PATIENCE, RUNNING, Summons as _, TITLE, UNREACHABLE,
+    name_for, settle,
+};
 use crate::system::wake::Wake;
+use crate::system::win32::{Event, Press, press};
 
 const SOON: Duration = Duration::from_millis(100);
 const LONG: Duration = Duration::from_secs(5);
+
+// Answers every question alike and remembers them.
+#[derive(Debug)]
+struct Answers {
+    asked: RefCell<Vec<String>>,
+    yes: bool,
+}
+
+impl Answers {
+    fn asked(&self) -> Vec<String> {
+        self.asked.borrow().clone()
+    }
+
+    const fn new(yes: bool) -> Self {
+        Self { asked: RefCell::new(Vec::new()), yes }
+    }
+}
+
+impl Ask for Answers {
+    fn ask(&self, question: &str) -> bool {
+        self.asked.borrow_mut().push(question.to_owned());
+        self.yes
+    }
+}
 
 fn unique(tag: &str) -> String {
     format!(r"Local\everything-test-{}-{tag}", process::id())
 }
 
-#[test]
-fn the_first_start_claims_the_folder_and_a_quiet_second_start_leaves_it() {
-    let name = unique("quiet");
-    let first = claim(&name, false, SOON).expect("checked");
-    assert!(first.is_some());
-    assert!(claim(&name, false, SOON).expect("checked").is_none());
-    drop(first);
-    assert!(claim(&name, false, SOON).expect("checked").is_some(), "free once the first ends");
+fn holding(next: Next) -> Option<Instance> {
+    match next {
+        Next::Run(held) => held,
+        Next::Leave => None,
+    }
+}
+
+fn first(name: &str) -> Instance {
+    holding(settle(name, true, &Answers::new(false), SOON).expect("checked")).expect("the first")
 }
 
 #[test]
-fn a_second_start_is_answered_and_the_window_is_asked_for_once() {
-    let name = unique("answered");
-    let instance = claim(&name, true, SOON).expect("checked").expect("first");
+fn the_first_start_holds_the_folder_and_a_quiet_second_start_leaves_without_asking() {
+    let name = unique("quiet");
+    let held = first(&name);
+    let never = Answers::new(true);
+    assert!(matches!(settle(&name, false, &never, SOON).expect("checked"), Next::Leave));
+    assert_eq!(never.asked(), Vec::<String>::new());
+    drop(held);
+    let again = settle(&name, false, &never, SOON).expect("checked");
+    assert!(holding(again).is_some(), "free once the first ends");
+}
+
+#[test]
+fn a_second_start_told_no_shows_the_running_window_once() {
+    let name = unique("shown");
     let (bell, woken) = mpsc::channel();
     let wake = Wake::new(move || {
         let _sent = bell.send(());
     });
-    let listener = Listener::start(instance, wake).expect("listening");
+    let listener = Listener::start(Some(first(&name)), wake).expect("listening");
     assert!(!listener.asked());
-    assert!(claim(&name, true, PATIENCE).expect("answered").is_none());
+    let no = Answers::new(false);
+    assert!(matches!(settle(&name, true, &no, PATIENCE).expect("answered"), Next::Leave));
+    assert_eq!(no.asked(), [RUNNING]);
     woken.recv_timeout(LONG).expect("the window was woken");
     assert!(listener.asked());
     assert!(!listener.asked(), "asked once");
 }
 
 #[test]
+fn a_second_start_told_yes_runs_beside_the_first_without_its_claim() {
+    let name = unique("beside");
+    let (bell, woken) = mpsc::channel();
+    let wake = Wake::new(move || {
+        let _sent = bell.send(());
+    });
+    let listener = Listener::start(Some(first(&name)), wake).expect("listening");
+    let yes = Answers::new(true);
+    let second = settle(&name, true, &yes, SOON).expect("checked");
+    assert!(matches!(second, Next::Run(None)), "{second:?}");
+    assert_eq!(yes.asked(), [RUNNING]);
+    assert!(woken.recv_timeout(SOON).is_err(), "the first is not asked for its window");
+    let beside = Listener::start(holding(second), Wake::new(|| {})).expect("without a claim");
+    assert!(!beside.asked());
+    drop(listener);
+    let again = settle(&name, false, &yes, SOON).expect("checked");
+    assert!(holding(again).is_some(), "the second never held the folder");
+}
+
+#[test]
 fn a_start_left_unanswered_by_an_app_that_ends_takes_its_place() {
     let name = unique("ends");
-    let quitting = claim(&name, true, SOON).expect("checked").expect("first");
+    let quitting = first(&name);
     let ended = thread::spawn(move || {
         let asked = quitting.asked.wait(LONG);
         drop(quitting);
         asked
     });
-    assert!(claim(&name, true, PATIENCE).expect("checked").is_some());
+    let taken = settle(&name, true, &Answers::new(false), PATIENCE).expect("checked");
+    assert!(holding(taken).is_some());
     assert!(ended.join().expect("ended"), "the ask arrived");
 }
 
 #[test]
 fn a_running_app_that_never_answers_is_reported() {
     let name = unique("silent");
-    let _silent = claim(&name, true, SOON).expect("checked").expect("first");
-    let error = claim(&name, true, SOON).expect_err("no answer");
+    let _silent = first(&name);
+    let error = settle(&name, true, &Answers::new(false), SOON).expect_err("no answer");
     assert!(error.contains("does not answer"), "{error}");
-    let refused = claim(r"Nowhere\everything", true, SOON).expect_err("no such namespace");
+    let nowhere = settle(r"Nowhere\everything", true, &Answers::new(false), SOON);
+    let refused = nowhere.expect_err("no such namespace");
     assert!(refused.starts_with("could not check for a running everything: "), "{refused}");
+}
+
+#[test]
+fn an_app_this_start_cannot_reach_is_asked_about_and_never_summoned() {
+    let name = unique("unreachable");
+    let _guarded = Event::denying(&format!("{name}-asked")).expect("made");
+    let quiet = Answers::new(true);
+    assert!(matches!(settle(&name, false, &quiet, SOON).expect("checked"), Next::Leave));
+    assert_eq!(quiet.asked(), Vec::<String>::new());
+    for yes in [true, false] {
+        let answers = Answers::new(yes);
+        let next = settle(&name, true, &answers, SOON).expect("checked");
+        assert_eq!(matches!(next, Next::Run(None)), yes, "{next:?}");
+        assert_eq!(answers.asked(), [UNREACHABLE]);
+    }
+}
+
+#[test]
+fn the_question_is_asked_in_a_message_box() {
+    let asking = thread::spawn(|| Dialog.ask(RUNNING));
+    let shown = press(TITLE, Press::Yes, LONG).map(|(text, _)| text);
+    assert_eq!(shown.as_deref(), Some(RUNNING.trim_end()));
+    assert!(asking.join().expect("answered"));
 }
 
 #[test]
@@ -86,8 +174,8 @@ fn every_spelling_of_a_data_folder_gets_the_same_name() {
 #[test]
 fn a_stopped_listener_ends_at_once_without_answering() {
     let name = unique("stopped");
-    let instance = claim(&name, true, SOON).expect("checked").expect("first");
-    let listener = Listener::start(instance, Wake::new(|| {})).expect("listening");
+    let listener = Listener::start(Some(first(&name)), Wake::new(|| {})).expect("listening");
     drop(listener);
-    assert!(claim(&name, true, SOON).expect("checked").is_some(), "nothing holds the folder");
+    let again = settle(&name, false, &Answers::new(false), SOON).expect("checked");
+    assert!(holding(again).is_some(), "nothing holds the folder");
 }

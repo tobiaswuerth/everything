@@ -3,6 +3,8 @@
 #![expect(unsafe_code, reason = "calls the Windows API behind safe functions")]
 
 mod console;
+#[cfg(test)]
+mod dialog;
 mod drives;
 mod event;
 mod foreground;
@@ -13,8 +15,11 @@ mod identity;
 mod listing;
 mod names;
 mod path;
+mod question;
 
 pub(crate) use console::{Console, Stream};
+#[cfg(test)]
+pub(crate) use dialog::{Press, press};
 pub(crate) use drives::fixed_drives;
 pub(crate) use event::Event;
 pub(crate) use foreground::lend_foreground;
@@ -25,3 +30,4 @@ pub(crate) use identity::identity;
 pub(crate) use listing::{Entry, list};
 pub(crate) use names::long_name;
 pub(crate) use path::verbatim;
+pub(crate) use question::ask;
