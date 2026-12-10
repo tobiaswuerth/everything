@@ -219,7 +219,13 @@ fn package(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<()
     let problem = |error: io::Error| format!("copy the release build: {error}");
     let _bytes = fs::copy(root.join("target").join("release").join("everything.exe"), &exe)
         .map_err(problem)?;
-    portable(&fs::read(&exe).map_err(problem)?)?;
+    let built = fs::read(&exe).map_err(problem)?;
+    portable(&built)?;
+    if !pe::has_icon(&built).map_err(|error| format!("the release build: {error}"))? {
+        return Err(
+            "the release build has no icon for Explorer; the build script links it".to_owned()
+        );
+    }
     smoke::run(shell, &exe, &staging, &identity)
 }
 

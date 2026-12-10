@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests;
 
-pub(crate) const SIDE: u32 = 32;
+pub const SIDE: u32 = 32;
 
 const ART: [&str; 32] = [
     "................................",
@@ -49,6 +49,7 @@ const fn pixel(cell: u8) -> [u8; 4] {
     }
 }
 
-pub(crate) fn rgba() -> Vec<u8> {
+#[inline]
+pub fn rgba() -> Vec<u8> {
     ART.iter().flat_map(|row| row.bytes()).flat_map(pixel).collect()
 }

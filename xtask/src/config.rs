@@ -9,7 +9,8 @@ pub(crate) const DUPLICATE_WINDOW: usize = 6;
 pub(crate) const REDISTRIBUTABLE_DLLS: [&str; 5] =
     ["concrt", "msvcp", "vccorlib", "vcomp", "vcruntime"];
 
-pub(crate) const SOURCE_ROOTS: [&str; 2] = ["crates/everything/src", "xtask/src"];
+pub(crate) const SOURCE_ROOTS: [&str; 3] =
+    ["crates/everything/src", "crates/icon/src", "xtask/src"];
 pub(crate) const LAYERED_ROOT: &str = "crates/everything/src";
 
 pub(crate) const LAYERS: [(&str, &[&str]); 5] = [
