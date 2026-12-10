@@ -2,11 +2,13 @@ use core::slice;
 use core::time::Duration;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use super::{Progress, ScanError, ScanReport, meta_of, root_name, scan, unix_seconds};
+use super::{Progress, ScanError, ScanReport, meta_of, readable, root_name, scan, unix_seconds};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, Meta, NAMES_BUDGET};
+use crate::system::win32;
 use crate::test_support::{
     Locked, dated_then_changed, hidden, set_times, tree, verbatim, write_file, write_tree,
 };
@@ -235,4 +237,14 @@ fn a_folder_dated_into_the_future_then_changed_carries_its_current_date() {
     let (entries, _) = relative(run(slice::from_ref(&root), &rules(&[], &[])), &root);
     assert_eq!(entry(&entries, "<root>\\X"), Some(own(&folder)));
     assert!(own(&folder).modified() < 4_000_000_000, "the change moved the date back");
+}
+
+#[test]
+fn a_folder_that_is_gone_or_no_folder_is_not_reported_unreadable() {
+    let dir = tree(&["data/a.txt"]);
+    let unreadable = Mutex::new(Vec::new());
+    for gone in [dir.path().join("missing"), dir.path().join("data").join("a.txt")] {
+        assert!(readable(&unreadable, win32::list(&gone), &gone).is_none(), "{}", gone.display());
+    }
+    assert_eq!(*unreadable.lock().expect("not poisoned"), Vec::<String>::new());
 }
