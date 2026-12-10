@@ -78,3 +78,15 @@ fn the_default_rules_exclude_nothing() {
     assert!(!rules.excludes_name(".venv") && !rules.excludes_path("C:\\Windows"));
     assert!(!rules.has_path_rules());
 }
+
+#[test]
+fn a_rule_also_matches_its_exact_text_even_where_it_reads_as_glob_syntax() {
+    let paths = ["D:\\Photos\\[old]", "C:\\AppData\\{0A1B-2C3D}"];
+    let rules = rules(&["[draft]", "{tmp}"], &paths).expect("valid");
+    assert!(rules.excludes_name("[draft]") && rules.excludes_name("[DRAFT]"), "names, any case");
+    assert!(rules.excludes_name("{tmp}"));
+    assert!(rules.excludes_path("D:\\Photos\\[old]") && rules.excludes_path("d:\\photos\\[OLD]"));
+    assert!(rules.excludes_path("C:\\AppData\\{0A1B-2C3D}"), "a folder named like a GUID");
+    assert!(rules.excludes_name("d") && rules.excludes_path("D:\\Photos\\o"), "still globs");
+    assert!(!rules.excludes_name("[draft] copy") && !rules.excludes_path("D:\\Photos\\[old]\\x"));
+}
