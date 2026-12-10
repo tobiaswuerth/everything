@@ -9,8 +9,9 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{
-    self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand,
+    self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand, Visuals,
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::app::clock::{Clock, MonotonicClock};
 use crate::app::controller::Controller;
@@ -19,6 +20,7 @@ use crate::app::jobs::ThreadSpawner;
 use crate::app::notes::Notes;
 use crate::domain::index::{EntryId, NAMES_BUDGET};
 use crate::domain::layout::Layout;
+use crate::domain::settings::Theme;
 use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
@@ -28,6 +30,7 @@ use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::{SystemTray, Tray};
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
+use crate::system::win32;
 use dock::Dock;
 use format::{Formatter, count};
 use settings::Draft;
@@ -219,6 +222,12 @@ impl EverythingApp {
 }
 
 impl eframe::App for EverythingApp {
+    // eframe's near-black would show wherever a frame does not cover the window, such as while it
+    // is resized.
+    fn clear_color(&self, visuals: &Visuals) -> [f32; 4] {
+        visuals.panel_fill.to_normalized_gamma_f32()
+    }
+
     // The time comes from the clock: eframe runs only this logic for a minimized or hidden
     // window, without a frame that would advance egui's own input time.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -294,6 +303,14 @@ fn clipped(text: &str) -> String {
     shown
 }
 
+// eframe creates the window hidden and shows it after the first frame: its title bar takes the
+// app's theme before that instead of fading over from the system's.
+fn title_bar(window: &dyn HasWindowHandle, theme: Theme) {
+    if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|found| found.as_raw()) {
+        win32::dark_title_bar(handle.hwnd.get(), theme == Theme::Dark);
+    }
+}
+
 fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
     match start {
         Start::Normal => viewport,
@@ -339,6 +356,7 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Instance) -> eframe::Re
             let spawner = Box::new(ThreadSpawner::new()?);
             let indexer = Indexer::new(cache, spawner, watcher, clock, NAMES_BUDGET);
             let controller = Controller::new(store, indexer);
+            title_bar(creation, controller.settings().theme());
             let formatter = Formatter::system();
             let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
             Ok(Box::new(app.with_problems(font_problem, tray_problem)))

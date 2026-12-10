@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The title bar starts in the theme set in Settings instead of turning from the system's theme to it after the window appears, and what a frame does not cover, such as while the window is resized, shows the theme's background instead of black ([#15](https://github.com/tobiaswuerth/everything/issues/15)).
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed

@@ -1130,6 +1130,7 @@ dependencies = [
  "memchr",
  "notify",
  "proptest",
+ "raw-window-handle",
  "rayon",
  "serde",
  "tempfile",
