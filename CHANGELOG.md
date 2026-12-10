@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- A `settings.toml` that does not load stops indexing instead of falling back to the default settings, which index every drive; fix or delete it, then click Rescan.
+
+### Fixed
+
+- An exclude rule also matches its exact text, so folders named with `[` or `{`, such as `[old]` or `{GUID}` folders, can be excluded by their path or name.
+
 ## [0.3.0] - 2026-12-10
 
 ### Changed

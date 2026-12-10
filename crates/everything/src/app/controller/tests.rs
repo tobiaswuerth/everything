@@ -11,7 +11,7 @@ use core::cell::Cell;
 use core::time::Duration;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::Controller;
 use crate::app::indexer::Indexer;
@@ -240,13 +240,29 @@ fn a_full_index_is_reported_instead_of_partial_results() {
 }
 
 #[test]
-fn broken_settings_files_are_reported_and_defaults_used() {
-    let data = tree(&["appdata/settings.toml"]);
+fn a_broken_settings_file_stops_indexing_until_it_loads_and_rescan_is_clicked() {
+    let data = tree(&["appdata/settings.toml", "files/a.txt"]);
     let store = SettingsStore::in_dir(&data.path().join("appdata"));
-    let controller =
-        Controller::new(store, indexer(data.path(), HeldSpawner::default(), NAMES_BUDGET));
+    let (watcher, spawner) = (FakeWatcher::default(), HeldSpawner::default());
+    let mut controller =
+        Controller::new(store, watched(data.path(), spawner, &watcher, NAMES_BUDGET));
+    let stopped = "nothing is indexed until it loads; then click Rescan";
     assert!(notes(&controller).iter().any(|message| message.contains("fix or delete it")));
-    assert_eq!(controller.settings(), &Settings::default());
+    assert!(notes(&controller).iter().any(|message| message.contains(stopped)));
+    let _wait = controller.poll(Duration::from_hours(24));
+    assert!(!controller.indexer().busy(), "no drive is scanned with settings it could not read");
+    assert_eq!(watcher.watched(), Vec::<Vec<PathBuf>>::new());
+    controller.rescan();
+    assert!(!controller.indexer().busy(), "still broken");
+    let root = data.path().join("files");
+    let fixed = format!("roots = ['{}']\n", root.display());
+    write_file(&data.path().join("appdata").join("settings.toml"), fixed.as_bytes());
+    controller.rescan();
+    assert!(controller.indexer().busy(), "scanning what the file now names");
+    let mut named = SettingsDraft::new(&Settings::default());
+    *named.roots_mut() = root.display().to_string();
+    assert_eq!(controller.settings(), &named.parse().expect("valid"));
+    assert!(!notes(&controller).iter().any(|message| message.contains(stopped)));
 }
 
 #[test]
@@ -311,5 +327,22 @@ fn settings_fixed_by_hand_while_running_are_adopted_instead_of_overwritten() {
     assert_eq!(controller.settings(), &fixed);
     assert_eq!(fs::read(&path).expect("kept"), before);
     assert_eq!(notes(&controller), Vec::<&str>::new());
-    assert_eq!(format!("{spawner:?}"), "HeldSpawner(3 jobs)", "the fixed roots are scanned");
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)", "only the fixed roots are scanned");
+}
+
+#[test]
+fn a_settings_file_fixed_by_hand_resumes_indexing_even_when_it_scans_like_the_defaults() {
+    let data = tree(&["files/a.txt"]);
+    let path = data.path().join("appdata").join("settings.toml");
+    write_file(&path, b"roots = [\"unclosed\"\n");
+    let store = SettingsStore::in_dir(&data.path().join("appdata"));
+    let spawner = HeldSpawner::default();
+    let mut controller =
+        Controller::new(store, indexer(data.path(), spawner.clone(), NAMES_BUDGET));
+    fs::remove_file(&path).expect("the user deletes the broken file");
+    let mut draft = SettingsDraft::new(controller.settings());
+    *draft.theme_mut() = Theme::Dark;
+    controller.apply_settings(draft.parse().expect("valid")).expect("saved");
+    assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)", "indexing resumes");
+    assert!(controller.indexer().busy());
 }

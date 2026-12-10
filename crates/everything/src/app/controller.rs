@@ -19,6 +19,7 @@ pub(crate) struct Controller {
     settings: Settings,
     store: SettingsStore,
     unreadable: Arc<[String]>,
+    usable: bool,
 }
 
 impl Controller {
@@ -29,8 +30,9 @@ impl Controller {
             Err(StoreError::Changed { current, path: _ }) => current.clone(),
             Err(_) => return outcome,
         };
-        let rescan = !self.settings.scans_like(&next);
+        let rescan = !self.usable || !self.settings.scans_like(&next);
         self.settings = next;
+        self.usable = true;
         self.notes.clear(Topic::Settings);
         if rescan {
             self.rescan();
@@ -44,15 +46,18 @@ impl Controller {
 
     pub(crate) fn new(store: SettingsStore, mut indexer: Indexer) -> Self {
         let mut notes = Notes::default();
-        let settings = store.load().unwrap_or_else(|error| {
-            notes.put(Topic::Settings, error.to_string());
+        let loaded = store.load();
+        let usable = loaded.is_ok();
+        let settings = loaded.unwrap_or_else(|error| {
+            notes.put(Topic::Settings, unusable(&error));
             Settings::default()
         });
-        if let Err(message) = indexer.start(&settings, true) {
+        let started = if usable { indexer.start(&settings, true) } else { Ok(()) };
+        if let Err(message) = started {
             notes.put(Topic::Scan, message);
         }
         let unreadable = Arc::from([]);
-        Self { indexer, notes, results: Results::new(), settings, store, unreadable }
+        Self { indexer, notes, results: Results::new(), settings, store, unreadable, usable }
     }
 
     pub(crate) fn notes(&self) -> impl Iterator<Item = &str> {
@@ -63,6 +68,9 @@ impl Controller {
         while let Some(update) = self.indexer.next(now) {
             shown(update, &mut self.results, &mut self.notes, &mut self.unreadable);
         }
+        if !self.usable {
+            return None;
+        }
         let listed = Listed::new(Arc::clone(self.results.snapshot()), Arc::clone(&self.unreadable));
         self.indexer.tick(now, &self.settings, &listed).unwrap_or_else(|message| {
             self.notes.put(Topic::Scan, message);
@@ -70,7 +78,16 @@ impl Controller {
         })
     }
 
+    // A settings file that did not load is read again first: until it loads, nothing is indexed.
     pub(crate) fn rescan(&mut self) {
+        if !self.usable {
+            match self.store.load() {
+                Ok(settings) => self.settings = settings,
+                Err(error) => return self.notes.put(Topic::Settings, unusable(&error)),
+            }
+            self.usable = true;
+            self.notes.clear(Topic::Settings);
+        }
         if let Err(message) = self.indexer.start(&self.settings, false) {
             self.notes.put(Topic::Scan, message);
         }
@@ -91,6 +108,11 @@ impl Controller {
     pub(crate) fn unreadable(&self) -> &[String] {
         &self.unreadable
     }
+}
+
+// Default settings would index every drive, so a file that does not load stops indexing.
+fn unusable(error: &StoreError) -> String {
+    format!("{error}; nothing is indexed until it loads; then click Rescan")
 }
 
 fn shown(
