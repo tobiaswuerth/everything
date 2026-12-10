@@ -1,11 +1,13 @@
 use alloc::collections::BTreeSet;
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, Metadata};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use super::super::win32::{self, Entry};
-use super::{Progress, ScanError, admitted, is_followed, listed_meta, meta_of, readable, scan};
+use super::{
+    Progress, ScanError, admitted, is_followed, listed_meta, meta_of, readable, record, scan,
+};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{EntryId, Index};
@@ -26,6 +28,21 @@ struct Lister<'list> {
 }
 
 impl Lister<'_> {
+    // A configured folder is followed, and reported when it is no folder, as a scan does with it;
+    // a folder below it is read as it is, without following a link that took its place.
+    fn described(&self, path: &Path, configured: bool) -> Option<Metadata> {
+        let verbatim = win32::verbatim(path);
+        if configured {
+            let found = fs::metadata(&verbatim).ok().filter(Metadata::is_dir);
+            if found.is_none() {
+                record(&self.unreadable, path);
+            }
+            found
+        } else {
+            readable(&self.unreadable, fs::symlink_metadata(&verbatim), path)
+        }
+    }
+
     fn fresh(
         &self,
         known: &HashMap<&str, EntryId>,
@@ -59,8 +76,12 @@ impl Lister<'_> {
             return Err(ScanError::Cancelled);
         }
         let path = folder_path(self.snapshot, folder);
-        let described = fs::symlink_metadata(win32::verbatim(&path));
-        let Some(metadata) = readable(&self.unreadable, described, &path) else { return Ok(None) };
+        let configured = self.snapshot.parent(folder).is_none();
+        let Some(metadata) = self.described(&path, configured) else {
+            // A configured folder that is gone keeps its place, as roots do, but nothing below it.
+            let emptied = Relisted::new(folder, self.snapshot.meta(folder), Vec::new());
+            return Ok(configured.then_some(emptied));
+        };
         let known = named(self.snapshot, folder);
         let mut children = Vec::new();
         // A file or a link in the folder's place is recorded as it is, without contents, as a
@@ -104,9 +125,10 @@ fn excluded(rules: &ExcludeRules, path: &Path, roots: &[PathBuf]) -> bool {
     })
 }
 
+// A drive named alone, C:, means the current folder on that drive; its root is C:\.
 fn folder_path(snapshot: &Snapshot, folder: EntryId) -> PathBuf {
     let mut path = snapshot.path(folder);
-    if snapshot.parent(folder).is_none() && !path.ends_with(['\\', '/']) {
+    if snapshot.parent(folder).is_none() && path.ends_with(':') {
         path.push(MAIN_SEPARATOR);
     }
     PathBuf::from(path)

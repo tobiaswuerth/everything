@@ -135,10 +135,12 @@ fn a_drive_root_is_listed_as_the_root_and_not_the_drive_current_folder() {
     let drive = builder.push(None, "C:", Meta::dir(0)).expect("fits");
     let data = builder.push(Some(drive), "data", Meta::dir(0)).expect("fits");
     let slashed = builder.push(None, "\\", Meta::dir(0)).expect("fits");
+    let configured = builder.push(None, "D:\\data", Meta::dir(0)).expect("fits");
     let snapshot = snapshot_of(builder.finish());
     assert_eq!(folder_path(&snapshot, drive), PathBuf::from("C:\\"));
     assert_eq!(folder_path(&snapshot, data), PathBuf::from("C:\\data"));
     assert_eq!(folder_path(&snapshot, slashed), PathBuf::from("\\"));
+    assert_eq!(folder_path(&snapshot, configured), PathBuf::from("D:\\data"));
 }
 
 #[test]
@@ -370,4 +372,28 @@ fn a_folder_replaced_by_a_junction_is_listed_but_not_followed() {
     let expected = kinds(relative(run(slice::from_ref(&root), &rules), &root).0);
     assert_eq!(kinds(listing(merged(&relisted), &root)), expected);
     assert!(expected.contains(&("<root>\\sub".to_owned(), true)), "{expected:?}");
+}
+
+#[test]
+fn a_configured_folder_is_followed_and_reported_when_missing_as_a_scan_does() {
+    let dir = tree(&["data/a.txt", "elsewhere/x.txt", "elsewhere/y/z.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    fs::remove_dir_all(&root).expect("removed");
+    let changes = listings(slice::from_ref(&root));
+    let (gone, reported) = reported_with(&snapshot_of(old.clone()), &changes, &rules);
+    let (scanned, missing) = relative(run(slice::from_ref(&root), &rules), &root);
+    assert_eq!(reported, missing, "reported as a scan reports it");
+    assert_eq!(listing(merged(&gone), &root).len(), 1, "nothing is left below it");
+    assert_eq!(scanned, Vec::new());
+    junction(&root, &dir.path().join("elsewhere"));
+    let (linked, unreadable) = reported_with(&snapshot_of(old), &changes, &rules);
+    assert_eq!(unreadable, Vec::<String>::new());
+    let below = |entries: Vec<(String, Meta)>| -> Vec<String> {
+        entries.into_iter().map(|(path, _)| path).filter(|path| path != "<root>").collect()
+    };
+    let expected = below(relative(run(slice::from_ref(&root), &rules), &root).0);
+    assert_eq!(below(listing(merged(&linked), &root)), expected);
+    assert!(expected.contains(&"<root>\\y\\z.txt".to_owned()), "{expected:?}");
 }
