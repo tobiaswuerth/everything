@@ -9,11 +9,14 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 use super::rows::menu;
-use super::{EverythingApp, app_with, fixture, inline, platform, prepare, settle, store, visible};
+use super::{
+    EverythingApp, app_with, fixture, inline, measurer, platform, prepare, settle, store, visible,
+};
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::{Tray, TrayCommand};
 use crate::test_support::{FakeClock, FakeSummons, FakeTray, RecordingDesktop};
-use crate::ui::{Platform, Start, waker};
+use crate::ui::start::waker;
+use crate::ui::{Platform, Start};
 
 const NO_ICON: &str = "could not create the tray icon: no shell";
 
@@ -159,7 +162,13 @@ fn a_tray_problem_is_cleared_once_the_icon_could_be_changed() {
     let tray: Box<dyn Tray> = Box::new(Flaky { failing: Rc::clone(&failing) });
     let desktop = Box::new(RecordingDesktop::default());
     let summons = Box::new(FakeSummons::default());
-    let shared = Platform { clock: Arc::new(clock.clone()), desktop, summons, tray: Some(tray) };
+    let shared = Platform {
+        clock: Arc::new(clock.clone()),
+        desktop,
+        measurer: measurer(),
+        summons,
+        tray: Some(tray),
+    };
     let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shared);
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);

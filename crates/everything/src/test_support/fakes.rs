@@ -22,6 +22,16 @@ impl Spawner for InlineSpawner {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct FailingSpawner;
+
+impl Spawner for FailingSpawner {
+    fn spawn(&self, job: Job) -> io::Result<()> {
+        drop(job);
+        Err(io::Error::other("no threads left"))
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct HeldSpawner {
     jobs: Rc<RefCell<Vec<Job>>>,

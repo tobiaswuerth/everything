@@ -1,7 +1,9 @@
 mod dock;
 mod format;
+mod map;
 mod scrubber;
 mod settings;
+mod start;
 mod table;
 mod theme;
 
@@ -9,36 +11,31 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{
-    self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand, Visuals,
+    Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand, Visuals,
 };
-use everything_icon::drawing;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::app::clock::{Clock, MonotonicClock};
+use crate::app::clock::Clock;
 use crate::app::controller::Controller;
-use crate::app::indexer::{BUSY_POLL, Indexer};
-use crate::app::jobs::ThreadSpawner;
+use crate::app::indexer::BUSY_POLL;
+use crate::app::measure::Measurer;
 use crate::app::notes::Notes;
-use crate::domain::index::{EntryId, NAMES_BUDGET};
-use crate::domain::layout::Layout;
-use crate::domain::settings::Theme;
+use crate::domain::index::EntryId;
+use crate::domain::layout::{Layout, MapChange};
 use crate::domain::snapshot::Snapshot;
-use crate::system::cache::IndexCache;
-use crate::system::desktop::{Desktop, Explorer};
-use crate::system::fonts;
-use crate::system::instance::{Instance, Listener, Summons};
-use crate::system::store::{LayoutStore, SettingsStore};
-use crate::system::tray::{SystemTray, Tray};
-use crate::system::wake::Wake;
-use crate::system::watch::NotifyWatcher;
-use crate::system::win32;
+use crate::system::desktop::Desktop;
+use crate::system::instance::Summons;
+use crate::system::store::LayoutStore;
+use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
+use map::Map;
 use settings::Draft;
 use table::RowAction;
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) use start::launch;
 
 const APP_NAME: &str = "everything";
 const LINE_BREAK: &str = "\r\n";
@@ -71,6 +68,7 @@ enum Concern {
 pub(crate) struct Platform {
     clock: Arc<dyn Clock>,
     desktop: Box<dyn Desktop>,
+    measurer: Measurer,
     summons: Box<dyn Summons>,
     tray: Option<Box<dyn Tray>>,
 }
@@ -85,6 +83,7 @@ pub(crate) struct EverythingApp {
     formatter: Formatter,
     layout: Layout,
     layout_store: LayoutStore,
+    map: Map,
     notes: Notes<Concern>,
     query: String,
     saved_layout: Layout,
@@ -120,6 +119,7 @@ impl EverythingApp {
             saved_layout: layout.clone(),
             layout,
             layout_store,
+            map: Map::new(platform.measurer),
             notes,
             query: String::new(),
             startup,
@@ -169,6 +169,10 @@ impl EverythingApp {
         let idle = self.controller.indexer().scanned().is_none();
         if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
             self.controller.rescan();
+        }
+        let mut map = self.layout.map().shown();
+        if ui.toggle_value(&mut map, "Size map").changed() {
+            self.layout.map_mut().change(MapChange::Shown(map));
         }
         let response = ui.add(
             TextEdit::singleline(&mut self.query).hint_text("Search").desired_width(f32::INFINITY),
@@ -270,14 +274,17 @@ impl eframe::App for EverythingApp {
                 .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
+        let results = self.controller.results_mut();
+        let reveal = self.map.show(ui, self.layout.map_mut(), results, &self.query);
         let (sort, action) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {
                 table::show(
                     central,
                     self.controller.results_mut(),
-                    &mut self.layout,
+                    self.layout.columns_mut(),
                     &self.formatter,
+                    reveal,
                 )
             })
             .inner;
@@ -292,10 +299,6 @@ impl eframe::App for EverythingApp {
     }
 }
 
-fn boxed(tray: SystemTray) -> Box<dyn Tray> {
-    Box::new(tray)
-}
-
 fn clipped(text: &str) -> String {
     let mut characters = text.chars();
     let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
@@ -303,67 +306,6 @@ fn clipped(text: &str) -> String {
         shown.push('\u{2026}');
     }
     shown
-}
-
-// eframe creates the window hidden and shows it after the first frame: its title bar takes the
-// app's theme before that instead of fading over from the system's.
-fn title_bar(window: &dyn HasWindowHandle, theme: Theme) {
-    if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|found| found.as_raw()) {
-        win32::dark_title_bar(handle.hwnd.get(), theme == Theme::Dark);
-    }
-}
-
-fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
-    match start {
-        Start::Normal => viewport,
-        Start::Minimized => viewport.with_active(false),
-        Start::Hidden => viewport.with_active(false).with_taskbar(false).with_position(OFF_SCREEN),
-    }
-}
-
-pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> eframe::Result {
-    let store = SettingsStore::in_dir(dir);
-    let layout_store = LayoutStore::in_dir(dir);
-    let cache = IndexCache::in_dir(dir);
-    let viewport = placed(
-        egui::ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size([960.0, 600.0])
-            .with_icon(Arc::new(egui::IconData {
-                rgba: drawing::rgba(),
-                width: drawing::SIDE,
-                height: drawing::SIDE,
-            })),
-        start,
-    );
-    let options = eframe::NativeOptions { viewport, ..eframe::NativeOptions::default() };
-    eframe::run_native(
-        APP_NAME,
-        options,
-        Box::new(move |creation| {
-            let (files, font_problem) = fonts::windows_fonts().into_parts();
-            theme::install_fonts(&creation.egui_ctx, files);
-            let wake = waker(creation.egui_ctx.clone());
-            let tray = SystemTray::start(APP_NAME, drawing::rgba(), drawing::SIDE, &wake);
-            let summons = Listener::start(instance, wake.clone())?;
-            let tray_problem = tray.as_ref().err().cloned();
-            let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
-            let platform = Platform {
-                clock: Arc::clone(&clock),
-                desktop: Box::new(Explorer::new()),
-                summons: Box::new(summons),
-                tray: tray.ok().map(boxed),
-            };
-            let watcher = Box::new(NotifyWatcher::new(wake));
-            let spawner = Box::new(ThreadSpawner::new()?);
-            let indexer = Indexer::new(cache, spawner, watcher, clock, NAMES_BUDGET);
-            let controller = Controller::new(store, indexer);
-            title_bar(creation, controller.settings().theme());
-            let formatter = Formatter::system();
-            let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
-            Ok(Box::new(app.with_problems(font_problem, tray_problem)))
-        }),
-    )
 }
 
 // egui maps a press or release to the row that the frame before showed at that spot, so the list
@@ -377,8 +319,4 @@ fn held(ctx: &Context, hidden: bool) -> bool {
     }
     let pointing = ctx.input(|input| input.pointer.any_down() || input.pointer.any_released());
     pointing || Popup::is_any_open(ctx)
-}
-
-fn waker(ctx: Context) -> Wake {
-    Wake::new(move || ctx.request_repaint())
 }

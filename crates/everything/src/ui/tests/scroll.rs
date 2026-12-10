@@ -51,7 +51,7 @@ fn letters() -> Vec<String> {
 }
 
 // The vertical scroll bar of the list: the tall one.
-fn scroll_bar(harness: &Harness<'_, EverythingApp>) -> Rect {
+pub(super) fn scroll_bar(harness: &Harness<'_, EverythingApp>) -> Rect {
     harness
         .query_all_by_role(Role::ScrollBar)
         .map(|bar| bar.rect())

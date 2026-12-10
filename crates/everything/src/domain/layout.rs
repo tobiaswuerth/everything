@@ -1,11 +1,19 @@
 use serde::{Deserialize, Serialize};
 
+use super::footprint::Measure;
 use super::order::Column;
 
 #[cfg(test)]
 mod tests;
 
+// The most tiles the map draws, so that a frame stays quick however many entries are listed.
+pub(crate) const MAX_BOXES: u16 = 2000;
+// The most levels the map shows at once; a folder opened further shows more.
+pub(crate) const MAX_LEVELS: u8 = 8;
 pub(crate) const MAX_WIDTH: f32 = 4000.0;
+const DEFAULT_MAP_WIDTH: f32 = 360.0;
+pub(crate) const MIN_BOXES: u16 = 10;
+pub(crate) const MIN_MAP_WIDTH: f32 = 160.0;
 pub(crate) const MIN_WIDTH: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,13 +30,121 @@ struct ColumnLayout {
     width: f32,
 }
 
+// The table's columns: their order, which are shown and how wide they are.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct Layout {
+#[serde(transparent)]
+pub(crate) struct Columns {
     columns: Vec<ColumnLayout>,
 }
 
-impl Default for Layout {
+// What the window keeps between runs: the table's columns and the map beside them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Layout {
+    columns: Columns,
+    map: MapLayout,
+}
+
+impl Layout {
+    pub(crate) const fn columns_mut(&mut self) -> &mut Columns {
+        &mut self.columns
+    }
+
+    pub(crate) const fn map(&self) -> &MapLayout {
+        &self.map
+    }
+
+    pub(crate) const fn map_mut(&mut self) -> &mut MapLayout {
+        &mut self.map
+    }
+
+    pub(crate) fn normalized(self) -> Self {
+        Self { columns: self.columns.normalized(), map: self.map.normalized() }
+    }
+}
+
+// A change to the map's choices, which it keeps within bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MapChange {
+    Boxes(u16),
+    Levels(u8),
+    Measure(Measure),
+    Shown(bool),
+    Width(f32),
+}
+
+// The map beside the table: whether it is shown, how wide, how many levels and tiles at most, and
+// whether its tiles weigh sizes or entries.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct MapLayout {
+    boxes: u16,
+    levels: u8,
+    measure: Measure,
+    shown: bool,
+    width: f32,
+}
+
+impl Default for MapLayout {
+    fn default() -> Self {
+        Self {
+            boxes: 300,
+            levels: 3,
+            measure: Measure::Bytes,
+            shown: false,
+            width: DEFAULT_MAP_WIDTH,
+        }
+    }
+}
+
+impl MapLayout {
+    pub(crate) const fn boxes(&self) -> u16 {
+        self.boxes
+    }
+
+    pub(crate) fn change(&mut self, change: MapChange) {
+        match change {
+            MapChange::Boxes(boxes) => self.boxes = boxes,
+            MapChange::Levels(levels) => self.levels = levels,
+            MapChange::Measure(measure) => self.measure = measure,
+            MapChange::Shown(shown) => self.shown = shown,
+            MapChange::Width(width) => self.width = width,
+        }
+        *self = self.clone().normalized();
+    }
+
+    pub(crate) const fn levels(&self) -> u8 {
+        self.levels
+    }
+
+    pub(crate) const fn measure(&self) -> Measure {
+        self.measure
+    }
+
+    fn normalized(self) -> Self {
+        let width = if self.width.is_nan() {
+            DEFAULT_MAP_WIDTH
+        } else {
+            self.width.clamp(MIN_MAP_WIDTH, MAX_WIDTH).round()
+        };
+        Self {
+            boxes: self.boxes.clamp(MIN_BOXES, MAX_BOXES),
+            levels: self.levels.clamp(1, MAX_LEVELS),
+            width,
+            ..self
+        }
+    }
+
+    pub(crate) const fn shown(&self) -> bool {
+        self.shown
+    }
+
+    pub(crate) const fn width(&self) -> f32 {
+        self.width
+    }
+}
+
+impl Default for Columns {
     fn default() -> Self {
         let columns = Column::ALL.map(|column| ColumnLayout {
             column,
@@ -39,7 +155,7 @@ impl Default for Layout {
     }
 }
 
-impl Layout {
+impl Columns {
     pub(crate) fn can_hide(&self, column: Column) -> bool {
         !self.is_visible(column) || self.columns.iter().filter(|entry| entry.visible).count() > 1
     }

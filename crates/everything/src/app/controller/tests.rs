@@ -20,7 +20,9 @@ use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::cache::IndexCache;
 use crate::system::store::SettingsStore;
-use crate::test_support::{FakeClock, FakeWatcher, HeldSpawner, InlineSpawner, tree, write_file};
+use crate::test_support::{
+    FailingSpawner, FakeClock, FakeWatcher, HeldSpawner, InlineSpawner, tree, write_file,
+};
 
 #[derive(Debug)]
 struct DroppingSpawner;
@@ -84,16 +86,6 @@ impl Spawner for Switched {
             Mode::Fail => FailingSpawner.spawn(job),
             Mode::Hold => self.held.spawn(job),
         }
-    }
-}
-
-#[derive(Debug)]
-struct FailingSpawner;
-
-impl Spawner for FailingSpawner {
-    fn spawn(&self, job: Job) -> io::Result<()> {
-        drop(job);
-        Err(io::Error::other("no threads left"))
     }
 }
 

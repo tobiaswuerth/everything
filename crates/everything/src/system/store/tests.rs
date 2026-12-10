@@ -6,7 +6,8 @@ use std::sync::Barrier;
 use std::thread;
 
 use super::{LayoutStore, SettingsStore};
-use crate::domain::layout::{Layout, Side};
+use crate::domain::footprint::Measure;
+use crate::domain::layout::{Layout, MapChange, Side};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};
@@ -186,9 +187,14 @@ fn a_saved_layout_loads_back_and_a_missing_one_is_the_default() {
     let store = LayoutStore::in_dir(dir.path());
     assert_eq!(store.load().expect("default"), Layout::default());
     let mut layout = Layout::default();
-    layout.toggle(Column::Path);
-    layout.set_width(Column::Name, 321.5);
-    layout.shift(Column::Size, Side::Left);
+    layout.columns_mut().toggle(Column::Path);
+    layout.columns_mut().set_width(Column::Name, 321.5);
+    layout.columns_mut().shift(Column::Size, Side::Left);
+    for change in
+        [MapChange::Measure(Measure::Entries), MapChange::Shown(true), MapChange::Levels(5)]
+    {
+        layout.map_mut().change(change);
+    }
     store.save(&layout).expect("saves");
     assert_eq!(store.load().expect("loads"), layout);
 }
@@ -200,7 +206,7 @@ fn a_partial_layout_file_is_completed_and_a_damaged_one_reported() {
     let path = dir.path().join("layout.toml");
     write_file(&path, b"[[columns]]\ncolumn = \"size\"\nvisible = true\nwidth = 99.0\n");
     let order: Vec<Column> =
-        store.load().expect("loads").visible().map(|(column, _)| column).collect();
+        store.load().expect("loads").columns_mut().visible().map(|(column, _)| column).collect();
     assert_eq!(order, [Column::Size, Column::Name, Column::Path, Column::Modified]);
     write_file(&path, b"columns = 5\n");
     let error = store.load().expect_err("damaged").to_string();
@@ -253,9 +259,9 @@ fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
     let settings = SettingsStore::in_dir(dir.path()).load().expect("loads");
     assert_eq!(settings, draft.parse().expect("valid"));
     let mut layout = Layout::default();
-    layout.toggle(Column::Path);
-    layout.set_width(Column::Name, 322.0);
-    layout.shift(Column::Size, Side::Left);
+    layout.columns_mut().toggle(Column::Path);
+    layout.columns_mut().set_width(Column::Name, 322.0);
+    layout.columns_mut().shift(Column::Size, Side::Left);
     assert_eq!(LayoutStore::in_dir(dir.path()).load().expect("loads"), layout);
 }
 
