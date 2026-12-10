@@ -202,8 +202,12 @@ fn meta_of(metadata: &Metadata) -> Meta {
     }
 }
 
+// A folder that is gone, or is no folder any more, is not unreadable: it is just not there.
 fn readable<T>(unreadable: &Mutex<Vec<String>>, result: io::Result<T>, path: &Path) -> Option<T> {
-    if result.is_err() {
+    let gone = |error: &io::Error| {
+        matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+    };
+    if result.as_ref().err().is_some_and(|error| !gone(error)) {
         record(unreadable, path);
     }
     result.ok()

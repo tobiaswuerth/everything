@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows [Kee
 - Files and folders whose names end in a dot or a space are indexed and updated live; they were skipped as unreadable or mistaken for a sibling.
 - `--help` and `--version` print in the console they were started from, not only through a pipe, and an error at start shows a message box when started from Explorer instead of ending silently.
 - A file with two hard links in one folder, reported by its 8.3 short name, is updated under the right name.
+- A live update lists a junction or symbolic link that replaced a folder as a scan lists it, instead of indexing the contents of its target ([#21](https://github.com/tobiaswuerth/everything/issues/21)).
+- A settings save shortly after another no longer fails with "Access is denied" when another program, such as a virus scanner, has `settings.lock` open; the file now stays in the data folder ([#22](https://github.com/tobiaswuerth/everything/issues/22)).
+- A folder that disappears during a scan or a live update, or turns into a file, is no longer reported as unreadable ([#23](https://github.com/tobiaswuerth/everything/issues/23)).
 
 ## [0.3.0] - 2026-12-10
 

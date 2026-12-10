@@ -103,6 +103,7 @@ pub(crate) fn claim(
         if !summon {
             return Ok(None);
         }
+        win32::lend_foreground();
         asked.set();
         if answered.wait(patience) {
             return Ok(None);

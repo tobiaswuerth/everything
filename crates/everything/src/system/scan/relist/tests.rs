@@ -30,10 +30,19 @@ fn listings(folders: &[PathBuf]) -> Changes {
     folders.iter().cloned().map(Changes::listing).collect()
 }
 
-fn reported(snapshot: &Snapshot, changes: &Changes, rules: &ExcludeRules) -> Snapshot {
+fn reported_with(
+    snapshot: &Snapshot,
+    changes: &Changes,
+    rules: &ExcludeRules,
+) -> (Snapshot, Vec<String>) {
     let relisted =
         relist(snapshot, changes, rules, &Progress::default(), NAMES_BUDGET).expect("relists");
-    updated(snapshot, relisted.into_parts().0).expect("applies")
+    let (folders, unreadable) = relisted.into_parts();
+    (updated(snapshot, folders).expect("applies"), unreadable)
+}
+
+fn reported(snapshot: &Snapshot, changes: &Changes, rules: &ExcludeRules) -> Snapshot {
+    reported_with(snapshot, changes, rules).0
 }
 
 fn live(snapshot: &Snapshot, changed: &[PathBuf], rules: &ExcludeRules) -> Snapshot {
@@ -126,10 +135,12 @@ fn a_drive_root_is_listed_as_the_root_and_not_the_drive_current_folder() {
     let drive = builder.push(None, "C:", Meta::dir(0)).expect("fits");
     let data = builder.push(Some(drive), "data", Meta::dir(0)).expect("fits");
     let slashed = builder.push(None, "\\", Meta::dir(0)).expect("fits");
+    let configured = builder.push(None, "D:\\data", Meta::dir(0)).expect("fits");
     let snapshot = snapshot_of(builder.finish());
     assert_eq!(folder_path(&snapshot, drive), PathBuf::from("C:\\"));
     assert_eq!(folder_path(&snapshot, data), PathBuf::from("C:\\data"));
     assert_eq!(folder_path(&snapshot, slashed), PathBuf::from("\\"));
+    assert_eq!(folder_path(&snapshot, configured), PathBuf::from("D:\\data"));
 }
 
 #[test]
@@ -331,9 +342,10 @@ fn a_changed_folder_replaced_by_a_file_is_relisted_as_a_new_scan_lists_it() {
     fs::remove_dir_all(root.join("sub")).expect("removed");
     write_file(&root.join("sub"), b"now a file");
     let expected = relative(run(slice::from_ref(&root), &rules), &root).0;
-    let both = [root.clone(), root.join("sub")];
-    let reported = listing(merged(&live(&snapshot_of(old.clone()), &both, &rules)), &root);
-    assert_eq!(reported, expected);
+    let both = listings(&[root.clone(), root.join("sub")]);
+    let (relisted, unreadable) = reported_with(&snapshot_of(old.clone()), &both, &rules);
+    assert_eq!(unreadable, Vec::<String>::new(), "a file is no unreadable folder");
+    assert_eq!(listing(merged(&relisted), &root), expected);
     // Reported alone, the folder still becomes the file; only the date of its unreported parent
     // may lag behind.
     let below = |entries: Vec<(String, Meta)>| -> Vec<(String, Meta)> {
@@ -341,4 +353,47 @@ fn a_changed_folder_replaced_by_a_file_is_relisted_as_a_new_scan_lists_it() {
     };
     let alone = listing(merged(&live(&snapshot_of(old), &[root.join("sub")], &rules)), &root);
     assert_eq!(below(alone), below(expected));
+}
+
+#[test]
+fn a_folder_replaced_by_a_junction_is_listed_but_not_followed() {
+    let dir = tree(&["data/sub/x.txt", "data/other/y.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    fs::remove_dir_all(root.join("sub")).expect("removed");
+    junction(&root.join("sub"), &root.join("other"));
+    let kinds = |entries: Vec<(String, Meta)>| -> Vec<(String, bool)> {
+        entries.into_iter().map(|(path, meta)| (path, meta.is_dir())).collect()
+    };
+    let changes = listings(&[root.join("sub")]);
+    let (relisted, unreadable) = reported_with(&snapshot_of(old), &changes, &rules);
+    assert_eq!(unreadable, Vec::<String>::new());
+    let expected = kinds(relative(run(slice::from_ref(&root), &rules), &root).0);
+    assert_eq!(kinds(listing(merged(&relisted), &root)), expected);
+    assert!(expected.contains(&("<root>\\sub".to_owned(), true)), "{expected:?}");
+}
+
+#[test]
+fn a_configured_folder_is_followed_and_reported_when_missing_as_a_scan_does() {
+    let dir = tree(&["data/a.txt", "elsewhere/x.txt", "elsewhere/y/z.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    fs::remove_dir_all(&root).expect("removed");
+    let changes = listings(slice::from_ref(&root));
+    let (gone, reported) = reported_with(&snapshot_of(old.clone()), &changes, &rules);
+    let (scanned, missing) = relative(run(slice::from_ref(&root), &rules), &root);
+    assert_eq!(reported, missing, "reported as a scan reports it");
+    assert_eq!(listing(merged(&gone), &root).len(), 1, "nothing is left below it");
+    assert_eq!(scanned, Vec::new());
+    junction(&root, &dir.path().join("elsewhere"));
+    let (linked, unreadable) = reported_with(&snapshot_of(old), &changes, &rules);
+    assert_eq!(unreadable, Vec::<String>::new());
+    let below = |entries: Vec<(String, Meta)>| -> Vec<String> {
+        entries.into_iter().map(|(path, _)| path).filter(|path| path != "<root>").collect()
+    };
+    let expected = below(relative(run(slice::from_ref(&root), &rules), &root).0);
+    assert_eq!(below(listing(merged(&linked), &root)), expected);
+    assert!(expected.contains(&"<root>\\y\\z.txt".to_owned()), "{expected:?}");
 }

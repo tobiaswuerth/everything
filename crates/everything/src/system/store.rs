@@ -2,7 +2,6 @@ use core::error::Error;
 use core::{fmt, str};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -15,13 +14,9 @@ use crate::domain::settings::Settings;
 #[cfg(test)]
 mod tests;
 
-const DELETE: u32 = 0x0001_0000;
-const DELETE_ON_CLOSE: u32 = 0x0400_0000;
-const GENERIC_WRITE: u32 = 0x4000_0000;
 const LAYOUT_FILE: &str = "layout.toml";
 const LOCK_FILE: &str = "settings.lock";
 const SETTINGS_FILE: &str = "settings.toml";
-const SHARING_VIOLATION: i32 = 32;
 
 #[derive(Debug)]
 pub(crate) enum StoreError {
@@ -125,23 +120,27 @@ impl SettingsStore {
         self.file.load()
     }
 
-    // Held from the comparison to the write, so that of two instances saving at once one is told
-    // the file changed instead of both writing. The file goes when the save ends, even when the
-    // process is killed.
+    // Locked from the comparison to the write, so that of two instances saving at once one is told
+    // the file changed instead of both writing. Windows lifts the lock when the save ends, even when
+    // the process is killed. The file itself stays: other programs, such as virus scanners, may
+    // open it at any time, and a file deleted on close stays in the way while one has it open.
     fn locked(&self) -> Result<File, StoreError> {
         let lock = self.file.dir.join(LOCK_FILE);
+        // Reading is enough to lock the file, so a program reading it without letting others write
+        // it stands in no save's way.
         let opened = data_dir::ensure(&self.file.dir).and_then(|()| {
-            OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .access_mode(GENERIC_WRITE | DELETE)
-                .share_mode(0)
-                .custom_flags(DELETE_ON_CLOSE)
-                .open(&lock)
+            let file = File::open(&lock).or_else(|error| {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+                drop(OpenOptions::new().create(true).truncate(false).write(true).open(&lock)?);
+                File::open(&lock)
+            })?;
+            file.try_lock().map_err(io::Error::from)?;
+            Ok(file)
         });
         opened.map_err(|source| {
-            if source.raw_os_error() == Some(SHARING_VIOLATION) {
+            if source.kind() == io::ErrorKind::WouldBlock {
                 StoreError::Busy { path: self.file.path.clone() }
             } else {
                 StoreError::Io { path: lock, source }

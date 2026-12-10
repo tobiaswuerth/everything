@@ -5,6 +5,7 @@
 mod console;
 mod drives;
 mod event;
+mod foreground;
 mod identity;
 mod listing;
 mod names;
@@ -13,6 +14,7 @@ mod path;
 pub(crate) use console::{Console, Stream};
 pub(crate) use drives::fixed_drives;
 pub(crate) use event::Event;
+pub(crate) use foreground::lend_foreground;
 pub(crate) use identity::identity;
 pub(crate) use listing::{Entry, list};
 pub(crate) use names::long_name;

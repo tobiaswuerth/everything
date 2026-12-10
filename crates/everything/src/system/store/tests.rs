@@ -12,6 +12,9 @@ use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};
 use crate::test_support::{tree, write_file};
 
+// A sharing mode as winnt.h defines it.
+const FILE_SHARE_READ: u32 = 1;
+
 fn custom() -> Settings {
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.roots_mut() = "D:\\data".to_owned();
@@ -44,7 +47,7 @@ fn saved_settings_load_back_and_leave_no_temporary_files() {
     store.save(&Settings::default(), &custom()).expect("saves");
     assert_eq!(store.load().expect("loads"), custom());
     let folder = dir.path().join("nested").join("everything");
-    assert_eq!(listed(&folder), [".everything-index", "settings.toml"]);
+    assert_eq!(listed(&folder), [".everything-index", "settings.lock", "settings.toml"]);
     let text = fs::read_to_string(folder.join("settings.toml")).expect("readable");
     assert!(text.contains("roots = ['D:\\data']"), "{text}");
 }
@@ -98,7 +101,7 @@ fn unreadable_and_unwritable_locations_are_io_errors() {
         .expect_err("cannot replace a folder")
         .to_string();
     assert!(write.starts_with("could not access "), "{write}");
-    assert_eq!(fs::read_dir(dir.path()).expect("listable").count(), 2);
+    assert_eq!(listed(dir.path()), ["blocker", "settings.lock", "settings.toml"]);
     let below_file = SettingsStore::in_dir(&dir.path().join("blocker").join("everything"));
     assert!(below_file.save(&Settings::default(), &custom()).is_err());
 }
@@ -161,7 +164,8 @@ fn a_read_only_file_is_reported_and_left_as_it_was() {
     let error = outcome.expect_err("read-only").to_string();
     assert!(error.starts_with("could not access "), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), before);
-    assert_eq!(listed(dir.path()), [".everything-index", "settings.toml"], "no temporary file");
+    let kept = [".everything-index", "settings.lock", "settings.toml"];
+    assert_eq!(listed(dir.path()), kept, "no temporary file");
 }
 
 #[test]
@@ -297,9 +301,9 @@ fn a_save_while_another_instance_saves_is_refused_and_says_so() {
         .create(true)
         .truncate(false)
         .write(true)
-        .share_mode(0)
         .open(dir.path().join("settings.lock"))
-        .expect("held by another instance");
+        .expect("opened by another instance");
+    held.lock().expect("locked by another instance");
     let refused = store.save(&Settings::default(), &custom()).expect_err("busy").to_string();
     assert!(refused.contains("is being saved by another instance; try again"), "{refused}");
     drop(held);
@@ -308,4 +312,29 @@ fn a_save_while_another_instance_saves_is_refused_and_says_so() {
     let blocked = SettingsStore::in_dir(&dir.path().join("other"));
     let error = blocked.save(&Settings::default(), &custom()).expect_err("no lock").to_string();
     assert!(error.starts_with("could not access") && error.contains("settings.lock"), "{error}");
+}
+
+#[test]
+fn saves_succeed_while_another_program_has_the_lock_file_open() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    store.save(&Settings::default(), &custom()).expect("saved before");
+    // As a virus scanner opens a file it scans: every kind of sharing allowed.
+    let scanner = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.path().join("settings.lock"))
+        .expect("opened beside the app");
+    store.save(&custom(), &Settings::default()).expect("saved while it is open");
+    drop(scanner);
+    // A reader that lets others read the file but not write it.
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(dir.path().join("settings.lock"))
+        .expect("opened for reading");
+    store.save(&Settings::default(), &custom()).expect("saved while it is read");
+    drop(reader);
 }
