@@ -57,6 +57,7 @@ fn relisting_the_changed_folders_gives_what_a_new_scan_gives() {
     let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
     fs::remove_dir_all(root.join("docs").join("old")).expect("removed");
     write_file(&root.join("docs").join("b.txt"), b"bb");
+    write_file(&root.join("docs").join(".venv").join("lib.py"), b"skipped");
     write_file(&root.join("docs").join("a.txt"), b"longer now");
     write_file(&root.join("music").join("new").join("inner").join("x.txt"), b"x");
     write_file(&root.join("music").join("new").join(".venv").join("lib.py"), b"skipped");
