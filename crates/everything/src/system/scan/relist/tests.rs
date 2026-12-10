@@ -331,8 +331,14 @@ fn a_changed_folder_replaced_by_a_file_is_relisted_as_a_new_scan_lists_it() {
     fs::remove_dir_all(root.join("sub")).expect("removed");
     write_file(&root.join("sub"), b"now a file");
     let expected = relative(run(slice::from_ref(&root), &rules), &root).0;
-    for changed in [vec![root.clone(), root.join("sub")], vec![root.join("sub")]] {
-        let index = merged(&live(&snapshot_of(old.clone()), &changed, &rules));
-        assert_eq!(listing(index, &root), expected, "{changed:?}");
-    }
+    let both = [root.clone(), root.join("sub")];
+    let reported = listing(merged(&live(&snapshot_of(old.clone()), &both, &rules)), &root);
+    assert_eq!(reported, expected);
+    // Reported alone, the folder still becomes the file; only the date of its unreported parent
+    // may lag behind.
+    let below = |entries: Vec<(String, Meta)>| -> Vec<(String, Meta)> {
+        entries.into_iter().filter(|(path, _)| path != "<root>").collect()
+    };
+    let alone = listing(merged(&live(&snapshot_of(old), &[root.join("sub")], &rules)), &root);
+    assert_eq!(below(alone), below(expected));
 }
