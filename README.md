@@ -7,7 +7,7 @@
 
 Instant file name search for Windows that needs no administrator rights. It indexes the folders you choose with a fast parallel scan and finds names as you type, across millions of files. It works on machines where MFT-based search tools need elevation or a service.
 
-![The everything window listing files and folders with their path, size and modification date](docs/screenshot.png)
+![The everything window listing files and folders with their path, size and modification date, and beside the list the size map, which shows how much space each folder takes up as nested boxes](docs/screenshot.png)
 
 ## Features
 

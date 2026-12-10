@@ -45,7 +45,7 @@ windows-sys = { version = "0.61.2", features = [
 everything-icon.workspace = true
 
 [dev-dependencies]
-egui_kittest = { version = "0.38.0", features = ["eframe"] }
+egui_kittest = { version = "0.38.0", features = ["eframe", "snapshot", "wgpu"] }
 proptest = "1.12.0"
 tempfile = "3.27.0"
 

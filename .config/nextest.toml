@@ -5,6 +5,12 @@ fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 1 }
 leak-timeout = { period = "1s", result = "fail" }
 
+# The README's screenshot is drawn by WARP, Windows' software renderer, which takes every core it
+# finds; the test runs alone so that it eats into no other test's time limit.
+[[profile.default.overrides]]
+filter = "test(=ui::tests::screenshot::the_readme_shows_the_window_with_its_size_map)"
+threads-required = "num-test-threads"
+
 # Every test sees a user profile below a file, which no one can create, so a test that reaches the
 # user's data folders through the environment fails instead of touching them.
 [[profile.default.scripts]]

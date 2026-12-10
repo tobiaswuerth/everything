@@ -6,6 +6,7 @@ mod map_look;
 mod remove;
 mod rescan;
 mod rows;
+mod screenshot;
 mod scroll;
 mod settings;
 mod table;
