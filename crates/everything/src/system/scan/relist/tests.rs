@@ -321,3 +321,18 @@ fn folders_named_with_a_final_dot_are_relisted_as_they_are() {
     let index = merged(&live(&snapshot_of(old), &changed, &rules));
     assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
 }
+
+#[test]
+fn a_changed_folder_replaced_by_a_file_is_relisted_as_a_new_scan_lists_it() {
+    let dir = tree(&["data/sub/x.txt", "data/keep.txt"]);
+    let root = dir.path().join("data");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    fs::remove_dir_all(root.join("sub")).expect("removed");
+    write_file(&root.join("sub"), b"now a file");
+    let expected = relative(run(slice::from_ref(&root), &rules), &root).0;
+    for changed in [vec![root.clone(), root.join("sub")], vec![root.join("sub")]] {
+        let index = merged(&live(&snapshot_of(old.clone()), &changed, &rules));
+        assert_eq!(listing(index, &root), expected, "{changed:?}");
+    }
+}
