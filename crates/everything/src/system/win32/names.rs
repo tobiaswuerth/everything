@@ -23,11 +23,11 @@ pub(crate) fn long_name(path: &Path) -> io::Result<OsString> {
     // SAFETY: input is NUL-terminated and outlives the call, and buffer is writable for the
     // capacity passed, which is its length.
     let written = unsafe { GetLongPathNameW(input.as_ptr(), buffer.as_mut_ptr(), capacity) };
-    let length = usize::try_from(written).unwrap_or(usize::MAX);
     if written == 0 {
         return Err(io::Error::last_os_error());
     }
-    let long = buffer.get(..length).ok_or_else(|| io::Error::other("the path is too long"))?;
-    let last = long.rsplit(|&unit| unit == BACKSLASH).next().unwrap_or_default();
+    // The buffer holds the longest path there is, so the name always fits.
+    buffer.truncate(usize::try_from(written).unwrap_or(usize::MAX));
+    let last = buffer.rsplit(|&unit| unit == BACKSLASH).next().unwrap_or_default();
     Ok(OsString::from_wide(last))
 }

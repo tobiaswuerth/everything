@@ -4,7 +4,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
 use super::wake::Wake;
@@ -45,15 +45,8 @@ impl Listener {
         let running = Arc::new(AtomicBool::new(true));
         let stop = instance.asked.try_clone()?;
         let listening = Arc::clone(&running);
-        let thread = thread::Builder::new().name("summons".to_owned()).spawn(move || {
-            while listening.load(Ordering::Acquire) {
-                let woken = instance.asked.wait(LISTENING);
-                if woken && listening.load(Ordering::Acquire) && sender.send(()).is_ok() {
-                    instance.answered.set();
-                    wake.wake();
-                }
-            }
-        })?;
+        let body = move || listen(&instance, &listening, &sender, &wake);
+        let thread = thread::Builder::new().name("summons".to_owned()).spawn(body)?;
         Ok(Self { asked, running, stop, thread: Some(thread) })
     }
 }
@@ -76,6 +69,21 @@ fn checking(error: &io::Error) -> String {
     format!("could not check for a running everything: {error}")
 }
 
+// Waits before it looks whether to stop: stopping sets the event, so the wait always ends then.
+fn listen(instance: &Instance, listening: &AtomicBool, sender: &Sender<()>, wake: &Wake) {
+    loop {
+        let woken = instance.asked.wait(LISTENING);
+        let running = listening.load(Ordering::Acquire);
+        if woken && running && sender.send(()).is_ok() {
+            instance.answered.set();
+            wake.wake();
+        }
+        if !running {
+            return;
+        }
+    }
+}
+
 // Claims the data folder for this app. A second start that should show the window asks the
 // running app to and leaves; one that gets no answer, from an app that is just quitting, claims
 // the folder once more.
@@ -84,11 +92,11 @@ pub(crate) fn claim(
     summon: bool,
     patience: Duration,
 ) -> Result<Option<Instance>, String> {
+    let named =
+        |part: &str| Event::named(&format!("{name}-{part}")).map_err(|error| checking(&error));
     for _attempt in 0..2_u8 {
-        let (asked, existed) =
-            Event::named(&format!("{name}-asked")).map_err(|error| checking(&error))?;
-        let (answered, _) =
-            Event::named(&format!("{name}-answered")).map_err(|error| checking(&error))?;
+        let (asked, existed) = named("asked")?;
+        let (answered, _) = named("answered")?;
         if !existed {
             return Ok(Some(Instance { answered, asked }));
         }
