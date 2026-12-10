@@ -6,25 +6,24 @@ use eframe::egui::{Event, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::{EverythingApp, fixture, open, prepare, settle};
+use super::{EverythingApp, fixture, layouts, open, prepare, settle};
 use crate::domain::layout::Layout;
 use crate::domain::order::Column;
-use crate::system::store::LayoutStore;
 use crate::test_support::{tree, write_file};
 
 const NAME: &str = "Name, sorted ascending";
-
-fn layouts(dir: &Path) -> LayoutStore {
-    LayoutStore::in_dir(&dir.join("appdata"))
-}
 
 fn header_width(harness: &Harness<'_, EverythingApp>, label: &str) -> f32 {
     harness.get_by_role_and_label(Role::ColumnHeader, label).rect().width()
 }
 
 fn saved_width(dir: &Path, column: Column) -> f32 {
-    let layout = layouts(dir).load().expect("loads");
-    layout.visible().find(|&(shown, _)| shown == column).map_or(f32::NAN, |(_, width)| width)
+    let mut layout = layouts(dir).load().expect("loads");
+    layout
+        .columns_mut()
+        .visible()
+        .find(|&(shown, _)| shown == column)
+        .map_or(f32::NAN, |(_, width)| width)
 }
 
 fn layout_file(dir: &Path) -> PathBuf {
@@ -77,7 +76,7 @@ fn long_names_are_cut_off_instead_of_widening_their_column() {
     let width = header_width(&short, NAME);
     drop(short);
     let mut layout = Layout::default();
-    layout.set_width(Column::Name, 120.0);
+    layout.columns_mut().set_width(Column::Name, 120.0);
     layouts(dir.path()).save(&layout).expect("saves");
     let mut narrow = open(dir.path());
     harness_scroll(&mut narrow);
@@ -89,7 +88,7 @@ fn saved_column_widths_are_used_on_start_and_not_written_again() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut layout = Layout::default();
-    layout.set_width(Column::Path, 333.0);
+    layout.columns_mut().set_width(Column::Path, 333.0);
     layouts(dir.path()).save(&layout).expect("saves");
     let before = fs::read(layout_file(dir.path())).expect("saved");
     drop(open(dir.path()));

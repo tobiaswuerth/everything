@@ -1,6 +1,8 @@
 mod hidden;
 mod live;
 mod look;
+mod map;
+mod map_look;
 mod rescan;
 mod rows;
 mod scroll;
@@ -21,6 +23,7 @@ use super::{EverythingApp, Platform};
 use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
+use crate::app::measure::Measurer;
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
@@ -75,10 +78,19 @@ fn indexer(
     Indexer::new(cache, spawner, Box::new(watcher.clone()), shared, NAMES_BUDGET)
 }
 
+fn layouts(dir: &Path) -> LayoutStore {
+    LayoutStore::in_dir(&dir.join("appdata"))
+}
+
+fn measurer() -> Measurer {
+    Measurer::new(Box::new(InlineSpawner))
+}
+
 fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock) -> Platform {
     Platform {
         clock: Arc::new(clock.clone()),
         desktop: Box::new(desktop),
+        measurer: measurer(),
         summons: Box::new(FakeSummons::default()),
         tray: tray.map(|fake| -> Box<dyn Tray> { Box::new(fake) }),
     }
@@ -135,6 +147,12 @@ fn startup_commands(start: Start) -> Vec<ViewportCommand> {
         harness.step();
     }
     commands
+}
+
+// Hovers a node until egui shows its tooltip, half a second later: 36 frames at 60 a second.
+fn hover_for_tip(harness: &mut Harness<'_, EverythingApp>, node: &str) {
+    harness.get_by_label(node).hover();
+    harness.run_steps(36);
 }
 
 fn settle(harness: &mut Harness<'_, EverythingApp>) {
@@ -292,8 +310,7 @@ fn hovering_the_unreadable_count_lists_the_locations() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let mut harness = open(dir.path());
-    harness.get_by_label("6 objects | 1 not readable").hover();
-    harness.run_steps(60);
+    hover_for_tip(&mut harness, "6 objects | 1 not readable");
     assert!(harness.query_by_label(&missing.display().to_string()).is_some());
 }
 
@@ -324,11 +341,15 @@ fn a_hidden_start_still_indexes_and_lists_everything() {
 }
 
 #[test]
-fn hidden_and_minimized_windows_open_without_focus() {
-    let base = || egui::ViewportBuilder::default();
-    assert_eq!(super::placed(base(), Start::Normal).active, None);
-    assert_eq!(super::placed(base(), Start::Minimized).active, Some(false));
-    let hidden = super::placed(base(), Start::Hidden);
+fn the_window_has_its_title_size_and_icon_and_hidden_and_minimized_ones_open_without_focus() {
+    let viewport = |start| super::start::options(start).viewport;
+    let normal = viewport(Start::Normal);
+    assert_eq!(normal.title.as_deref(), Some("everything"));
+    assert_eq!(normal.inner_size, Some(egui::vec2(960.0, 600.0)));
+    assert_eq!(normal.icon.map(|icon| (icon.width, icon.height)), Some((32, 32)));
+    assert_eq!(normal.active, None);
+    assert_eq!(viewport(Start::Minimized).active, Some(false));
+    let hidden = viewport(Start::Hidden);
     assert_eq!(hidden.active, Some(false));
     assert_eq!(hidden.taskbar, Some(false));
     assert_eq!(hidden.position, Some(egui::pos2(-32_000.0, -32_000.0)));

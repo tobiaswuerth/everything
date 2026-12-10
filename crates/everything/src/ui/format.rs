@@ -76,10 +76,13 @@ fn render(shown: u128, factor: u128, unit: &str) -> String {
 }
 
 pub(crate) fn size(meta: Meta) -> String {
-    let bytes = meta.size();
     if meta.is_dir() {
         return String::new();
     }
+    bytes(meta.size())
+}
+
+pub(crate) fn bytes(bytes: u64) -> String {
     if u128::from(bytes) < SHOWN_DIGITS_LIMIT {
         return format!("{bytes} B");
     }

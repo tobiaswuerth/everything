@@ -14,7 +14,7 @@ use crate::ui::format::{Formatter, size, unit};
 use crate::ui::scrubber;
 
 use crate::domain::index::EntryId;
-use crate::domain::layout::{Layout, MIN_WIDTH, Side};
+use crate::domain::layout::{Columns, MIN_WIDTH, Side};
 use crate::domain::order::{Column, Direction};
 use crate::domain::snapshot::{self, Snapshot};
 
@@ -50,7 +50,7 @@ fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Format
     }
 }
 
-fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) {
+fn column_menu(ui: &mut Ui, layout: &mut Columns, clicked: Column) {
     for column in Column::ALL {
         let mut shown = layout.is_visible(column);
         let toggle = Checkbox::new(&mut shown, column.label());
@@ -66,7 +66,7 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) {
         }
     }
     if ui.button("Reset columns").clicked() {
-        *layout = Layout::default();
+        *layout = Columns::default();
         ui.close();
     }
 }
@@ -124,8 +124,9 @@ fn row_menu(ui: &mut Ui, id: EntryId, action: &mut Option<RowAction>) {
 pub(super) fn show(
     ui: &mut Ui,
     results: &mut Results,
-    layout: &mut Layout,
+    layout: &mut Columns,
     formatter: &Formatter,
+    reveal: Option<usize>,
 ) -> (Option<Column>, Option<RowAction>) {
     let (sorted_by, direction) = results.sort();
     let (snapshot, rows, selection) = results.view();
@@ -138,6 +139,9 @@ pub(super) fn show(
         .striped(true)
         .sense(Sense::click())
         .cell_layout(Flow::left_to_right(Align::Center));
+    if let Some(row) = reveal {
+        builder = builder.scroll_to_row(row, Some(Align::Center));
+    }
     for &(_, width) in &columns {
         builder = builder.column(Width::initial(width).at_least(MIN_WIDTH).resizable(true));
     }
