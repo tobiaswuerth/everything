@@ -4,6 +4,8 @@ mod tests;
 const DELAY_IMPORTS: Directory = Directory { index: 13, name_at: 4, size: 32 };
 const IMPORTS: Directory = Directory { index: 1, name_at: 12, size: 20 };
 const PE32_PLUS: usize = 0x20B;
+const RESOURCES: usize = 2;
+const RT_GROUP_ICON: u32 = 14;
 const SECTION_SIZE: usize = 40;
 
 #[derive(Clone, Copy)]
@@ -77,6 +79,22 @@ fn image(bytes: &[u8]) -> Result<Image<'_>, String> {
         section_count: u16_at(bytes, header.saturating_add(6))?,
         sections: optional.saturating_add(u16_at(bytes, header.saturating_add(20))?),
     })
+}
+
+// Whether the image holds an icon group, which Explorer shows as the program's icon.
+pub(crate) fn has_icon(bytes: &[u8]) -> Result<bool, String> {
+    let image = image(bytes)?;
+    let rva = u32_at(bytes, image.directories.saturating_add(RESOURCES.saturating_mul(8)))?;
+    if rva == 0 {
+        return Ok(false);
+    }
+    let root = image.offset(rva)?;
+    let named = u16_at(bytes, root.saturating_add(12))?;
+    let numbered = u16_at(bytes, root.saturating_add(14))?;
+    let first = root.saturating_add(16).saturating_add(named.saturating_mul(8));
+    let kinds =
+        (0..numbered).map(|entry| u32_at(bytes, first.saturating_add(entry.saturating_mul(8))));
+    kinds.collect::<Result<Vec<u32>, String>>().map(|found| found.contains(&RT_GROUP_ICON))
 }
 
 pub(crate) fn imported_dlls(bytes: &[u8]) -> Result<Vec<String>, String> {

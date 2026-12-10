@@ -1,4 +1,9 @@
+// Explicit paths, as the build script includes this file from another folder.
 #[cfg(test)]
+#[path = "icon/resource.rs"]
+mod resource;
+#[cfg(test)]
+#[path = "icon/tests.rs"]
 mod tests;
 
 pub(crate) const SIDE: u32 = 32;

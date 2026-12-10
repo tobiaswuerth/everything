@@ -35,7 +35,7 @@ fn workspace() -> tempfile::TempDir {
 }
 
 fn release_build(root: &Path) {
-    let exe = executable(&["KERNEL32.dll", "api-ms-win-core-synch-l1-2-0.dll"], &[]);
+    let exe = executable(&["KERNEL32.dll", "api-ms-win-core-synch-l1-2-0.dll"], &[], &[3, 14]);
     write_file(&root.join("target").join("release").join("everything.exe"), &exe);
 }
 
@@ -204,7 +204,7 @@ fn a_missing_release_build_fails_the_package() {
 fn a_release_build_that_needs_the_vc_redistributable_fails_the_package() {
     let root = workspace();
     let exe = root.path().join("target").join("release").join("everything.exe");
-    write_file(&exe, &executable(&["KERNEL32.dll", "VCRUNTIME140.dll"], &["MSVCP140.dll"]));
+    write_file(&exe, &executable(&["KERNEL32.dll", "VCRUNTIME140.dll"], &["MSVCP140.dll"], &[14]));
     let mut shell = smoke_ready();
     let outcome = execute(Task::Gate, &mut shell, root.path(), &mut Vec::new());
     assert_eq!(
@@ -293,4 +293,17 @@ fn properties_run_the_tests_with_a_fresh_seed_each_time() {
         .with_env("PROPTEST_RNG_SEED", "42")
         .with_env("PROPTEST_DISABLE_FAILURE_PERSISTENCE", "1");
     assert_eq!(tests_step("42"), expected);
+}
+
+#[test]
+fn a_release_build_without_an_icon_for_explorer_fails_the_package() {
+    let root = workspace();
+    let exe = root.path().join("target").join("release").join("everything.exe");
+    write_file(&exe, &executable(&["KERNEL32.dll"], &[], &[3]));
+    let mut shell = smoke_ready();
+    let outcome = execute(Task::Gate, &mut shell, root.path(), &mut Vec::new());
+    assert_eq!(
+        outcome,
+        Err("the release build has no icon for Explorer; the build script links it".to_owned())
+    );
 }
