@@ -1,14 +1,17 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
+use eframe::egui::scroll_area::ScrollBarVisibility;
+use eframe::egui::style::ScrollStyle;
 use eframe::egui::{
-    Align, Button, Checkbox, Label, Layout as Flow, Response, RichText, Sense, Shape, Stroke, Ui,
-    Vec2, WidgetInfo, vec2,
+    Align, Align2, Button, Checkbox, Label, Layout as Flow, Rect, Response, RichText, Sense, Shape,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
-use crate::ui::format::{Formatter, size};
+use crate::ui::format::{Formatter, size, unit};
+use crate::ui::scrubber;
 
 use crate::domain::index::EntryId;
 use crate::domain::layout::{Layout, MIN_WIDTH, Side};
@@ -16,6 +19,9 @@ use crate::domain::order::{Column, Direction};
 use crate::domain::snapshot::{self, Snapshot};
 
 const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
+// Wide enough to grab, and a handle long enough to grab even in a list of millions of rows.
+const BAR_WIDTH: f32 = 14.0;
+const HANDLE_MIN_LENGTH: f32 = 48.0;
 const HEADER_HEIGHT: f32 = 22.0;
 const ROW_HEIGHT: f32 = 18.0;
 
@@ -124,8 +130,11 @@ pub(super) fn show(
     let (sorted_by, direction) = results.sort();
     let (snapshot, rows, selection) = results.view();
     let columns: Vec<(Column, f32)> = layout.visible().collect();
+    let area = scroll_bar(ui);
     let mut builder = TableBuilder::new(ui)
         .id_salt(layout.signature())
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
         .striped(true)
         .sense(Sense::click())
         .cell_layout(Flow::left_to_right(Align::Center));
@@ -136,7 +145,7 @@ pub(super) fn show(
     let mut sort = None;
     let mut action = None;
     let mut measured = Vec::with_capacity(columns.len());
-    let _: ScrollAreaOutput<()> = builder
+    let scrolled: ScrollAreaOutput<()> = builder
         .header(HEADER_HEIGHT, |mut header| {
             for &(column, _) in &columns {
                 let mut width = MIN_WIDTH;
@@ -163,7 +172,71 @@ pub(super) fn show(
     for (column, width) in measured {
         layout.set_width(column, width);
     }
+    scroll_map(ui, area, &scrolled, &context, sorted_by);
     (sort, action)
+}
+
+// Labels the scroll bar, which spans the list's body at the right edge of its space. A list that
+// fits its view does not scroll, so there is nothing to map.
+fn scroll_map(
+    ui: &Ui,
+    area: Rect,
+    scrolled: &ScrollAreaOutput<()>,
+    context: &RowContext<'_>,
+    sorted_by: Column,
+) {
+    let body = scrolled.inner_rect;
+    if scrolled.content_size.y <= body.height() {
+        return;
+    }
+    let edge = pos2(area.right(), body.top());
+    let track = Align2::RIGHT_TOP.anchor_size(edge, vec2(BAR_WIDTH, body.height()));
+    let named = |row: usize| {
+        context.rows.get(row).map_or_else(String::new, |&id| {
+            landmark(sorted_by, context.snapshot, id, context.formatter)
+        })
+    };
+    scrubber::show(ui, track, context.rows.len(), &named);
+}
+
+// A solid scroll bar at the right edge of the space the list takes, which it returns.
+fn scroll_bar(ui: &mut Ui) -> Rect {
+    ui.spacing_mut().scroll = ScrollStyle {
+        bar_width: BAR_WIDTH,
+        handle_min_length: HANDLE_MIN_LENGTH,
+        ..ScrollStyle::solid()
+    };
+    ui.available_rect_before_wrap()
+}
+
+// What the scroll bar labels for a row of a list sorted by the column.
+fn landmark(column: Column, snapshot: &Snapshot, id: EntryId, formatter: &Formatter) -> String {
+    match column {
+        Column::Name => initial(snapshot.name(id)),
+        Column::Path => top_folder(snapshot, id),
+        Column::Size => unit(snapshot.meta(id)),
+        Column::Modified => formatter.year(snapshot.meta(id)),
+    }
+}
+
+// The folder directly below the indexed folder that holds the entry. The list sorted by path runs
+// through them in turn, after the indexed folder's own entries, which carry its name.
+fn top_folder(snapshot: &Snapshot, id: EntryId) -> String {
+    let mut folder = snapshot.parent(id).unwrap_or(id);
+    while let Some(parent) = snapshot.parent(folder) {
+        if snapshot.parent(parent).is_none() {
+            break;
+        }
+        folder = parent;
+    }
+    snapshot.name(folder).to_owned()
+}
+
+fn initial(name: &str) -> String {
+    name.chars()
+        .next()
+        .filter(|first| first.is_alphabetic())
+        .map_or_else(|| "#".to_owned(), |first| first.to_uppercase().collect())
 }
 
 fn header_description(column: Column, sorted_by: Column, direction: Direction) -> String {

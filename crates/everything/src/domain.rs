@@ -3,6 +3,7 @@ pub(crate) mod changes;
 pub(crate) mod delta;
 pub(crate) mod filter;
 pub(crate) mod index;
+pub(crate) mod landmarks;
 pub(crate) mod layout;
 pub(crate) mod merge;
 pub(crate) mod order;

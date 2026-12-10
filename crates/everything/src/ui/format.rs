@@ -35,6 +35,12 @@ impl Formatter {
     pub(crate) const fn utc() -> Self {
         Self { zone: TimeZone::UTC }
     }
+
+    pub(crate) fn year(&self, meta: Meta) -> String {
+        Timestamp::from_second(meta.modified()).ok().map_or_else(String::new, |time| {
+            time.to_zoned_datetime(self.zone.clone()).strftime("%Y").to_string()
+        })
+    }
 }
 
 pub(crate) fn count<T>(value: T) -> String
@@ -88,4 +94,12 @@ pub(crate) fn size(meta: Meta) -> String {
         })
         .find(|&(shown, _, _)| shown < SHOWN_DIGITS_LIMIT)
         .map_or_else(String::new, |(shown, factor, unit)| render(shown, factor, unit))
+}
+
+// The unit the Size column shows for an entry, or Folders for a folder, which shows none.
+pub(crate) fn unit(meta: Meta) -> String {
+    if meta.is_dir() {
+        return "Folders".to_owned();
+    }
+    size(meta).rsplit(' ').next().map_or_else(String::new, ToOwned::to_owned)
 }
