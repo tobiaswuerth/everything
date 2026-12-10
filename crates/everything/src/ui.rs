@@ -23,6 +23,7 @@ use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::{Desktop, Explorer};
 use crate::system::fonts;
+use crate::system::instance::{Instance, Listener, Summons};
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::{SystemTray, Tray};
 use crate::system::wake::Wake;
@@ -66,6 +67,7 @@ enum Concern {
 pub(crate) struct Platform {
     clock: Arc<dyn Clock>,
     desktop: Box<dyn Desktop>,
+    summons: Box<dyn Summons>,
     tray: Option<Box<dyn Tray>>,
 }
 
@@ -84,6 +86,7 @@ pub(crate) struct EverythingApp {
     saved_layout: Layout,
     startup: Startup,
     styled: bool,
+    summons: Box<dyn Summons>,
 }
 
 impl EverythingApp {
@@ -117,6 +120,7 @@ impl EverythingApp {
             query: String::new(),
             startup,
             styled: false,
+            summons: platform.summons,
         }
     }
 
@@ -222,6 +226,9 @@ impl eframe::App for EverythingApp {
         if let Some(outcome) = self.dock.follow(ctx, close_to_tray) {
             self.notes.set(Concern::Tray, outcome.err());
         }
+        if self.summons.asked() {
+            self.dock.show(ctx);
+        }
         let held = held(ctx, self.dock.hidden());
         let next = if held { Some(BUSY_POLL) } else { self.controller.poll(self.clock.now()) };
         if let Some(wait) = next {
@@ -295,7 +302,7 @@ fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilde
     }
 }
 
-pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
+pub(crate) fn launch(dir: &Path, start: Start, instance: Instance) -> eframe::Result {
     let store = SettingsStore::in_dir(dir);
     let layout_store = LayoutStore::in_dir(dir);
     let cache = IndexCache::in_dir(dir);
@@ -319,11 +326,13 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
             theme::install_fonts(&creation.egui_ctx, files);
             let wake = waker(creation.egui_ctx.clone());
             let tray = SystemTray::start(APP_NAME, icon::rgba(), icon::SIDE, &wake);
+            let summons = Listener::start(instance, wake.clone())?;
             let tray_problem = tray.as_ref().err().cloned();
             let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
             let platform = Platform {
                 clock: Arc::clone(&clock),
                 desktop: Box::new(Explorer::new()),
+                summons: Box::new(summons),
                 tray: tray.ok().map(boxed),
             };
             let watcher = Box::new(NotifyWatcher::new(wake));

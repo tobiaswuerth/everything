@@ -35,9 +35,7 @@ impl Dock {
             match command {
                 TrayCommand::Show => {
                     self.window = Window::Shown;
-                    for step in SHOW {
-                        ctx.send_viewport_cmd(step);
-                    }
+                    reveal(ctx);
                 }
                 TrayCommand::Exit => {
                     self.window = Window::Exiting;
@@ -70,6 +68,14 @@ impl Dock {
     pub(super) const fn new(tray: Option<Box<dyn Tray>>, allowed: bool) -> Self {
         Self { allowed, tray, visible: false, wanted: None, window: Window::Shown }
     }
+
+    // A second start asks for the window; a window started hidden for automated checks stays so.
+    pub(super) fn show(&mut self, ctx: &Context) {
+        if self.allowed {
+            self.window = Window::Shown;
+            reveal(ctx);
+        }
+    }
 }
 
 impl fmt::Debug for Dock {
@@ -82,5 +88,11 @@ impl fmt::Debug for Dock {
             .field("wanted", &self.wanted)
             .field("window", &self.window)
             .finish()
+    }
+}
+
+fn reveal(ctx: &Context) {
+    for step in SHOW {
+        ctx.send_viewport_cmd(step);
     }
 }

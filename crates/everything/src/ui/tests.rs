@@ -26,7 +26,8 @@ use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::test_support::{
-    FakeClock, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop, tree,
+    FakeClock, FakeSummons, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
+    tree,
 };
 use crate::ui::Start;
 use crate::ui::format::Formatter;
@@ -77,6 +78,7 @@ fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock
     Platform {
         clock: Arc::new(clock.clone()),
         desktop: Box::new(desktop),
+        summons: Box::new(FakeSummons::default()),
         tray: tray.map(|fake| -> Box<dyn Tray> { Box::new(fake) }),
     }
 }

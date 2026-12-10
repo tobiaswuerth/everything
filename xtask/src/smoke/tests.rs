@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::run;
-use crate::test_support::{FakeShell, lingering, smoke_ready};
+use crate::test_support::{FakeShell, lingering, second_start, smoke_ready};
 
 fn smoke(shell: &mut FakeShell) -> (Result<(), String>, tempfile::TempDir) {
     let workspace = tempfile::tempdir().expect("temporary folder");
@@ -23,6 +23,7 @@ fn a_healthy_app_passes_every_check_and_closes_cleanly() {
             "capture smoke: unknown argument",
             "capture smoke: no APPDATA",
             "launch smoke: window",
+            "launch smoke: second start",
             "close",
             "close",
             "close",
@@ -114,4 +115,27 @@ fn an_unwritable_workspace_is_reported() {
     let mut shell = smoke_ready();
     let outcome = run(&mut shell, Path::new("everything.exe"), &blocked, &|step| step);
     assert!(outcome.is_err_and(|error| error.starts_with("could not prepare the smoke fixture")));
+}
+
+#[test]
+fn of_two_starts_for_one_data_folder_one_must_leave_at_once() {
+    let cases = [
+        (second_start(smoke_ready(), None), "both kept running", 2),
+        (
+            second_start(smoke_ready(), Some(2_i32)),
+            "a start for the same data folder exited with code 2",
+            1,
+        ),
+        (smoke_ready().failing("smoke: second start"), "smoke: second start failed", 1),
+    ];
+    for (mut shell, expected, kills) in cases {
+        let (outcome, _workspace) = smoke(&mut shell);
+        assert!(outcome.as_ref().is_err_and(|error| error.contains(expected)), "{outcome:?}");
+        assert_eq!(
+            shell.calls().iter().filter(|call| *call == "kill").count(),
+            kills,
+            "{expected}"
+        );
+        assert!(!shell.calls().contains(&"close".to_owned()), "{expected}");
+    }
 }

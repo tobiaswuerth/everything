@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use super::{Outputs, run};
+use super::{Outputs, run, summons};
 use crate::test_support::write_file;
 use crate::ui::Start;
 
@@ -120,4 +120,11 @@ fn closed_output_streams_turn_into_failure() {
     assert!(same(bad, ExitCode::FAILURE));
     drop(Closed.flush().expect_err("closed"));
     assert_eq!(format!("{outputs:?}"), "Outputs");
+}
+
+#[test]
+fn only_a_normal_second_start_asks_the_running_app_for_its_window() {
+    assert!(summons(Start::Normal));
+    assert!(!summons(Start::Minimized));
+    assert!(!summons(Start::Hidden));
 }

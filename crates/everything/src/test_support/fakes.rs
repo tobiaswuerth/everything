@@ -1,6 +1,6 @@
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::{fmt, mem};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::app::jobs::{Job, Spawner};
 use crate::domain::changes::Changes;
 use crate::system::desktop::Desktop;
+use crate::system::instance::Summons;
 use crate::system::tray::{Tray, TrayCommand};
 use crate::system::watch::{Feed, Watcher, Watching};
 
@@ -117,6 +118,22 @@ impl Tray for FakeTray {
         } else {
             Ok(())
         }
+    }
+}
+
+// Asks for the window as a second start would.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FakeSummons(Rc<Cell<bool>>);
+
+impl FakeSummons {
+    pub(crate) fn ask(&self) {
+        self.0.set(true);
+    }
+}
+
+impl Summons for FakeSummons {
+    fn asked(&self) -> bool {
+        self.0.replace(false)
     }
 }
 

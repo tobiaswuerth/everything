@@ -12,7 +12,7 @@ use super::rows::menu;
 use super::{EverythingApp, app_with, fixture, inline, platform, prepare, settle, store, visible};
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::{Tray, TrayCommand};
-use crate::test_support::{FakeClock, FakeTray, RecordingDesktop};
+use crate::test_support::{FakeClock, FakeSummons, FakeTray, RecordingDesktop};
 use crate::ui::{Platform, Start, waker};
 
 const NO_ICON: &str = "could not create the tray icon: no shell";
@@ -158,7 +158,8 @@ fn a_tray_problem_is_cleared_once_the_icon_could_be_changed() {
     let clock = FakeClock::default();
     let tray: Box<dyn Tray> = Box::new(Flaky { failing: Rc::clone(&failing) });
     let desktop = Box::new(RecordingDesktop::default());
-    let shared = Platform { clock: Arc::new(clock.clone()), desktop, tray: Some(tray) };
+    let summons = Box::new(FakeSummons::default());
+    let shared = Platform { clock: Arc::new(clock.clone()), desktop, summons, tray: Some(tray) };
     let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shared);
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
@@ -223,4 +224,27 @@ fn the_app_reports_the_tray_state_for_diagnostics() {
     tray.press(TrayCommand::Exit);
     harness.step();
     assert!(format!("{:?}", harness.state()).contains("window: Exiting"));
+}
+
+#[test]
+fn a_second_start_brings_the_window_back_unless_it_was_started_hidden() {
+    for (start, shows) in [(Start::Normal, true), (Start::Hidden, false)] {
+        let dir = fixture();
+        prepare(dir.path(), &[&dir.path().join("data")]);
+        let clock = FakeClock::default();
+        let summons = FakeSummons::default();
+        let mut shared = platform(RecordingDesktop::default(), Some(FakeTray::default()), &clock);
+        shared.summons = Box::new(summons.clone());
+        let app = app_with(dir.path(), inline(dir.path(), &clock), start, shared);
+        let mut harness = Harness::new_eframe(move |_creation| app);
+        settle(&mut harness);
+        if shows {
+            assert!(hides(&close(&mut harness)), "in the tray");
+        }
+        summons.ask();
+        harness.step();
+        let commands = commands(&harness);
+        assert_eq!(commands.contains(&ViewportCommand::Focus), shows, "{start:?}: {commands:?}");
+        assert_eq!(commands.contains(&ViewportCommand::Visible(true)), shows, "{start:?}");
+    }
 }

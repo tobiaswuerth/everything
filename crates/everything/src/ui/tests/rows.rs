@@ -11,7 +11,7 @@ use egui_kittest::kittest::Queryable as _;
 
 use super::{EverythingApp, FRAME, app_with, fixture, inline, platform, prepare, settle};
 use crate::system::desktop::Desktop;
-use crate::test_support::{FakeClock, RecordingDesktop};
+use crate::test_support::{FakeClock, FakeSummons, RecordingDesktop};
 use crate::ui::{Platform, Start};
 
 const HUMAN_PAUSE_FRAMES: usize = 30;
@@ -139,7 +139,8 @@ fn a_shell_that_cannot_start_is_reported_until_it_starts_again() {
     let failing = Rc::new(Cell::new(true));
     let clock = FakeClock::default();
     let desktop = Box::new(Flaky { failing: Rc::clone(&failing) });
-    let shown = Platform { clock: Arc::new(clock.clone()), desktop, tray: None };
+    let summons = Box::new(FakeSummons::default());
+    let shown = Platform { clock: Arc::new(clock.clone()), desktop, summons, tray: None };
     let app = app_with(dir.path(), inline(dir.path(), &clock), Start::Normal, shown);
     let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
     settle(&mut harness);
