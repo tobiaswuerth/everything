@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::code;
-use crate::config::REDISTRIBUTABLE_DLLS;
+use crate::config::{COVERAGE_TOOLCHAIN, REDISTRIBUTABLE_DLLS};
 use crate::pe;
 use crate::runner::{Shell, Step};
-use crate::{secrets, smoke};
+use crate::{lcov, secrets, smoke};
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +17,7 @@ mod tests;
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55\n# Build output of the gate's coverage run; cargo clean may delete it.\n";
 const COVERAGE_TARGET: &str = "target/coverage";
 const PROPTEST_SEED: &str = "20261209";
+const BRANCH_REPORT_ARGS: [&str; 3] = ["llvm-cov", "report", "--lcov"];
 const REPORT_ARGS: [&str; 7] = [
     "llvm-cov",
     "report",
@@ -36,7 +37,9 @@ struct Instrument {
 
 impl Instrument {
     fn wrap(&self, step: Step) -> Step {
-        let base = step.with_env("CARGO_TARGET_DIR", &self.target);
+        let base = step
+            .with_env("CARGO_TARGET_DIR", &self.target)
+            .with_env("RUSTUP_TOOLCHAIN", COVERAGE_TOOLCHAIN);
         self.environment.iter().fold(base, |wrapped, (key, value)| wrapped.with_env(key, value))
     }
 }
@@ -85,23 +88,34 @@ fn checks(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(),
 }
 
 fn coverage(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
+    run_all(shell, out, &[toolchain_step()])?;
     announce(out, "coverage environment")?;
     let target = root.join(COVERAGE_TARGET);
     let target_text = target.display().to_string();
-    let listing = shell.capture(
-        &cargo("coverage environment", &["llvm-cov", "show-env"])
-            .with_env("CARGO_TARGET_DIR", &target_text),
-    )?;
+    let listing = shell.capture(&environment_step(&target_text))?;
     let instrument = Instrument { environment: parse_environment(&listing), target: target_text };
     mark_cache_dir(&target)?;
     let steps = [
         cargo("coverage clean", &["llvm-cov", "clean", "--workspace"]),
         cargo("coverage build", &["build", "--workspace", "--locked", "--bins"]),
-        tests_step(PROPTEST_SEED),
+        tests_step("coverage tests", PROPTEST_SEED),
     ];
     run_all(shell, out, &steps.map(|step| instrument.wrap(step)))?;
+    instrumented_smoke(shell, root, out, &instrument)?;
+    run_all(shell, out, &[instrument.wrap(cargo("coverage report", &REPORT_ARGS))])?;
+    announce(out, "branch coverage")?;
+    let report = shell.capture(&instrument.wrap(cargo("branch coverage", &BRANCH_REPORT_ARGS)))?;
+    lcov::every_branch_taken(&report, root)
+}
+
+fn instrumented_smoke(
+    shell: &mut dyn Shell,
+    root: &Path,
+    out: &mut dyn Write,
+    instrument: &Instrument,
+) -> Result<(), String> {
     announce(out, "smoke (instrumented)")?;
-    let binaries = target.join("debug");
+    let binaries = Path::new(&instrument.target).join("debug");
     let workspace = fresh_dir(&gate_dir(root, "smoke"))?;
     smoke::run(shell, &binaries.join("everything.exe"), Path::new(&workspace), &|step| {
         instrument.wrap(step)
@@ -112,7 +126,7 @@ fn coverage(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(
         &xtask,
         &["help"],
     )))?);
-    run_all(shell, out, &[instrument.wrap(cargo("coverage report", &REPORT_ARGS))])
+    Ok(())
 }
 
 fn dependencies(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
@@ -156,6 +170,7 @@ pub(crate) fn execute(
         Task::Gate => {
             checks(shell, root, out)?;
             dependencies(shell, root, out)?;
+            run_all(shell, out, &[tests_step("tests", PROPTEST_SEED)])?;
             coverage(shell, root, out)?;
             package(shell, root, out)
         }
@@ -165,7 +180,7 @@ pub(crate) fn execute(
 fn properties(shell: &mut dyn Shell, out: &mut dyn Write) -> Result<(), String> {
     let seed = fresh_seed().to_string();
     announce(out, &format!("property tests with PROPTEST_RNG_SEED={seed}"))?;
-    shell.run(&tests_step(&seed))
+    shell.run(&tests_step("tests", &seed))
 }
 
 fn debug_smoke(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
@@ -217,9 +232,8 @@ fn package(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<()
         Path::new(&fresh_dir(&root.join("target").join("gate").join("package"))?).to_path_buf();
     let exe = staging.join("everything.exe");
     let problem = |error: io::Error| format!("copy the release build: {error}");
-    let _bytes = fs::copy(root.join("target").join("release").join("everything.exe"), &exe)
-        .map_err(problem)?;
-    let built = fs::read(&exe).map_err(problem)?;
+    let release = root.join("target").join("release").join("everything.exe");
+    let built = fs::copy(&release, &exe).and_then(|_bytes| fs::read(&release)).map_err(problem)?;
     portable(&built)?;
     if !pe::has_icon(&built).map_err(|error| format!("the release build: {error}"))? {
         return Err(
@@ -291,10 +305,23 @@ fn gate_dir(root: &Path, name: &str) -> PathBuf {
     root.join("target").join("gate").join(name)
 }
 
-fn tests_step(seed: &str) -> Step {
-    cargo("tests", &["nextest", "run", "--workspace", "--locked"])
+// The steps that measure coverage: on the pinned nightly, counting branches.
+fn environment_step(target: &str) -> Step {
+    cargo("coverage environment", &["llvm-cov", "show-env", "--branch"])
+        .with_env("CARGO_TARGET_DIR", target)
+        .with_env("RUSTUP_TOOLCHAIN", COVERAGE_TOOLCHAIN)
+}
+
+fn tests_step(name: &str, seed: &str) -> Step {
+    cargo(name, &["nextest", "run", "--workspace", "--locked"])
         .with_env("PROPTEST_RNG_SEED", seed)
         .with_env("PROPTEST_DISABLE_FAILURE_PERSISTENCE", "1")
+}
+
+fn toolchain_step() -> Step {
+    let install = ["toolchain", "install", COVERAGE_TOOLCHAIN, "--profile", "minimal"];
+    let args: Vec<&str> = install.into_iter().chain(["--component", "llvm-tools"]).collect();
+    Step::new("coverage toolchain", "rustup", &args)
 }
 
 fn run_all(shell: &mut dyn Shell, out: &mut dyn Write, steps: &[Step]) -> Result<(), String> {

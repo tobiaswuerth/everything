@@ -47,12 +47,12 @@ impl Visit<'_> for PathVisitor {
     }
 }
 
-pub(super) fn absolute<'path>(file: &'path str, path: &'path str) -> Option<Vec<&'path str>> {
+pub(super) fn absolute<'path>(current: &[&'path str], path: &'path str) -> Option<Vec<&'path str>> {
     let mut segments = path.split("::").peekable();
     if segments.next_if_eq(&"crate").is_some() {
         return Some(segments.collect());
     }
-    let mut module = module_of(file)?;
+    let mut module = current.to_vec();
     if !segments.peek().is_some_and(|&first| first == "super" || first == "self") {
         return None;
     }
@@ -67,9 +67,10 @@ pub(super) fn absolute<'path>(file: &'path str, path: &'path str) -> Option<Vec<
 
 pub(super) fn check(source: &Source, findings: &mut Vec<Finding>) {
     let visitor = visit_source(source);
-    let layer = layer_of(&source.path);
+    let module = module_of(&source.path).unwrap_or_default();
+    let layer = layer_of(&module);
     for (path, span) in visitor.paths {
-        if let Some(message) = violation(&source.path, layer, &path) {
+        if let Some(message) = violation(&source.path, &module, layer, &path) {
             findings.push(source.finding(span, message));
         }
     }
@@ -102,8 +103,8 @@ fn flatten(tree: &UseTree, prefix: &str, paths: &mut Vec<(String, Span)>) {
     }
 }
 
-fn layer_of(file: &str) -> Option<&'static str> {
-    let first = *module_of(file)?.first()?;
+fn layer_of(module: &[&str]) -> Option<&'static str> {
+    let first = *module.first()?;
     LAYERS.iter().map(|&(name, _)| name).find(|&name| name == first)
 }
 
@@ -137,12 +138,12 @@ fn contained(file: &str, path: &str) -> Option<String> {
     (!inside).then(|| format!("{library} may only be used in {owner}"))
 }
 
-fn layered(file: &str, current: &str, path: &str) -> Option<String> {
+fn layered(module: &[&str], current: &str, path: &str) -> Option<String> {
     let io = IO_PATHS.iter().any(|&prefix| starts_with(path, prefix)) || reads_clock(path);
     if current == PURE_LAYER && io {
         return Some(format!("the {current} layer does no I/O, but uses {path}"));
     }
-    let target = *absolute(file, path)?.first()?;
+    let target = absolute(module, path)?.first().copied().unwrap_or_default();
     let allowed =
         LAYERS.iter().find(|&&(name, _)| name == current).map_or(&[][..], |&(_, allowed)| allowed);
     let is_layer = LAYERS.iter().any(|&(name, _)| name == target);
@@ -150,8 +151,8 @@ fn layered(file: &str, current: &str, path: &str) -> Option<String> {
         .then(|| format!("the {current} layer must not depend on {target}"))
 }
 
-fn violation(file: &str, layer: Option<&str>, path: &str) -> Option<String> {
-    contained(file, path).or_else(|| layered(file, layer?, path))
+fn violation(file: &str, module: &[&str], layer: Option<&str>, path: &str) -> Option<String> {
+    contained(file, path).or_else(|| layered(module, layer?, path))
 }
 
 fn visit_source(source: &Source) -> PathVisitor {

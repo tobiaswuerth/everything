@@ -139,3 +139,26 @@ fn of_two_starts_for_one_data_folder_one_must_leave_at_once() {
         assert!(!shell.calls().contains(&"close".to_owned()), "{expected}");
     }
 }
+
+#[test]
+fn every_fixture_file_that_cannot_be_made_is_reported() {
+    let blockers = [
+        ("data", false),
+        ("data/docs/report.txt", true),
+        ("home/everything-index/.everything-index", true),
+        ("home/everything-index/settings.toml", true),
+    ];
+    for (blocker, folder) in blockers {
+        let workspace = tempfile::tempdir().expect("temporary folder");
+        let path = workspace.path().join(blocker);
+        if folder {
+            fs::create_dir_all(&path).expect("a folder where the file belongs");
+        } else {
+            drop(fs::File::create(&path).expect("a file where the folder belongs"));
+        }
+        let mut shell = smoke_ready();
+        let outcome = run(&mut shell, Path::new("everything.exe"), workspace.path(), &|step| step);
+        let error = outcome.expect_err(blocker);
+        assert!(error.starts_with("could not prepare the smoke fixture"), "{blocker}: {error}");
+    }
+}

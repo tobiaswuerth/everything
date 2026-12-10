@@ -238,6 +238,25 @@ fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
 }
 
 #[test]
+fn problems_in_nested_folders_and_unreadable_files_are_errors() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    write_file(&root.path().join("crates/everything/src/main.rs"), b"fn main() {}\n");
+    write_file(&root.path().join("crates/icon/src/lib.rs"), b"pub mod drawing;\n");
+    write_file(&root.path().join("xtask/src/main.rs"), b"fn main() {}\n");
+    let nested = root.path().join("xtask/src/deep/deeper/broken.rs");
+    write_file(&nested, b"fn (");
+    assert!(
+        check(root.path())
+            .is_err_and(|error| error.starts_with("xtask/src/deep/deeper/broken.rs: "))
+    );
+    write_file(&nested, b"\xff\xfe not text");
+    assert!(
+        check(root.path())
+            .is_err_and(|error| error.contains("broken.rs") && error.contains("UTF-8"))
+    );
+}
+
+#[test]
 fn code_exactly_at_every_limit_passes() {
     let at_limit = format!(
         "struct S;\nimpl S {{ {} }}\nfn edge(a: u8, b: u8, c: u8, d: u8, e: u8) {{ {} }}\nfn branchy(x: bool) {{ {} }}\n",

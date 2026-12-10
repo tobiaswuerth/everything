@@ -9,7 +9,7 @@ mod tokens;
 use core::fmt;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use proc_macro2::Span;
 
@@ -83,10 +83,8 @@ fn failure(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 }
 
 fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), String> {
-    let entries = fs::read_dir(dir).map_err(failure(dir))?;
-    let mut paths = entries
-        .map(|entry| entry.map(|found| found.path()))
-        .collect::<io::Result<Vec<_>>>()
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .and_then(|entries| entries.map(|entry| entry.map(|found| found.path())).collect())
         .map_err(failure(dir))?;
     paths.sort();
     for folder in paths.iter().filter(|path| path.is_dir()) {

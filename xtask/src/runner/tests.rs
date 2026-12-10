@@ -109,3 +109,19 @@ fn failures_show_only_the_end_of_the_log() {
     assert!(error.starts_with("long failed:\nline 60\n") && error.ends_with("line 99"), "{error}");
     assert_eq!(verdict(&step, true, "all good"), Ok(()));
 }
+
+#[test]
+fn a_log_that_cannot_be_created_is_an_error() {
+    let (mut shell, root) = shell();
+    let logs = root.path().join("target").join("gate").join("logs");
+    fs::create_dir_all(logs.join("blocked.log")).expect("a folder where the log belongs");
+    assert!(shell.run(&cmd("blocked", "echo x > ran.txt")).is_err());
+    assert!(!root.path().join("ran.txt").exists(), "the step does not start without its log");
+}
+
+#[test]
+fn a_log_that_its_step_deleted_is_an_error() {
+    let (mut shell, _root) = shell();
+    let outcome = shell.run(&cmd("vanish", "del target\\gate\\logs\\vanish.log"));
+    assert!(outcome.is_err_and(|error| !error.contains("failed")), "the log is gone, not judged");
+}

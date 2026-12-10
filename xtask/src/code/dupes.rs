@@ -1,3 +1,4 @@
+use alloc::collections::btree_map::Entry;
 use alloc::collections::{BTreeMap, BTreeSet};
 
 use proc_macro2::{Group, Ident, Literal, Span, TokenStream, TokenTree};
@@ -47,7 +48,7 @@ impl Collector {
         }
         let mut windows = Windows::default();
         windows.visit_block(block);
-        for window in windows.found {
+        for (first, window) in windows.found {
             let mut renamer = Renamer::new(&bindings.names);
             let key = window
                 .iter()
@@ -58,7 +59,6 @@ impl Collector {
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            let Some(first) = window.first() else { continue };
             self.entries.push((format!("block {key}"), first.span()));
         }
     }
@@ -125,7 +125,7 @@ impl<'names> Renamer<'names> {
 
 impl VisitMut for Renamer<'_> {
     fn visit_expr_path_mut(&mut self, i: &mut ExprPath) {
-        if i.qself.is_none() && i.path.leading_colon.is_none() && i.path.segments.len() == 1 {
+        if i.path.leading_colon.is_none() && i.path.segments.len() == 1 {
             for segment in &mut i.path.segments {
                 rename_ident(self, &mut segment.ident);
             }
@@ -155,12 +155,12 @@ impl VisitMut for Renamer<'_> {
 
 #[derive(Default)]
 struct Windows<'ast> {
-    found: Vec<&'ast [Stmt]>,
+    found: Vec<(&'ast Stmt, &'ast [Stmt])>,
 }
 
 impl<'ast> Visit<'ast> for Windows<'ast> {
     fn visit_block(&mut self, i: &'ast Block) {
-        self.found.extend(i.stmts.windows(DUPLICATE_WINDOW));
+        self.found.extend(i.stmts.iter().zip(i.stmts.windows(DUPLICATE_WINDOW)));
         visit::visit_block(self, i);
     }
 
@@ -168,20 +168,22 @@ impl<'ast> Visit<'ast> for Windows<'ast> {
 }
 
 pub(super) fn check(sources: &[Source], findings: &mut Vec<Finding>) {
-    let mut seen: BTreeMap<String, Vec<(&Source, Span)>> = BTreeMap::new();
+    let mut first_seen: BTreeMap<String, (&Source, Span)> = BTreeMap::new();
     for source in sources {
         let mut collector = Collector::default();
         collector.visit_file(&source.syntax);
         for (key, span) in collector.entries {
-            seen.entry(key).or_default().push((source, span));
-        }
-    }
-    for places in seen.values() {
-        let Some(((first, first_span), rest)) = places.split_first() else { continue };
-        let original = format!("{}:{}", first.path, first_span.start().line);
-        for (source, span) in rest {
-            let message = format!("duplicates the code at {original}; extract it");
-            findings.push(source.finding(*span, message));
+            match first_seen.entry(key) {
+                Entry::Occupied(found) => {
+                    let (first, first_span) = found.get();
+                    let original = format!("{}:{}", first.path, first_span.start().line);
+                    let message = format!("duplicates the code at {original}; extract it");
+                    findings.push(source.finding(span, message));
+                }
+                Entry::Vacant(slot) => {
+                    let _inserted = slot.insert((source, span));
+                }
+            }
         }
     }
 }
