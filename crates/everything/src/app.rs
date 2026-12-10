@@ -5,6 +5,7 @@ pub(crate) mod jobs;
 mod live;
 pub(crate) mod measure;
 pub(crate) mod notes;
+pub(crate) mod removal;
 pub(crate) mod results;
 pub(crate) mod selection;
 mod unreadable;

@@ -1,6 +1,7 @@
 mod dock;
 mod format;
 mod map;
+mod removal;
 mod scrubber;
 mod settings;
 mod start;
@@ -11,7 +12,8 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{
-    Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand, Visuals,
+    Button, CentralPanel, Context, Event, Memory, Panel, Popup, Response, TextEdit, Ui,
+    ViewportCommand, Visuals,
 };
 
 use crate::app::clock::Clock;
@@ -19,6 +21,7 @@ use crate::app::controller::Controller;
 use crate::app::indexer::BUSY_POLL;
 use crate::app::measure::Measurer;
 use crate::app::notes::Notes;
+use crate::app::removal::Removals;
 use crate::domain::index::EntryId;
 use crate::domain::layout::{Layout, MapChange};
 use crate::domain::snapshot::Snapshot;
@@ -29,6 +32,7 @@ use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
 use map::Map;
+use removal::Removing;
 use settings::Draft;
 use table::RowAction;
 
@@ -61,6 +65,7 @@ enum Startup {
 enum Concern {
     Fonts,
     Layout,
+    Removal,
     Shell,
     Tray,
 }
@@ -69,6 +74,7 @@ pub(crate) struct Platform {
     clock: Arc<dyn Clock>,
     desktop: Box<dyn Desktop>,
     measurer: Measurer,
+    removals: Removals,
     summons: Box<dyn Summons>,
     tray: Option<Box<dyn Tray>>,
 }
@@ -83,9 +89,11 @@ pub(crate) struct EverythingApp {
     formatter: Formatter,
     layout: Layout,
     layout_store: LayoutStore,
+    list_keys: bool,
     map: Map,
     notes: Notes<Concern>,
     query: String,
+    removing: Removing,
     saved_layout: Layout,
     startup: Startup,
     styled: bool,
@@ -119,9 +127,11 @@ impl EverythingApp {
             saved_layout: layout.clone(),
             layout,
             layout_store,
+            list_keys: false,
             map: Map::new(platform.measurer),
             notes,
             query: String::new(),
+            removing: Removing::new(platform.removals),
             startup,
             styled: false,
             summons: platform.summons,
@@ -144,6 +154,11 @@ impl EverythingApp {
                 None
             }
             RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
+            RowAction::Picked => {
+                self.list_keys = true;
+                context.memory_mut(Memory::stop_text_input);
+                None
+            }
             RowAction::Reveal(id) => Some(self.desktop.reveal(Path::new(&snapshot.path(id)))),
         };
         if let Some(outcome) = started {
@@ -174,12 +189,9 @@ impl EverythingApp {
         if ui.toggle_value(&mut map, "Size map").changed() {
             self.layout.map_mut().change(MapChange::Shown(map));
         }
-        let response = ui.add(
-            TextEdit::singleline(&mut self.query).hint_text("Search").desired_width(f32::INFINITY),
-        );
-        if self.draft.is_none() && ui.memory(|memory| memory.focused().is_none()) {
-            response.request_focus();
-        }
+        let dialog = self.draft.is_some() || self.removing.asking();
+        let (response, list_keys) = search_field(ui, &mut self.query, self.list_keys, dialog);
+        self.list_keys = list_keys;
         if response.changed() {
             self.controller.results_mut().set_query(&self.query);
         }
@@ -294,6 +306,8 @@ impl eframe::App for EverythingApp {
         if let Some(chosen) = action {
             self.perform(&ui.ctx().clone(), chosen);
         }
+        let keys = self.list_keys;
+        self.removing.show(&ui.ctx().clone(), keys, self.controller.results_mut(), &mut self.notes);
         self.persist_layout(&ui.ctx().clone());
         self.settings_window(&ui.ctx().clone());
     }
@@ -306,6 +320,28 @@ fn clipped(text: &str) -> String {
         shown.push('\u{2026}');
     }
     shown
+}
+
+// The search box has the keys unless the list or a dialog has them, and typing while the list has
+// them goes on with the search, as before a row was clicked. Returns whether the list keeps them.
+fn search_field(
+    ui: &mut Ui,
+    query: &mut String,
+    list_keys: bool,
+    dialog: bool,
+) -> (Response, bool) {
+    let id = ui.make_persistent_id("search");
+    let typed = ui.input(|input| input.events.iter().any(|event| matches!(event, Event::Text(_))));
+    if list_keys && typed && !dialog {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
+    let field = TextEdit::singleline(query).id(id).hint_text("Search");
+    let response = ui.add(field.desired_width(f32::INFINITY));
+    let kept = list_keys && !response.has_focus();
+    if !dialog && !kept && ui.memory(|memory| memory.focused().is_none()) {
+        response.request_focus();
+    }
+    (response, kept)
 }
 
 // egui maps a press or release to the row that the frame before showed at that spot, so the list

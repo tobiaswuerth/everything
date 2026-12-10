@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `everything.exe` carries the window's icon, so Explorer shows it too ([#19](https://github.com/tobiaswuerth/everything/issues/19)).
 - While the list's scroll bar is hovered or dragged, labels beside it show where each first letter, year, size unit or top folder begins, following the sorted column ([#14](https://github.com/tobiaswuerth/everything/issues/14)).
 - A size map beside the list shows where the listed entries take up space, as nested boxes sized by bytes or by entries; it follows the search, is measured in the background, and a click on a box scrolls the list to its first entry ([#17](https://github.com/tobiaswuerth/everything/issues/17)).
+- Delete moves the selected rows to the Recycle Bin and Shift+Delete deletes them for good, each after a question in the window; typing after a click on a row goes on with the search ([#16](https://github.com/tobiaswuerth/everything/issues/16)).
 
 ### Changed
 
