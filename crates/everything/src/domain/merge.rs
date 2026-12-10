@@ -3,6 +3,7 @@ use core::error::Error;
 use core::fmt;
 use std::collections::HashSet;
 
+use super::delta::IdMap;
 use super::index::{BuildError, EntryId, Index, IndexBuilder, Meta};
 use super::order::Catalog;
 use super::snapshot::{Snapshot, children};
@@ -13,7 +14,6 @@ mod tests;
 const MIN_COMPACTION: usize = 256;
 const MIN_PURGE: usize = 4_096;
 const MAIN_SHARE: usize = 64;
-const UNMAPPED: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MergeError {
@@ -75,14 +75,14 @@ impl Relisted {
 #[derive(Debug)]
 pub(crate) struct Renumbering {
     kept_below: u32,
-    mapped: Vec<u32>,
+    mapped: IdMap,
 }
 
 impl Renumbering {
     pub(crate) fn get(&self, old: EntryId) -> Option<EntryId> {
         old.raw()
             .checked_sub(self.kept_below)
-            .map_or(Some(old), |offset| lookup(&self.mapped, EntryId::from_raw(offset)))
+            .map_or(Some(old), |offset| self.mapped.get(EntryId::from_raw(offset)))
     }
 }
 
@@ -110,18 +110,18 @@ pub(crate) fn compacted(
     let main = snapshot.main().index();
     let added = snapshot.delta().added();
     let total = main.len().saturating_add(added.index().len());
-    let mut mapped = vec![UNMAPPED; total];
+    let mut mapped = IdMap::new(total);
     let mut builder = IndexBuilder::new(limit);
-    builder.reserve_like(main);
+    builder.reserve_like(&[main, added.index()]);
     let ids = main.ids().chain(added.index().ids().map(|local| added.unified(local)));
     for id in ids.filter(|&id| snapshot.alive(id)) {
         let parent = match snapshot.parent(id) {
             None => None,
-            Some(folder) => Some(lookup(&mapped, folder).ok_or(BuildError::UnknownParent)?),
+            Some(folder) => Some(mapped.get(folder).ok_or(BuildError::UnknownParent)?),
         };
         let source = added.local(id).map_or((main, id), |local| (added.index(), local));
         let placed = builder.push_copy(parent, source, snapshot.meta(id))?;
-        mapped.get_mut(id.slot()).into_iter().for_each(|slot| *slot = placed.raw());
+        mapped.set(id, placed);
     }
     Ok((builder.finish(), Renumbering { kept_below: 0, mapped }))
 }
@@ -144,10 +144,6 @@ fn graft(
         placed.push(next.delta_mut().added_mut().add(parent, name, meta)?);
     }
     Ok(())
-}
-
-fn lookup(mapped: &[u32], old: EntryId) -> Option<EntryId> {
-    mapped.get(old.slot()).copied().filter(|&raw| raw != UNMAPPED).map(EntryId::from_raw)
 }
 
 pub(crate) fn live(

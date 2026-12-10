@@ -3,38 +3,84 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  release:
-    name: release
+  build:
+    name: build
     runs-on: windows-2025
+    timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/gate-tools
+      - name: Advisories in the locked versions
+        run: cargo deny --locked check advisories
       - name: Gate
         run: cargo xtask gate
+      - name: Property tests with a fresh seed
+        run: cargo xtask properties
       - name: Package
+        id: package
         shell: pwsh
         env:
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
         run: |
           $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'everything').version
-          if ("v$version" -ne $env:TAG) { throw "tag $env:TAG does not match the crate version $version" }
-          $name = "everything-$env:TAG-windows-x64"
-          New-Item -ItemType Directory -Path "dist/$name" | Out-Null
-          Copy-Item target/release/everything.exe, README.md, LICENSE -Destination "dist/$name"
-          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
+          if ($env:EVENT -eq 'push' -and "v$version" -ne $env:TAG) { throw "tag $env:TAG does not match the crate version $version" }
+          $name = "everything-v$version-windows-x64"
+          New-Item -ItemType Directory -Path "staging/$name", dist | Out-Null
+          Copy-Item target/release/everything.exe, README.md, LICENSE -Destination "staging/$name"
+          Compress-Archive -Path "staging/$name/*" -DestinationPath "dist/$name.zip"
           $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Unpack into a clean folder and run
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          $zip = Get-Item "dist/everything-v$env:VERSION-windows-x64.zip"
+          $recorded = (Get-Content "$($zip.FullName).sha256").Split(' ')[0]
+          $actual = (Get-FileHash $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $recorded) { throw "the zip does not match its checksum file" }
+          $clean = Join-Path $env:RUNNER_TEMP 'unpacked'
+          Expand-Archive -Path $zip.FullName -DestinationPath $clean
+          $content = (Get-ChildItem $clean -Name | Sort-Object) -join ', '
+          if ($content -ne 'everything.exe, LICENSE, README.md') { throw "the zip holds $content" }
+          $printed = Join-Path $env:RUNNER_TEMP 'version.txt'
+          $run = Start-Process -FilePath (Join-Path $clean 'everything.exe') -ArgumentList '--version' -RedirectStandardOutput $printed -NoNewWindow -Wait -PassThru
+          $text = (Get-Content $printed -Raw).Trim()
+          if ($run.ExitCode -ne 0 -or $text -ne "everything $env:VERSION") { throw "the unpacked everything.exe printed '$text' and exited with $($run.ExitCode)" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
       - name: Publish
         shell: pwsh
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: gh release create $env:TAG (Get-ChildItem dist -File).FullName --title $env:TAG --generate-notes --verify-tag

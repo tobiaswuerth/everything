@@ -1,6 +1,6 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::merge::{Fresh, Kind, Relisted};
 use crate::domain::snapshot::Snapshot;
 
@@ -26,7 +26,7 @@ pub(crate) fn initial(names: &[String]) -> Model {
 }
 
 pub(crate) fn build(model: &Model, top: &[String]) -> (Index, BTreeMap<Vec<String>, EntryId>) {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let mut ids = BTreeMap::new();
     for (path, meta) in model.range(top.to_vec()..).take_while(|(path, _)| path.starts_with(top)) {
         let parent = path.split_last().and_then(|(_, folder)| ids.get(folder).copied());

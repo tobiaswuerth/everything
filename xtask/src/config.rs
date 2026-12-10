@@ -6,6 +6,9 @@ pub(crate) const MAX_STATEMENTS: usize = 50;
 pub(crate) const MIN_DUPLICATE_STATEMENTS: usize = 4;
 pub(crate) const DUPLICATE_WINDOW: usize = 6;
 
+pub(crate) const REDISTRIBUTABLE_DLLS: [&str; 5] =
+    ["concrt", "msvcp", "vccorlib", "vcomp", "vcruntime"];
+
 pub(crate) const SOURCE_ROOTS: [&str; 2] = ["crates/everything/src", "xtask/src"];
 pub(crate) const LAYERED_ROOT: &str = "crates/everything/src";
 
@@ -19,8 +22,11 @@ pub(crate) const LAYERS: [(&str, &[&str]); 5] = [
 pub(crate) const CRATE_ROOTS: [&str; 2] = ["main.rs", "lib.rs"];
 
 pub(crate) const PURE_LAYER: &str = "domain";
-pub(crate) const IO_PATHS: [&str; 6] =
-    ["std::env", "std::fs", "std::io", "std::net", "std::process", "std::thread"];
+pub(crate) const IO_PATHS: [&str; 7] =
+    ["std::env", "std::fs", "std::io", "std::net", "std::os", "std::process", "std::thread"];
+pub(crate) const CLOCK_READS: [&str; 4] =
+    ["Instant::elapsed", "Instant::now", "SystemTime::elapsed", "SystemTime::now"];
+pub(crate) const CLOCK_METHODS: [&str; 1] = ["elapsed"];
 
 pub(crate) const CONTAINED: [(&str, &str); 12] = [
     ("eframe", "crates/everything/src/ui"),

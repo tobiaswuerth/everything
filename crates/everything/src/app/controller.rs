@@ -2,7 +2,8 @@ use alloc::sync::Arc;
 use core::time::Duration;
 
 use super::indexer::{BUSY_POLL, Indexer};
-use super::jobs::Update;
+use super::jobs::{Listed, Update};
+use super::notes::{Notes, Topic};
 use super::results::{Change, Results};
 use crate::domain::settings::Settings;
 use crate::system::store::{SettingsStore, StoreError};
@@ -13,11 +14,11 @@ mod tests;
 #[derive(Debug)]
 pub(crate) struct Controller {
     indexer: Indexer,
-    message: Option<String>,
+    notes: Notes<Topic>,
     results: Results,
     settings: Settings,
     store: SettingsStore,
-    unreadable: Vec<String>,
+    unreadable: Arc<[String]>,
 }
 
 impl Controller {
@@ -30,7 +31,7 @@ impl Controller {
         };
         let rescan = !self.settings.scans_like(&next);
         self.settings = next;
-        self.message = None;
+        self.notes.clear(Topic::Settings);
         if rescan {
             self.rescan();
         }
@@ -41,53 +42,37 @@ impl Controller {
         &self.indexer
     }
 
-    pub(crate) fn message(&self) -> Option<&str> {
-        self.message.as_deref()
+    pub(crate) fn new(store: SettingsStore, mut indexer: Indexer) -> Self {
+        let mut notes = Notes::default();
+        let settings = store.load().unwrap_or_else(|error| {
+            notes.put(Topic::Settings, error.to_string());
+            Settings::default()
+        });
+        if let Err(message) = indexer.start(&settings, true) {
+            notes.put(Topic::Scan, message);
+        }
+        let unreadable = Arc::from([]);
+        Self { indexer, notes, results: Results::new(), settings, store, unreadable }
     }
 
-    pub(crate) fn new(store: SettingsStore, mut indexer: Indexer) -> Self {
-        let (settings, message) = match store.load() {
-            Ok(settings) => (settings, None),
-            Err(error) => (Settings::default(), Some(error.to_string())),
-        };
-        let failure = indexer.start(&settings, true).err();
-        Self {
-            indexer,
-            message: failure.or(message),
-            results: Results::new(),
-            settings,
-            store,
-            unreadable: Vec::new(),
-        }
+    pub(crate) fn notes(&self) -> impl Iterator<Item = &str> {
+        self.notes.lines()
     }
 
     pub(crate) fn poll(&mut self, now: Duration) -> Option<Duration> {
         while let Some(update) = self.indexer.next(now) {
-            match update {
-                Update::Changed { snapshot, renumbering, unreadable } => {
-                    let change = renumbering.as_ref().map_or(Change::Live, Change::Renumbered);
-                    self.results.replace(snapshot, change);
-                    self.unreadable.extend(unreadable);
-                    self.unreadable.sort_unstable();
-                    self.unreadable.dedup();
-                }
-                Update::Failed(message) | Update::Problem(message) => self.message = Some(message),
-                Update::Found { snapshot, fresh: _, unreadable } => {
-                    self.results.replace(snapshot, Change::Fresh);
-                    self.unreadable = unreadable;
-                }
-            }
+            shown(update, &mut self.results, &mut self.notes, &mut self.unreadable);
         }
-        let snapshot = Arc::clone(self.results.snapshot());
-        self.indexer.tick(now, &self.settings, &snapshot).unwrap_or_else(|message| {
-            self.message = Some(message);
+        let listed = Listed::new(Arc::clone(self.results.snapshot()), Arc::clone(&self.unreadable));
+        self.indexer.tick(now, &self.settings, &listed).unwrap_or_else(|message| {
+            self.notes.put(Topic::Scan, message);
             Some(BUSY_POLL)
         })
     }
 
     pub(crate) fn rescan(&mut self) {
         if let Err(message) = self.indexer.start(&self.settings, false) {
-            self.message = Some(message);
+            self.notes.put(Topic::Scan, message);
         }
     }
 
@@ -105,5 +90,32 @@ impl Controller {
 
     pub(crate) fn unreadable(&self) -> &[String] {
         &self.unreadable
+    }
+}
+
+fn shown(
+    update: Update,
+    results: &mut Results,
+    notes: &mut Notes<Topic>,
+    unreadable: &mut Arc<[String]>,
+) {
+    match update {
+        Update::Changed { snapshot, renumbering, unreadable: now_unreadable, took: _ } => {
+            let change = renumbering.as_ref().map_or(Change::Live, Change::Renumbered);
+            results.replace(snapshot, change);
+            *unreadable = now_unreadable.into();
+        }
+        Update::Found { snapshot, fresh: _, unreadable: now_unreadable } => {
+            results.replace(snapshot, Change::Fresh);
+            *unreadable = now_unreadable.into();
+            notes.clear(Topic::Load);
+            notes.clear(Topic::Save);
+        }
+        Update::Problem(topic, message) => notes.put(topic, message),
+        Update::Started(problems) => {
+            notes.set(Topic::Watch, problems);
+            notes.clear(Topic::Scan);
+            notes.clear(Topic::Live);
+        }
     }
 }

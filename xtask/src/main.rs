@@ -3,7 +3,9 @@ extern crate alloc;
 mod code;
 mod config;
 mod gate;
+mod pe;
 mod runner;
+mod secrets;
 mod smoke;
 #[cfg(test)]
 mod test_support;

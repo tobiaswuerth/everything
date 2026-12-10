@@ -1,3 +1,4 @@
+use alloc::sync::Arc;
 use core::fmt;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirEntry, Metadata};
@@ -9,7 +10,7 @@ use notify::event::{CreateKind, EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 use same_file::Handle;
 
-use super::wake::Wake;
+use super::wake::{Doorbell, Wake};
 use crate::domain::changes::Changes;
 
 #[cfg(test)]
@@ -42,11 +43,15 @@ impl Watching {
 #[derive(Debug)]
 struct NotifyFeed {
     _watcher: RecommendedWatcher,
+    bell: Arc<Doorbell>,
     changes: Receiver<Changes>,
 }
 
 impl Feed for NotifyFeed {
+    // Answered before draining, so a change sent during the drain wakes the window once more
+    // rather than waiting unseen.
     fn drain(&self) -> Changes {
+        self.bell.answer();
         self.changes.try_iter().collect()
     }
 }
@@ -65,10 +70,11 @@ impl NotifyWatcher {
 impl Watcher for NotifyWatcher {
     fn watch(&self, roots: &[PathBuf]) -> Result<Watching, String> {
         let (sender, changes) = mpsc::channel();
-        let wake = self.wake.clone();
+        let bell = Arc::new(Doorbell::new(self.wake.clone()));
+        let ringer = Arc::clone(&bell);
         let followed = roots.to_vec();
         let mut watcher =
-            notify::recommended_watcher(move |event| forward(&sender, &wake, &followed, event))
+            notify::recommended_watcher(move |event| forward(&sender, &ringer, &followed, event))
                 .map_err(unavailable)?;
         let problems = roots
             .iter()
@@ -77,7 +83,7 @@ impl Watcher for NotifyWatcher {
                 Some(refused(root, &error))
             })
             .collect();
-        Ok(Watching::new(Box::new(NotifyFeed { changes, _watcher: watcher }), problems))
+        Ok(Watching::new(Box::new(NotifyFeed { bell, changes, _watcher: watcher }), problems))
     }
 }
 
@@ -109,9 +115,14 @@ fn change_of(outcome: notify::Result<Event>, roots: &[PathBuf]) -> Changes {
     }
 }
 
-fn forward(sender: &Sender<Changes>, wake: &Wake, roots: &[PathBuf], event: notify::Result<Event>) {
+fn forward(
+    sender: &Sender<Changes>,
+    bell: &Doorbell,
+    roots: &[PathBuf],
+    event: notify::Result<Event>,
+) {
     let _: Option<()> = sender.send(change_of(event, roots)).ok();
-    wake.wake();
+    bell.ring();
 }
 
 // Windows may report a folder by its 8.3 alias (PROGRA~1), which the index does not know. Below

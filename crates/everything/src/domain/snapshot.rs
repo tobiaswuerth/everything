@@ -40,7 +40,7 @@ impl Snapshot {
         )
     }
 
-    pub(crate) fn main(&self) -> &Catalog {
+    pub(crate) const fn main(&self) -> &Arc<Catalog> {
         &self.main
     }
 
@@ -63,7 +63,7 @@ impl Snapshot {
     pub(crate) fn new(main: Arc<Catalog>, limit: u32) -> Self {
         let index = main.index();
         let first = u32::try_from(index.len()).unwrap_or(u32::MAX);
-        let used = u32::try_from(index.names().longest_text()).unwrap_or(u32::MAX);
+        let used = u32::try_from(index.names().budget_used()).unwrap_or(u32::MAX);
         Self { delta: Delta::new(first, limit.saturating_sub(used)), main }
     }
 
@@ -83,33 +83,39 @@ impl Snapshot {
     }
 }
 
+pub(crate) type Listing<'snapshot> = HashMap<&'snapshot str, EntryId>;
+
 #[derive(Debug)]
-pub(crate) struct Locator<'snapshot> {
-    folders: HashMap<EntryId, HashMap<&'snapshot str, EntryId>>,
+pub(crate) struct Locator<'snapshot, L = fn(&'snapshot Snapshot, EntryId) -> Listing<'snapshot>> {
+    folders: HashMap<EntryId, Listing<'snapshot>>,
+    list: L,
     snapshot: &'snapshot Snapshot,
 }
 
 impl<'snapshot> Locator<'snapshot> {
-    #[cfg(test)]
-    pub(crate) fn listed(&self) -> usize {
-        self.folders.len()
+    pub(crate) fn new(snapshot: &'snapshot Snapshot) -> Self {
+        Self::listing(snapshot, folders_named)
+    }
+}
+
+impl<'snapshot, L> Locator<'snapshot, L>
+where
+    L: FnMut(&'snapshot Snapshot, EntryId) -> Listing<'snapshot>,
+{
+    pub(crate) fn listing(snapshot: &'snapshot Snapshot, list: L) -> Self {
+        Self { folders: HashMap::new(), list, snapshot }
     }
 
     pub(crate) fn locate(&mut self, path: &str) -> Option<EntryId> {
         let (root, rest) = root_of(self.snapshot, path)?;
         let mut current = root;
         for part in rest.split(SEPARATORS).filter(|part| !part.is_empty()) {
-            let snapshot = self.snapshot;
-            let named =
-                self.folders.entry(current).or_insert_with(|| folders_named(snapshot, current));
+            let (snapshot, list) = (self.snapshot, &mut self.list);
+            let named = self.folders.entry(current).or_insert_with(|| list(snapshot, current));
             let Some(&child) = named.get(part) else { break };
             current = child;
         }
         Some(current)
-    }
-
-    pub(crate) fn new(snapshot: &'snapshot Snapshot) -> Self {
-        Self { folders: HashMap::new(), snapshot }
     }
 }
 
@@ -129,7 +135,7 @@ pub(crate) fn folder(snapshot: &Snapshot, id: EntryId) -> String {
     }
 }
 
-fn folders_named(snapshot: &Snapshot, folder: EntryId) -> HashMap<&str, EntryId> {
+fn folders_named(snapshot: &Snapshot, folder: EntryId) -> Listing<'_> {
     let folders =
         children(snapshot, folder).into_iter().filter(|&child| snapshot.meta(child).is_dir());
     folders.map(|child| (snapshot.name(child), child)).collect()

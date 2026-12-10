@@ -1,4 +1,22 @@
+experimental = ["setup-scripts"]
+
 [profile.default]
 fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 1 }
 leak-timeout = { period = "1s", result = "fail" }
+
+# Every test sees a user profile below a file, which no one can create, so a test that reaches the
+# user's data folders through the environment fails instead of touching them.
+[[profile.default.scripts]]
+filter = "all()"
+setup = "blocked-home"
+
+[scripts.setup.blocked-home]
+command = [
+    "powershell",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "$blocked = Join-Path $env:NEXTEST_WORKSPACE_ROOT 'Cargo.toml\\home'; [IO.File]::AppendAllText($env:NEXTEST_ENV, \"APPDATA=$blocked\\AppData\\Roaming`nLOCALAPPDATA=$blocked\\AppData\\Local`nUSERPROFILE=$blocked`nHOME=$blocked`n\")",
+]
+slow-timeout = { period = "30s", terminate-after = 1 }

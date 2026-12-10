@@ -20,10 +20,12 @@ pub(crate) enum Pick {
 pub(crate) struct Selection {
     anchor: Option<EntryId>,
     ids: Bits,
+    picked: Option<EntryId>,
 }
 
 impl Selection {
     pub(crate) fn click(&mut self, id: EntryId, pick: Pick, rows: &[EntryId]) {
+        self.picked = Some(id);
         match pick {
             Pick::Only => {
                 self.ids = only(id);
@@ -62,6 +64,12 @@ impl Selection {
         rows.par_iter().copied().filter(|&id| self.contains(id)).collect()
     }
 
+    // The entry the last click picked: the second click of a double-click opens only that one, as
+    // the list may have changed between the two clicks.
+    pub(crate) const fn picked(&self) -> Option<EntryId> {
+        self.picked
+    }
+
     pub(crate) fn renumber(&mut self, renumbering: &Renumbering) {
         let mut moved = Bits::default();
         let old =
@@ -69,6 +77,7 @@ impl Selection {
         old.filter_map(|id| renumbering.get(id)).for_each(|id| moved.insert(id.slot()));
         self.ids = moved;
         self.anchor = self.anchor.and_then(|id| renumbering.get(id));
+        self.picked = self.picked.and_then(|id| renumbering.get(id));
     }
 }
 

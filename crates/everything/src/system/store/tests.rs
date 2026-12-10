@@ -1,10 +1,15 @@
 use core::time::Duration;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
+use std::path::Path;
+use std::sync::Barrier;
+use std::thread;
 
 use super::{LayoutStore, SettingsStore};
 use crate::domain::layout::{Layout, Side};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
+use crate::system::data_dir::{random_suffix, resolve};
 use crate::test_support::{tree, write_file};
 
 fn custom() -> Settings {
@@ -12,6 +17,15 @@ fn custom() -> Settings {
     *draft.roots_mut() = "D:\\data".to_owned();
     *draft.exclude_names_mut() = "*.tmp".to_owned();
     draft.parse().expect("valid")
+}
+
+fn listed(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .expect("folder exists")
+        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
 }
 
 #[test]
@@ -30,13 +44,33 @@ fn saved_settings_load_back_and_leave_no_temporary_files() {
     store.save(&Settings::default(), &custom()).expect("saves");
     assert_eq!(store.load().expect("loads"), custom());
     let folder = dir.path().join("nested").join("everything");
-    let names: Vec<String> = fs::read_dir(&folder)
-        .expect("folder exists")
-        .map(|entry| entry.expect("entry").file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(names, ["settings.toml"]);
+    assert_eq!(listed(&folder), [".everything-index", "settings.toml"]);
     let text = fs::read_to_string(folder.join("settings.toml")).expect("readable");
     assert!(text.contains("roots = ['D:\\data']"), "{text}");
+}
+
+#[test]
+fn a_data_folder_deleted_while_running_is_made_again_with_its_marker_by_the_next_save() {
+    let appdata = tree(&[]);
+    let dir = resolve(appdata.path(), &mut random_suffix).expect("resolves");
+    fs::remove_dir_all(&dir).expect("the user deletes it");
+    LayoutStore::in_dir(&dir).save(&Layout::default()).expect("saves");
+    assert_eq!(resolve(appdata.path(), &mut random_suffix).expect("found again"), dir);
+    fs::remove_dir_all(&dir).expect("the user deletes it again");
+    SettingsStore::in_dir(&dir).save(&Settings::default(), &custom()).expect("saves");
+    assert_eq!(resolve(appdata.path(), &mut random_suffix).expect("found again"), dir);
+    assert_eq!(SettingsStore::in_dir(&dir).load().expect("loads"), custom());
+}
+
+#[test]
+fn a_settings_file_that_is_not_utf8_names_itself_and_the_fix() {
+    let dir = tree(&[]);
+    let text = "theme = \"dark\"\n".encode_utf16().flat_map(u16::to_le_bytes);
+    let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain(text).collect();
+    write_file(&dir.path().join("settings.toml"), &utf16);
+    let error = SettingsStore::in_dir(dir.path()).load().expect_err("UTF-16").to_string();
+    assert!(error.contains("settings.toml is not valid; fix or delete it ("), "{error}");
+    assert!(error.contains("save it as UTF-8"), "{error}");
 }
 
 #[test]
@@ -127,7 +161,7 @@ fn a_read_only_file_is_reported_and_left_as_it_was() {
     let error = outcome.expect_err("read-only").to_string();
     assert!(error.starts_with("could not access "), "{error}");
     assert_eq!(fs::read(&path).expect("kept"), before);
-    assert_eq!(fs::read_dir(dir.path()).expect("listable").count(), 1, "no temporary file is left");
+    assert_eq!(listed(dir.path()), [".everything-index", "settings.toml"], "no temporary file");
 }
 
 #[test]
@@ -197,4 +231,74 @@ fn a_folder_to_index_that_is_no_full_path_in_the_file_is_reported() {
     let error = SettingsStore::in_dir(dir.path()).load().expect_err("relative").to_string();
     assert!(error.contains("fix or delete it"), "{error}");
     assert!(error.contains("must be a full path such as D:\\Data"), "{error}");
+}
+
+#[test]
+fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), include_bytes!("fixtures/settings-0.2.0.toml"));
+    write_file(&dir.path().join("layout.toml"), include_bytes!("fixtures/layout-0.2.0.toml"));
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "D:\\Data\nE:\\Archive".to_owned();
+    *draft.exclude_names_mut() = ".venv\n*.tmp".to_owned();
+    *draft.exclude_paths_mut() = "D:\\Data\\cache\n**\\.git".to_owned();
+    *draft.rescan_mut() = false;
+    *draft.rescan_minutes_mut() = 45;
+    *draft.close_to_tray_mut() = false;
+    *draft.theme_mut() = Theme::Dark;
+    let settings = SettingsStore::in_dir(dir.path()).load().expect("loads");
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut layout = Layout::default();
+    layout.toggle(Column::Path);
+    layout.set_width(Column::Name, 322.0);
+    layout.shift(Column::Size, Side::Left);
+    assert_eq!(LayoutStore::in_dir(dir.path()).load().expect("loads"), layout);
+}
+
+#[test]
+fn two_saves_started_at_once_never_both_succeed() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    let theme = |name: Theme| {
+        let mut draft = SettingsDraft::new(&Settings::default());
+        *draft.theme_mut() = name;
+        draft.parse().expect("valid")
+    };
+    for _round in 0..100_u32 {
+        store.save(&store.load().expect("loads"), &Settings::default()).expect("reset");
+        let start = Barrier::new(2);
+        let saved = thread::scope(|scope| {
+            let saving = |next: Settings| {
+                let (saver, barrier) = (&store, &start);
+                scope.spawn(move || {
+                    let _ready = barrier.wait();
+                    saver.save(&Settings::default(), &next).is_ok()
+                })
+            };
+            let (dark, light) = (saving(theme(Theme::Dark)), saving(theme(Theme::Light)));
+            [dark.join().expect("saved"), light.join().expect("saved")]
+        });
+        assert_ne!(saved, [true, true], "one of two saves from the same settings was lost");
+    }
+}
+
+#[test]
+fn a_save_while_another_instance_saves_is_refused_and_says_so() {
+    let dir = tree(&[]);
+    let store = SettingsStore::in_dir(dir.path());
+    let held = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        .open(dir.path().join("settings.lock"))
+        .expect("held by another instance");
+    let refused = store.save(&Settings::default(), &custom()).expect_err("busy").to_string();
+    assert!(refused.contains("is being saved by another instance; try again"), "{refused}");
+    drop(held);
+    store.save(&Settings::default(), &custom()).expect("free again");
+    fs::create_dir_all(dir.path().join("other").join("settings.lock")).expect("blocks the lock");
+    let blocked = SettingsStore::in_dir(&dir.path().join("other"));
+    let error = blocked.save(&Settings::default(), &custom()).expect_err("no lock").to_string();
+    assert!(error.starts_with("could not access") && error.contains("settings.lock"), "{error}");
 }

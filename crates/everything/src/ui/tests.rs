@@ -1,3 +1,4 @@
+mod hidden;
 mod live;
 mod look;
 mod rescan;
@@ -6,6 +7,8 @@ mod settings;
 mod table;
 mod tray;
 
+use alloc::sync::Arc;
+use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
@@ -17,13 +20,13 @@ use super::{EverythingApp, Platform};
 use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
-use crate::domain::index::MAX_NAME_BYTES;
+use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::test_support::{
-    FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop, tree,
+    FakeClock, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop, tree,
 };
 use crate::ui::Start;
 use crate::ui::format::Formatter;
@@ -50,21 +53,29 @@ fn open_with(dir: &Path, spawner: Box<dyn Spawner>) -> Harness<'static, Everythi
 }
 
 fn app(dir: &Path, spawner: Box<dyn Spawner>, start: Start) -> EverythingApp {
-    let indexer = indexer(dir, spawner, &FakeWatcher::default());
-    app_with(dir, indexer, start, platform(RecordingDesktop::default(), None))
+    let clock = FakeClock::default();
+    let indexer = indexer(dir, spawner, &FakeWatcher::default(), &clock);
+    app_with(dir, indexer, start, platform(RecordingDesktop::default(), None, &clock))
 }
 
-fn inline(dir: &Path) -> Indexer {
-    indexer(dir, Box::new(InlineSpawner), &FakeWatcher::default())
+fn inline(dir: &Path, clock: &FakeClock) -> Indexer {
+    indexer(dir, Box::new(InlineSpawner), &FakeWatcher::default(), clock)
 }
 
-fn indexer(dir: &Path, spawner: Box<dyn Spawner>, watcher: &FakeWatcher) -> Indexer {
+fn indexer(
+    dir: &Path,
+    spawner: Box<dyn Spawner>,
+    watcher: &FakeWatcher,
+    clock: &FakeClock,
+) -> Indexer {
     let cache = IndexCache::in_dir(&dir.join("appdata"));
-    Indexer::new(cache, spawner, Box::new(watcher.clone()), MAX_NAME_BYTES)
+    let shared = Arc::new(clock.clone());
+    Indexer::new(cache, spawner, Box::new(watcher.clone()), shared, NAMES_BUDGET)
 }
 
-fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>) -> Platform {
+fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock) -> Platform {
     Platform {
+        clock: Arc::new(clock.clone()),
         desktop: Box::new(desktop),
         tray: tray.map(|fake| -> Box<dyn Tray> { Box::new(fake) }),
     }
@@ -80,13 +91,21 @@ fn open_watched(
     dir: &Path,
     spawner: Box<dyn Spawner>,
     watcher: &FakeWatcher,
+    clock: &FakeClock,
     step: f32,
 ) -> Harness<'static, EverythingApp> {
-    let shown = platform(RecordingDesktop::default(), None);
-    let app = app_with(dir, indexer(dir, spawner, watcher), Start::Normal, shown);
+    let shown = platform(RecordingDesktop::default(), None, clock);
+    let app = app_with(dir, indexer(dir, spawner, watcher, clock), Start::Normal, shown);
     let mut harness = Harness::builder().with_step_dt(step).build_eframe(move |_creation| app);
     settle(&mut harness);
     harness
+}
+
+fn elapse(harness: &mut Harness<'_, EverythingApp>, clock: &FakeClock, steps: usize, step: f32) {
+    for _frame in 0..steps {
+        clock.advance(Duration::from_secs_f32(step));
+        harness.step();
+    }
 }
 
 fn open_started(

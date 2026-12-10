@@ -1,5 +1,4 @@
 use core::cmp::Reverse;
-use core::slice;
 
 use memchr::memmem::Finder;
 use rayon::iter::{IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
@@ -73,21 +72,21 @@ impl Query {
         let states = self.path_states(snapshot);
         let mut extra = self.found(snapshot, &states, added.index().names(), added.first());
         if self.name_terms.is_empty() && self.path_terms.is_empty() {
-            let moved = delta
-                .moved()
+            let changed = delta
+                .changed()
                 .ones()
                 .filter_map(|slot| u32::try_from(slot).ok())
                 .map(EntryId::from_raw);
-            extra.extend(moved.filter(|&id| snapshot.alive(id)));
+            extra.extend(changed.filter(|&id| snapshot.alive(id)));
             return Matches::new(None, extra);
         }
         let main = self.found(snapshot, &states, snapshot.main().index().names(), 0);
-        if delta.moved().is_empty() {
+        if delta.changed().is_empty() {
             return Matches::new(Some(main), extra);
         }
-        let (moved, kept): (Vec<EntryId>, Vec<EntryId>) =
-            main.into_par_iter().partition(|id| delta.moved().contains(id.slot()));
-        extra.extend(moved);
+        let (changed, kept): (Vec<EntryId>, Vec<EntryId>) =
+            main.into_par_iter().partition(|id| delta.changed().contains(id.slot()));
+        extra.extend(changed);
         Matches::new(Some(kept), extra)
     }
 
@@ -111,17 +110,9 @@ impl Query {
             return Vec::new();
         }
         let main = snapshot.main();
-        let added = snapshot.delta().added();
-        let slots = main.index().len().saturating_add(added.index().len());
-        let fresh: Vec<EntryId> = added
-            .index()
-            .ids()
-            .filter(|&local| added.index().meta(local).is_dir())
-            .map(|local| added.unified(local))
-            .filter(|&id| snapshot.alive(id))
-            .collect();
-        let levels =
-            || main.levels().iter().map(Vec::as_slice).chain(fresh.iter().map(slice::from_ref));
+        let slots = main.index().len().saturating_add(snapshot.delta().added().index().len());
+        let fresh = added_levels(snapshot);
+        let levels = || main.levels().iter().chain(&fresh).map(Vec::as_slice);
         let parent = |id| snapshot.parent(id);
         let name = |id| snapshot.folded(id).as_bytes();
         self.path_terms
@@ -129,6 +120,27 @@ impl Query {
             .map(|term| term.folder_states(levels(), slots, parent, name))
             .collect()
     }
+}
+
+fn added_levels(snapshot: &Snapshot) -> Vec<Vec<EntryId>> {
+    let added = snapshot.delta().added();
+    let mut depths: Vec<usize> = Vec::with_capacity(added.index().len());
+    let mut levels: Vec<Vec<EntryId>> = Vec::new();
+    for local in added.index().ids() {
+        let id = added.unified(local);
+        let above = added.parent(id).and_then(|parent| added.local(parent));
+        let depth = above
+            .and_then(|folder| depths.get(folder.slot()))
+            .map_or(0, |&depth| depth.saturating_add(1));
+        depths.push(depth);
+        if added.index().meta(local).is_dir() && snapshot.alive(id) {
+            if levels.len() <= depth {
+                levels.resize_with(depth.saturating_add(1), Vec::new);
+            }
+            levels.get_mut(depth).into_iter().for_each(|level| level.push(id));
+        }
+    }
+    levels
 }
 
 fn hits_in(names: &Names, term: &Finder<'_>, first: usize, last: usize) -> Vec<EntryId> {

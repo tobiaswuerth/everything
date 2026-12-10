@@ -24,6 +24,12 @@ fn claim(dir: &Path) -> io::Result<bool> {
     Ok(usable)
 }
 
+// Made again with its marker when deleted while the app runs, so that the next start finds the
+// files written into it.
+pub(crate) fn ensure(dir: &Path) -> io::Result<()> {
+    claim(dir).map(drop)
+}
+
 fn is_candidate(name: &OsStr) -> bool {
     name.to_str()
         .and_then(|text| text.strip_prefix(FOLDER))

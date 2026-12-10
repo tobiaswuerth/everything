@@ -1,4 +1,4 @@
-use super::ExcludeRules;
+use super::{ExcludeRules, LIMITS, Limits};
 
 fn rules(names: &[&str], paths: &[&str]) -> Result<ExcludeRules, String> {
     let owned = |items: &[&str]| items.iter().map(|&item| item.to_owned()).collect::<Vec<_>>();
@@ -45,10 +45,24 @@ fn invalid_patterns_are_reported_with_the_pattern() {
 }
 
 #[test]
-fn patterns_too_large_to_compile_are_rejected() {
-    let huge = format!("x{}", "?".repeat(200_000));
-    let error = rules(&[&huge], &[]).expect_err("too large");
-    assert!(error.starts_with("invalid pattern \"x???"), "{}", error.get(..80).unwrap_or_default());
+fn every_list_within_the_limits_can_be_searched() {
+    let dense = format!("x{}", "?".repeat(999));
+    let stars = format!("x{}", "*?".repeat(499));
+    let numbers: Vec<String> = (0..10_000_u32).map(|number| format!("{number:010}")).collect();
+    let short: Vec<&str> = numbers.iter().map(String::as_str).collect();
+    for list in [vec![dense.as_str(); 100], vec![stars.as_str(); 100], short] {
+        drop(rules(&list, &list).expect("within the limits"));
+    }
+}
+
+#[test]
+fn a_list_too_complex_to_search_together_is_refused_in_a_few_words() {
+    let dense = vec![format!("x{}", "?".repeat(999)); 160];
+    let roomy = Limits { characters: 400_000, ..LIMITS };
+    let error = ExcludeRules::limited(&dense, &[], roomy).expect_err("too complex").to_string();
+    assert!(error.starts_with("the excluded names are too complex to search together"), "{error}");
+    assert!(error.ends_with("; remove or shorten some"), "{error}");
+    assert!(error.len() < 200, "the patterns are not repeated: {} characters", error.len());
 }
 
 #[test]

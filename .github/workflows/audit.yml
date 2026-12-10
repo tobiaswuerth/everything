@@ -11,6 +11,7 @@ jobs:
   advisories:
     name: advisories
     runs-on: windows-2025
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -20,11 +21,16 @@ jobs:
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-deny@0.22.1
+      - name: Locked versions
+        run: cargo deny --locked check advisories
+      # Each check reports on its own, so a finding in one does not hide the others.
       - name: Newest allowed versions
+        if: ${{ !cancelled() }}
         run: |
           cargo update
           cargo deny check advisories
       - name: Lowest allowed versions
+        if: ${{ !cancelled() }}
         run: |
           rustup toolchain install nightly-2026-12-01 --profile minimal
           cargo +nightly-2026-12-01 update -Z minimal-versions

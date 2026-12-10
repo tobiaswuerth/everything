@@ -8,7 +8,7 @@ use super::super::{Progress, ScanError, ScanReport};
 use super::{folder_path, relist};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
-use crate::domain::index::{Index, IndexBuilder, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::merge::{compacted, updated};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
@@ -19,16 +19,31 @@ fn listing(index: Index, root: &Path) -> Vec<(String, Meta)> {
 }
 
 fn snapshot_of(index: Index) -> Snapshot {
-    Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES)
+    Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET)
 }
 
 fn listings(folders: &[PathBuf]) -> Changes {
     folders.iter().cloned().map(Changes::listing).collect()
 }
 
+// Windows refreshes the copy of a folder's times in its parent's listing only once the folder is
+// opened, so a scan made right after a change may still read the old time. Opening every folder
+// first makes the relist and the scan it is compared with read the same times.
+fn settled(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            drop(fs::metadata(entry.path()));
+            settled(&entry.path());
+        }
+    }
+}
+
 fn reported(snapshot: &Snapshot, changes: &Changes, rules: &ExcludeRules) -> Snapshot {
+    let roots = snapshot.main().index().ids().filter(|&id| snapshot.parent(id).is_none());
+    roots.for_each(|root| settled(Path::new(&folder_path(snapshot, root))));
     let relisted =
-        relist(snapshot, changes, rules, &Progress::default(), MAX_NAME_BYTES).expect("relists");
+        relist(snapshot, changes, rules, &Progress::default(), NAMES_BUDGET).expect("relists");
     updated(snapshot, relisted.into_parts().0).expect("applies")
 }
 
@@ -37,7 +52,7 @@ fn live(snapshot: &Snapshot, changed: &[PathBuf], rules: &ExcludeRules) -> Snaps
 }
 
 fn merged(snapshot: &Snapshot) -> Index {
-    compacted(snapshot, MAX_NAME_BYTES).expect("fits").0
+    compacted(snapshot, NAMES_BUDGET).expect("fits").0
 }
 
 #[test]
@@ -78,7 +93,7 @@ fn changes_in_excluded_folders_or_outside_every_root_relist_nothing() {
     ];
     let snapshot = snapshot_of(old);
     let relisted =
-        relist(&snapshot, &listings(&changed), &rules, &Progress::default(), MAX_NAME_BYTES);
+        relist(&snapshot, &listings(&changed), &rules, &Progress::default(), NAMES_BUDGET);
     let (folders, unreadable) = relisted.expect("relists").into_parts();
     assert_eq!((folders.len(), unreadable.len()), (0, 0));
 }
@@ -96,7 +111,7 @@ fn a_folder_that_vanished_since_the_scan_is_left_to_its_parent() {
         &listings(&[root.join("gone")]),
         &rules,
         &Progress::default(),
-        MAX_NAME_BYTES,
+        NAMES_BUDGET,
     );
     assert_eq!(alone.expect("relists").into_parts().0.len(), 0);
     let index = merged(&live(&snapshot, &[root.join("gone"), root.clone()], &rules));
@@ -111,13 +126,13 @@ fn a_cancelled_relist_stops() {
     let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
     let progress = Progress::default();
     progress.cancel();
-    let outcome = relist(&snapshot_of(old), &listings(&[root]), &rules, &progress, MAX_NAME_BYTES);
+    let outcome = relist(&snapshot_of(old), &listings(&[root]), &rules, &progress, NAMES_BUDGET);
     assert_eq!(outcome.map(|relisted| relisted.into_parts().0.len()), Err(ScanError::Cancelled));
 }
 
 #[test]
 fn a_drive_root_is_listed_as_the_root_and_not_the_drive_current_folder() {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let drive = builder.push(None, "C:", Meta::dir(0)).expect("fits");
     let data = builder.push(Some(drive), "data", Meta::dir(0)).expect("fits");
     let slashed = builder.push(None, "\\", Meta::dir(0)).expect("fits");
@@ -203,7 +218,7 @@ fn folders_that_cannot_be_read_are_reported_and_listed_empty_as_in_a_scan() {
     write_file(&root.join("new").join("locked").join("secret.txt"), b"s");
     let locks = [Locked::new(&root.join("new").join("locked")), Locked::new(&root.join("old"))];
     let changes = listings(&[root.clone(), root.join("old")]);
-    let relisted = relist(&snapshot, &changes, &rules, &Progress::default(), MAX_NAME_BYTES);
+    let relisted = relist(&snapshot, &changes, &rules, &Progress::default(), NAMES_BUDGET);
     let scanned = relative(run(slice::from_ref(&root), &rules), &root);
     drop(locks);
     let (folders, unreadable) = relisted.expect("relists").into_parts();
@@ -228,7 +243,7 @@ fn a_new_folder_inside_a_known_one_leaves_the_known_one_as_it_was() {
         &changes.into_iter().collect(),
         &rules,
         &Progress::default(),
-        MAX_NAME_BYTES,
+        NAMES_BUDGET,
     );
     let kinds = format!("{:?}", relisted.expect("relists").into_parts().0);
     assert!(kinds.contains("Kept"), "docs is kept, not scanned again: {kinds}");
@@ -261,4 +276,27 @@ fn exclusions_that_match_above_a_root_do_not_hide_changes_below_it() {
     write_file(&root.join("b.txt"), b"b");
     let index = merged(&live(&snapshot_of(old), slice::from_ref(&root), &rules));
     assert_eq!(listing(index, &root), relative(run(slice::from_ref(&root), &rules), &root).0);
+}
+
+#[test]
+fn a_folder_whose_details_cannot_be_read_is_reported_and_left_to_its_parent() {
+    let dir = tree(&["data/sub/s.txt", "data/a.txt"]);
+    let root = dir.path().join("data");
+    let sub = root.join("sub");
+    let rules = rules(&[], &[]);
+    let (old, _) = run(slice::from_ref(&root), &rules).into_parts();
+    let attributes = Locked::denying(&sub, "(RA)");
+    let listing_of_root = Locked::new(&root);
+    let relisted = relist(
+        &snapshot_of(old),
+        &listings(slice::from_ref(&sub)),
+        &rules,
+        &Progress::default(),
+        NAMES_BUDGET,
+    );
+    drop(listing_of_root);
+    drop(attributes);
+    let (folders, unreadable) = relisted.expect("relists").into_parts();
+    assert_eq!(folders.len(), 0);
+    assert_eq!(unreadable, [sub.display().to_string()]);
 }

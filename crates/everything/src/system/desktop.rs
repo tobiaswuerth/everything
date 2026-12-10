@@ -1,8 +1,11 @@
 use core::fmt;
+use std::ffi::OsString;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::{env, io};
+
+use super::windir;
 
 #[cfg(test)]
 mod tests;
@@ -17,18 +20,26 @@ pub(crate) trait Desktop: fmt::Debug {
 
 #[derive(Debug)]
 pub(crate) struct Explorer {
-    program: PathBuf,
+    program: Result<PathBuf, String>,
 }
 
 impl Explorer {
+    fn in_windows(windir: Option<OsString>) -> Self {
+        Self { program: windir::folder(windir).map(|windows| windows.join(EXPLORER)) }
+    }
+
     pub(crate) fn new() -> Self {
-        // A bare program name would be looked up in this program's own folder first.
-        let windows = env::var_os("WINDIR").map_or_else(PathBuf::new, PathBuf::from);
-        Self { program: windows.join(EXPLORER) }
+        Self::in_windows(env::var_os("WINDIR"))
+    }
+
+    fn program(&self) -> io::Result<&Path> {
+        self.program
+            .as_deref()
+            .map_err(|reason| io::Error::new(io::ErrorKind::NotFound, reason.as_str()))
     }
 
     fn spawn(&self, argument: &str) -> io::Result<()> {
-        Command::new(&self.program)
+        Command::new(self.program()?)
             .raw_arg(argument)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -1,10 +1,11 @@
 use alloc::collections::BTreeSet;
 use std::collections::HashMap;
 use std::fs::{self, DirEntry, Metadata};
+use std::io;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use super::{Progress, ScanError, admitted, meta_of, readable, scan};
+use super::{Progress, ScanError, admitted, meta_of, readable, record, scan};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{EntryId, Index};
@@ -53,7 +54,15 @@ impl Lister<'_> {
             return Err(ScanError::Cancelled);
         }
         let path = folder_path(self.snapshot, folder);
-        let Ok(metadata) = fs::metadata(&path) else { return Ok(None) };
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                if error.kind() != io::ErrorKind::NotFound {
+                    record(&self.unreadable, &path);
+                }
+                return Ok(None);
+            }
+        };
         let known = named(self.snapshot, folder);
         let mut children = Vec::new();
         let entries = readable(&self.unreadable, fs::read_dir(&path), &path).into_iter().flatten();

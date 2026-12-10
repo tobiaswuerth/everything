@@ -6,6 +6,21 @@ use std::path::Path;
 
 use crate::runner::{Shell, Step};
 
+const HEADERS: [(usize, &[u8]); 9] = [
+    (0, b"MZ"),
+    (0x3C, &[64, 0, 0, 0]),
+    (64, b"PE\0\0"),
+    (70, &[1, 0]),
+    (84, &[240, 0]),
+    (88, &[0x0B, 0x02]),
+    (336, &[0, 0x10, 0, 0]),
+    (340, &[0, 0x10, 0, 0]),
+    (348, &[0, 0x02, 0, 0]),
+];
+const IMAGE_SIZE: usize = 0x1200;
+const SECTION_FILE_OFFSET: usize = 0x200;
+const SECTION_RVA: u32 = 0x1000;
+
 #[derive(Debug, Default)]
 pub(crate) struct FakeShell {
     calls: Vec<String>,
@@ -14,6 +29,7 @@ pub(crate) struct FakeShell {
     early_exit: Option<i32>,
     exit_code: Option<i32>,
     failing: Vec<String>,
+    lingering: bool,
     outputs: HashMap<String, String>,
 }
 
@@ -22,23 +38,9 @@ impl FakeShell {
         &self.calls
     }
 
-    pub(crate) fn early_exit(mut self, code: i32) -> Self {
-        self.early_exit = Some(code);
-        self
-    }
-
     pub(crate) fn failing(mut self, name: &str) -> Self {
         self.failing.push(name.to_owned());
         self
-    }
-
-    fn outcome(&mut self, kind: &str, step: &Step) -> Result<String, String> {
-        self.calls.push(format!("{kind} {}", step.name()));
-        if self.failing.iter().any(|name| name == step.name()) {
-            Err(format!("{} failed", step.name()))
-        } else {
-            Ok(self.outputs.get(step.name()).cloned().unwrap_or_default())
-        }
     }
 
     pub(crate) fn output(mut self, name: &str, text: &str) -> Self {
@@ -46,31 +48,29 @@ impl FakeShell {
         self
     }
 
-    pub(crate) fn smoke_ready() -> Self {
-        Self::default()
-            .output("smoke: --version", &format!("everything {}\n", env!("CARGO_PKG_VERSION")))
-            .output("smoke: --help", "Usage: everything [--help | --version]\n")
-            .failing("smoke: unknown argument")
-            .failing("smoke: no APPDATA")
-            .window(2, Some(0))
-    }
-
-    pub(crate) const fn window(mut self, close_after: usize, exit_code: Option<i32>) -> Self {
+    pub(crate) const fn window(
+        mut self,
+        close_after: usize,
+        exit_code: Option<i32>,
+        early_exit: Option<i32>,
+    ) -> Self {
         self.close_after = close_after;
         self.exit_code = exit_code;
+        self.early_exit = early_exit;
         self
     }
 }
 
 impl Shell for FakeShell {
     fn capture(&mut self, step: &Step) -> Result<String, String> {
-        self.outcome("capture", step)
+        answer(self, "capture", step)
     }
 
     fn close(&mut self, _pid: u32) -> bool {
         self.calls.push("close".to_owned());
         self.closes = self.closes.saturating_add(1);
-        self.closes > self.close_after
+        let gone = self.lingering && self.closes > self.close_after.saturating_add(1);
+        self.closes > self.close_after && !gone
     }
 
     fn kill(&mut self, _pid: u32) -> bool {
@@ -79,16 +79,79 @@ impl Shell for FakeShell {
     }
 
     fn launch(&mut self, step: &Step) -> Result<u32, String> {
-        self.outcome("launch", step).map(|_| 7)
+        answer(self, "launch", step).map(|_| 7)
     }
 
     fn run(&mut self, step: &Step) -> Result<(), String> {
-        self.outcome("run", step).map(drop)
+        answer(self, "run", step).map(drop)
     }
 
     fn wait(&mut self, _pid: u32, _timeout: Duration) -> Option<i32> {
-        if self.closes > self.close_after { self.exit_code } else { self.early_exit }
+        let exiting = self.lingering && self.closes == self.close_after.saturating_add(1);
+        if exiting {
+            None
+        } else if self.closes > self.close_after {
+            self.exit_code
+        } else {
+            self.early_exit
+        }
     }
+}
+
+pub(crate) const fn lingering(mut shell: FakeShell) -> FakeShell {
+    shell.lingering = true;
+    shell
+}
+
+fn answer(shell: &mut FakeShell, kind: &str, step: &Step) -> Result<String, String> {
+    shell.calls.push(format!("{kind} {}", step.name()));
+    if shell.failing.iter().any(|name| name == step.name()) {
+        Err(format!("{} failed", step.name()))
+    } else {
+        Ok(shell.outputs.get(step.name()).cloned().unwrap_or_default())
+    }
+}
+
+pub(crate) fn executable(imports: &[&str], delayed: &[&str]) -> Vec<u8> {
+    let mut image = vec![0_u8; IMAGE_SIZE];
+    for (offset, bytes) in HEADERS {
+        put(&mut image, offset, bytes);
+    }
+    let mut names = 0x1400_u32;
+    for (directory, table, stride, name_at, dlls) in
+        [(208, 0x1000_u32, 20, 12, imports), (304, 0x1100, 32, 4, delayed)]
+    {
+        if dlls.is_empty() {
+            continue;
+        }
+        put(&mut image, directory, &table.to_le_bytes());
+        let entries = (file_offset(table).saturating_add(name_at)..).step_by(stride);
+        for (dll, entry) in dlls.iter().zip(entries) {
+            put(&mut image, entry, &names.to_le_bytes());
+            put(&mut image, file_offset(names), dll.as_bytes());
+            let length = u32::try_from(dll.len()).expect("short names");
+            names = names.saturating_add(length).saturating_add(1);
+        }
+    }
+    image
+}
+
+fn file_offset(rva: u32) -> usize {
+    let inside = usize::try_from(rva.saturating_sub(SECTION_RVA)).expect("fits");
+    inside.saturating_add(SECTION_FILE_OFFSET)
+}
+
+fn put(image: &mut [u8], offset: usize, bytes: &[u8]) {
+    image[offset..][..bytes.len()].copy_from_slice(bytes);
+}
+
+pub(crate) fn smoke_ready() -> FakeShell {
+    FakeShell::default()
+        .output("smoke: --version", &format!("everything {}\n", env!("CARGO_PKG_VERSION")))
+        .output("smoke: --help", "Usage: everything [--help | --version]\n")
+        .failing("smoke: unknown argument")
+        .failing("smoke: no APPDATA")
+        .window(2, Some(0), None)
 }
 
 pub(crate) fn write_file(path: &Path, bytes: &[u8]) {

@@ -2,11 +2,12 @@ use alloc::sync::Arc;
 
 use proptest::prelude::*;
 
-use super::Query;
-use crate::domain::index::{EntryId, Index, MAX_NAME_BYTES, Meta, fold};
+use super::{Query, added_levels};
+use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, fold};
+use crate::domain::merge::{Fresh, Kind, Relisted, updated};
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::rows::sorted;
-use crate::domain::snapshot::Snapshot;
+use crate::domain::snapshot::{Locator, Snapshot};
 use crate::test_support::{flat_index, index_of, random_tree, sorted_paths};
 
 fn sample() -> Index {
@@ -22,12 +23,12 @@ fn sample() -> Index {
 }
 
 fn snapshot_of(index: Index) -> Snapshot {
-    Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES)
+    Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET)
 }
 
 fn matched(snapshot: &Snapshot, text: &str) -> Vec<EntryId> {
     let matches = Query::parse(text).matching(snapshot);
-    sorted(snapshot, &matches, Column::Name, Direction::Ascending)
+    sorted(snapshot, &matches, Column::Name, Direction::Ascending).to_vec()
 }
 
 fn found(index: &Index, text: &str) -> Vec<String> {
@@ -47,6 +48,46 @@ fn a_term_matches_names_containing_it_in_any_case() {
         found(&sample(), "REPORT"),
         ["C:\\Docs\\Report 2024.pdf", "C:\\Docs\\report-draft.docx", "C:\\Music\\Reports"]
     );
+}
+
+#[test]
+fn a_word_ending_in_final_sigma_matches_its_upper_case_spelling() {
+    let index = index_of(&[
+        ("C:", Meta::dir(0)),
+        ("C:\\\u{39f}\u{394}\u{39f}\u{3a3}.txt", Meta::file(0, 0)),
+        ("C:\\\u{3bf}\u{3b4}\u{3bf}\u{3c2}", Meta::dir(0)),
+    ]);
+    let both = ["C:\\\u{39f}\u{394}\u{39f}\u{3a3}.txt", "C:\\\u{3bf}\u{3b4}\u{3bf}\u{3c2}"];
+    assert_eq!(found(&index, "\u{3bf}\u{3b4}\u{3bf}\u{3c2}"), both);
+    assert_eq!(found(&index, "\u{39f}\u{394}\u{39f}\u{3a3}"), both);
+}
+
+fn grafted_folders(count: u32) -> Snapshot {
+    let mut subtree = IndexBuilder::new(NAMES_BUDGET);
+    let top = subtree.push(None, "top", Meta::dir(0)).expect("fits");
+    for number in 0..count {
+        let folder = subtree.push(Some(top), &format!("f{number}"), Meta::dir(0)).expect("fits");
+        let _inner = subtree.push(Some(folder), "g", Meta::dir(0)).expect("fits");
+        let _file = subtree.push(Some(folder), "x.txt", Meta::file(1, 0)).expect("fits");
+    }
+    let fresh = Fresh::new("new", Meta::dir(0), Kind::New(subtree.finish()));
+    let start = snapshot_of(index_of(&[("C:", Meta::dir(0))]));
+    let relisted = Relisted::new(EntryId::from_raw(0), Meta::dir(0), vec![fresh]);
+    updated(&start, vec![relisted]).expect("applies")
+}
+
+#[test]
+fn folders_added_since_the_last_merge_are_matched_a_depth_at_a_time() {
+    let mut snapshot = grafted_folders(30);
+    let path = |id| snapshot.path(id);
+    let hits: Vec<String> = matched(&snapshot, "f7\\g").into_iter().map(path).collect();
+    assert_eq!(hits, ["C:\\new\\f7\\g"]);
+    for gone in ["C:\\new\\f0\\g", "C:\\new\\f0"] {
+        let id = Locator::new(&snapshot).locate(gone).expect("added");
+        snapshot.delta_mut().remove(id);
+    }
+    let sizes: Vec<usize> = added_levels(&snapshot).iter().map(Vec::len).collect();
+    assert_eq!(sizes, [1, 29, 29], "one pass per depth over the live folders");
 }
 
 #[test]
@@ -147,7 +188,7 @@ proptest! {
             if descending {
                 expected.reverse();
             }
-            prop_assert_eq!(sorted(&snapshot, &matches, column, direction), expected);
+            prop_assert_eq!(sorted(&snapshot, &matches, column, direction).to_vec(), expected);
         }
     }
 }

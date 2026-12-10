@@ -128,13 +128,15 @@ fn the_header_menu_hides_moves_and_resets_columns_and_the_choice_is_kept() {
 }
 
 #[test]
-fn a_damaged_layout_file_is_reported_and_the_default_columns_are_used() {
+fn a_damaged_layout_file_is_reported_until_the_columns_are_saved_again() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     write_file(&layout_file(dir.path()), b"columns = 5\n");
-    let harness = open(dir.path());
+    let mut harness = open(dir.path());
     assert!(harness.query_by_label_contains("layout.toml is not valid").is_some());
     assert_eq!(headers(&harness), [NAME, "Path", "Size", "Date Modified"]);
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Path"));
+    assert!(harness.query_by_label_contains("layout.toml is not valid").is_none());
 }
 
 #[test]

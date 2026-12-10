@@ -6,17 +6,18 @@ mod table;
 mod theme;
 
 use alloc::sync::Arc;
-use core::time::Duration;
 use std::path::Path;
 
 use eframe::egui::{
     self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand,
 };
 
+use crate::app::clock::{Clock, MonotonicClock};
 use crate::app::controller::Controller;
 use crate::app::indexer::{BUSY_POLL, Indexer};
 use crate::app::jobs::ThreadSpawner;
-use crate::domain::index::{EntryId, MAX_NAME_BYTES};
+use crate::app::notes::Notes;
+use crate::domain::index::{EntryId, NAMES_BUDGET};
 use crate::domain::layout::Layout;
 use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
@@ -54,22 +55,31 @@ enum Startup {
     Shown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Concern {
+    Fonts,
+    Layout,
+    Shell,
+    Tray,
+}
+
 pub(crate) struct Platform {
+    clock: Arc<dyn Clock>,
     desktop: Box<dyn Desktop>,
     tray: Option<Box<dyn Tray>>,
 }
 
 #[derive(Debug)]
 pub(crate) struct EverythingApp {
+    clock: Arc<dyn Clock>,
     controller: Controller,
     desktop: Box<dyn Desktop>,
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
     layout: Layout,
-    layout_problem: Option<String>,
     layout_store: LayoutStore,
-    notice: Option<String>,
+    notes: Notes<Concern>,
     query: String,
     saved_layout: Layout,
     startup: Startup,
@@ -88,11 +98,13 @@ impl EverythingApp {
             Start::Minimized => Startup::FirstFrame,
             Start::Hidden | Start::Normal => Startup::Shown,
         };
-        let (layout, layout_problem) = match layout_store.load() {
-            Ok(layout) => (layout, None),
-            Err(error) => (Layout::default(), Some(error.to_string())),
-        };
+        let mut notes = Notes::default();
+        let layout = layout_store.load().unwrap_or_else(|error| {
+            notes.put(Concern::Layout, error.to_string());
+            Layout::default()
+        });
         Self {
+            clock: platform.clock,
             controller,
             desktop: platform.desktop,
             dock: Dock::new(platform.tray, start != Start::Hidden),
@@ -100,9 +112,8 @@ impl EverythingApp {
             formatter,
             saved_layout: layout.clone(),
             layout,
-            layout_problem,
             layout_store,
-            notice: None,
+            notes,
             query: String::new(),
             startup,
             styled: false,
@@ -118,17 +129,18 @@ impl EverythingApp {
         let started = match action {
             RowAction::CopyNames => {
                 context.copy_text(lines(|entries, id| entries.name(id).to_owned()));
-                Ok(())
+                None
             }
             RowAction::CopyPaths => {
                 context.copy_text(lines(Snapshot::path));
-                Ok(())
+                None
             }
-            RowAction::Open(id) => self.desktop.open(Path::new(&snapshot.path(id))),
-            RowAction::Reveal(id) => self.desktop.reveal(Path::new(&snapshot.path(id))),
+            RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
+            RowAction::Reveal(id) => Some(self.desktop.reveal(Path::new(&snapshot.path(id)))),
         };
-        if let Err(error) = started {
-            self.notice = Some(format!("could not start Explorer: {error}"));
+        if let Some(outcome) = started {
+            let problem = outcome.err().map(|error| format!("could not start Explorer: {error}"));
+            self.notes.set(Concern::Shell, problem);
         }
     }
 
@@ -136,14 +148,15 @@ impl EverythingApp {
         if self.layout == self.saved_layout || context.input(|input| input.pointer.any_down()) {
             return;
         }
-        self.layout_problem =
-            self.layout_store.save(&self.layout).err().map(|error| error.to_string());
+        let problem = self.layout_store.save(&self.layout).err().map(|error| error.to_string());
+        self.notes.set(Concern::Layout, problem);
         self.saved_layout = self.layout.clone();
     }
 
     fn search_bar(&mut self, ui: &mut Ui) {
         if ui.button("Settings").clicked() {
-            self.draft = Some(Draft::new(self.controller.settings()));
+            let settings = self.controller.settings();
+            let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
         let idle = self.controller.indexer().scanned().is_none();
         if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
@@ -184,9 +197,8 @@ impl EverythingApp {
         if !unreadable.is_empty() {
             parts.push(format!("{} not readable", count(unreadable.len())));
         }
-        parts.extend(self.controller.message().map(clipped));
-        parts.extend(self.notice.as_deref().map(clipped));
-        parts.extend(self.layout_problem.as_deref().map(clipped));
+        parts.extend(self.controller.notes().map(clipped));
+        parts.extend(self.notes.lines().map(clipped));
         let listed: Vec<&str> =
             unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
         let label = ui.label(parts.join(" | "));
@@ -195,23 +207,25 @@ impl EverythingApp {
         }
     }
 
-    fn with_notice(mut self, notice: Option<String>) -> Self {
-        self.notice = notice;
+    fn with_problems(mut self, fonts: Option<String>, tray: Option<String>) -> Self {
+        self.notes.set(Concern::Fonts, fonts);
+        self.notes.set(Concern::Tray, tray);
         self
     }
 }
 
 impl eframe::App for EverythingApp {
+    // The time comes from the clock: eframe runs only this logic for a minimized or hidden
+    // window, without a frame that would advance egui's own input time.
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
-        let now = Duration::try_from_secs_f64(ctx.input(|input| input.time)).unwrap_or_default();
-        let held = Popup::is_any_open(ctx);
-        let next = if held { Some(BUSY_POLL) } else { self.controller.poll(now) };
+        let close_to_tray = self.controller.settings().close_to_tray();
+        if let Some(outcome) = self.dock.follow(ctx, close_to_tray) {
+            self.notes.set(Concern::Tray, outcome.err());
+        }
+        let held = held(ctx, self.dock.hidden());
+        let next = if held { Some(BUSY_POLL) } else { self.controller.poll(self.clock.now()) };
         if let Some(wait) = next {
             ctx.request_repaint_after(wait);
-        }
-        let close_to_tray = self.controller.settings().close_to_tray();
-        if let Some(problem) = self.dock.follow(ctx, close_to_tray) {
-            self.notice = Some(problem);
         }
     }
 
@@ -306,17 +320,34 @@ pub(crate) fn launch(dir: &Path, start: Start) -> eframe::Result {
             let wake = waker(creation.egui_ctx.clone());
             let tray = SystemTray::start(APP_NAME, icon::rgba(), icon::SIDE, &wake);
             let tray_problem = tray.as_ref().err().cloned();
-            let platform =
-                Platform { desktop: Box::new(Explorer::new()), tray: tray.ok().map(boxed) };
+            let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
+            let platform = Platform {
+                clock: Arc::clone(&clock),
+                desktop: Box::new(Explorer::new()),
+                tray: tray.ok().map(boxed),
+            };
             let watcher = Box::new(NotifyWatcher::new(wake));
-            let indexer =
-                Indexer::new(cache, Box::new(ThreadSpawner::new()?), watcher, MAX_NAME_BYTES);
+            let spawner = Box::new(ThreadSpawner::new()?);
+            let indexer = Indexer::new(cache, spawner, watcher, clock, NAMES_BUDGET);
             let controller = Controller::new(store, indexer);
             let formatter = Formatter::system();
             let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
-            Ok(Box::new(app.with_notice(font_problem.or(tray_problem))))
+            Ok(Box::new(app.with_problems(font_problem, tray_problem)))
         }),
     )
+}
+
+// egui maps a press or release to the row that the frame before showed at that spot, so the list
+// holds still while a button is down and in the frame it is released, and while a menu is open.
+// A minimized or hidden window takes no clicks, its pointer state may be stale, and a menu left
+// open in it would hold the list until the window is shown again.
+fn held(ctx: &Context, hidden: bool) -> bool {
+    if hidden || ctx.input(|input| input.viewport().minimized == Some(true)) {
+        Popup::close_all(ctx);
+        return false;
+    }
+    let pointing = ctx.input(|input| input.pointer.any_down() || input.pointer.any_released());
+    pointing || Popup::is_any_open(ctx)
 }
 
 fn waker(ctx: Context) -> Wake {

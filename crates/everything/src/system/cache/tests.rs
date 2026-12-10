@@ -2,7 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::{CacheError, IndexCache};
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
+use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
+use crate::system::data_dir::{random_suffix, resolve};
+use crate::system::store::SettingsStore;
 use crate::test_support::{tree, write_file};
 
 const KEY: &str = "1\n7:C:\\Data\n0\n0";
@@ -10,7 +12,7 @@ const KEY: &str = "1\n7:C:\\Data\n0\n0";
 type Listing = Vec<(Option<u32>, String, Meta)>;
 
 fn sample() -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let root = builder.push(None, "C:\\Data", Meta::dir(1_700_000_000)).expect("fits");
     let docs = builder.push(Some(root), "Dokumente", Meta::dir(-5)).expect("fits");
     let name = "\u{dc}n\u{ef}c\u{f6}d\u{e9} \u{62a5}\u{544a}.txt";
@@ -21,9 +23,16 @@ fn sample() -> Index {
 }
 
 fn tiny() -> Index {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let root = builder.push(None, "R", Meta::dir(0)).expect("fits");
     let _child = builder.push(Some(root), "x", Meta::file(1, 2)).expect("fits");
+    builder.finish()
+}
+
+fn one_child(root: &str, child: &str, meta: Meta) -> Index {
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let parent = builder.push(None, root, meta).expect("fits");
+    let _child = builder.push(Some(parent), child, Meta::file(1, 2)).expect("fits");
     builder.finish()
 }
 
@@ -60,7 +69,7 @@ fn corrupted(path: &Path, offset: usize, bytes: &[u8]) {
 }
 
 fn damage(cache: &IndexCache) -> String {
-    loaded(cache, MAX_NAME_BYTES).expect_err("damaged").to_string()
+    loaded(cache, NAMES_BUDGET).expect_err("damaged").to_string()
 }
 
 #[test]
@@ -68,21 +77,21 @@ fn a_saved_index_loads_back_unchanged() {
     let index = sample();
     let unreadable = vec!["C:\\Data\\locked".to_owned(), "\u{5831}".to_owned()];
     let (_dir, cache, _path) = saved(&index, &unreadable);
-    assert_eq!(loaded(&cache, MAX_NAME_BYTES).expect("loads"), Some((listing(&index), unreadable)));
+    assert_eq!(loaded(&cache, NAMES_BUDGET).expect("loads"), Some((listing(&index), unreadable)));
     let empty = Index::empty();
     let (_other, nothing, _) = saved(&empty, &[]);
-    assert_eq!(loaded(&nothing, MAX_NAME_BYTES).expect("loads"), Some((Vec::new(), Vec::new())));
+    assert_eq!(loaded(&nothing, NAMES_BUDGET).expect("loads"), Some((Vec::new(), Vec::new())));
 }
 
 #[test]
 fn a_missing_file_another_key_or_another_version_loads_nothing() {
     let dir = tree(&[]);
     let missing = IndexCache::in_dir(dir.path());
-    assert_eq!(loaded(&missing, MAX_NAME_BYTES).expect("no file"), None);
+    assert_eq!(loaded(&missing, NAMES_BUDGET).expect("no file"), None);
     let (_dir, cache, path) = saved(&sample(), &[]);
-    assert_eq!(cache.load("0\n0\n0", MAX_NAME_BYTES).expect("other key").map(drop), None);
+    assert_eq!(cache.load("0\n0\n0", NAMES_BUDGET).expect("other key").map(drop), None);
     corrupted(&path, 16, &2_u32.to_le_bytes());
-    assert_eq!(loaded(&cache, MAX_NAME_BYTES).expect("other version"), None);
+    assert_eq!(loaded(&cache, NAMES_BUDGET).expect("other version"), None);
 }
 
 #[test]
@@ -119,6 +128,59 @@ fn corrupt_entries_are_reported_instead_of_trusted() {
     let (_dir, cache, _path) = saved(&tiny(), &[]);
     let message = loaded(&cache, 1).expect_err("names over the limit").to_string();
     assert!(message.contains("its names do not fit"), "{message}");
+}
+
+#[test]
+fn entries_with_impossible_names_or_inside_a_file_are_reported_as_damaged() {
+    let cases = [
+        ("R", "", Meta::dir(0), "an entry has an invalid name"),
+        ("R", "a\\b", Meta::dir(0), "an entry has an invalid name"),
+        ("R", "a/b", Meta::dir(0), "an entry has an invalid name"),
+        ("R", "a\0b", Meta::dir(0), "an entry has an invalid name"),
+        ("", "x", Meta::dir(0), "an entry has an invalid name"),
+        ("C:\\Data\0", "x", Meta::dir(0), "an entry has an invalid name"),
+        ("R", "x", Meta::file(0, 0), "an entry is inside a file"),
+    ];
+    for (root, child, meta, expected) in cases {
+        let (_dir, cache, path) = saved(&one_child(root, child, meta), &[]);
+        let message = damage(&cache);
+        assert!(message.contains(expected), "{root:?} {child:?}: {message}");
+        assert!(message.contains(&path.display().to_string()), "{message}");
+    }
+    let (_dir, cache, _path) = saved(&one_child("\\\\server\\share/docs", "x", Meta::dir(0)), &[]);
+    assert!(loaded(&cache, NAMES_BUDGET).expect("roots are full paths").is_some());
+}
+
+#[test]
+fn an_index_saved_after_its_data_folder_was_deleted_makes_the_folder_again_with_its_marker() {
+    let appdata = tree(&[]);
+    let dir = resolve(appdata.path(), &mut random_suffix).expect("resolves");
+    fs::remove_dir_all(&dir).expect("the user deletes it");
+    IndexCache::in_dir(&dir).save(KEY, &tiny(), &[]).expect("saves");
+    assert_eq!(resolve(appdata.path(), &mut random_suffix).expect("found again"), dir);
+}
+
+#[test]
+fn an_index_written_by_version_0_2_0_loads_unchanged() {
+    let dir = tree(&[]);
+    let settings = include_bytes!("../store/fixtures/settings-0.2.0.toml");
+    write_file(&dir.path().join("settings.toml"), settings);
+    write_file(&dir.path().join("index.bin"), include_bytes!("fixtures/index-0.2.0.bin"));
+    let key = SettingsStore::in_dir(dir.path()).load().expect("loads").scan_key();
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let data = builder.push(None, "D:\\Data", Meta::dir(1_700_000_000)).expect("fits");
+    let docs = builder.push(Some(data), "docs", Meta::dir(1_700_000_100)).expect("fits");
+    let _report =
+        builder.push(Some(docs), "report.txt", Meta::file(1234, 1_700_000_200)).expect("fits");
+    let name = "\u{dc}bersicht \u{62a5}\u{544a}.md";
+    let _unicode = builder.push(Some(docs), name, Meta::file(0, -5)).expect("fits");
+    let archive = builder.push(None, "E:\\Archive", Meta::dir(1_600_000_000)).expect("fits");
+    let _zip =
+        builder.push(Some(archive), "old.zip", Meta::file(u64::MAX, i64::MAX)).expect("fits");
+    let report = IndexCache::in_dir(dir.path()).load(&key, NAMES_BUDGET).expect("loads");
+    let (index, unreadable) = report.expect("made for these settings").into_parts();
+    assert_eq!(listing(&index), listing(&builder.finish()));
+    assert_eq!(unreadable, ["D:\\Data\\locked"]);
 }
 
 #[test]

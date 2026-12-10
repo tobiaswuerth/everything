@@ -1,24 +1,31 @@
 use core::error::Error;
-use core::fmt;
-use std::fs;
+use core::{fmt, str};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::atomic;
+use super::{atomic, data_dir};
 use crate::domain::layout::Layout;
 use crate::domain::settings::Settings;
 
 #[cfg(test)]
 mod tests;
 
+const DELETE: u32 = 0x0001_0000;
+const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
 const LAYOUT_FILE: &str = "layout.toml";
+const LOCK_FILE: &str = "settings.lock";
 const SETTINGS_FILE: &str = "settings.toml";
+const SHARING_VIOLATION: i32 = 32;
 
 #[derive(Debug)]
 pub(crate) enum StoreError {
+    Busy { path: PathBuf },
     Changed { current: Settings, path: PathBuf },
     Io { path: PathBuf, source: io::Error },
     Parse { path: PathBuf, message: String },
@@ -27,6 +34,13 @@ pub(crate) enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Busy { path } => {
+                write!(
+                    formatter,
+                    "{} is being saved by another instance; try again",
+                    path.display()
+                )
+            }
             Self::Changed { current: _, path } => write!(
                 formatter,
                 "{} was changed by another program, so nothing was saved",
@@ -49,12 +63,13 @@ impl Error for StoreError {}
 
 #[derive(Clone, Debug)]
 struct TomlFile {
+    dir: PathBuf,
     path: PathBuf,
 }
 
 impl TomlFile {
     fn in_dir(dir: &Path, name: &str) -> Self {
-        Self { path: dir.join(name) }
+        Self { dir: dir.to_path_buf(), path: dir.join(name) }
     }
 
     fn io_error(&self, source: io::Error) -> StoreError {
@@ -65,15 +80,18 @@ impl TomlFile {
     where
         T: DeserializeOwned + Default,
     {
-        let text = match fs::read_to_string(&self.path) {
-            Ok(text) => text,
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
             Err(source) => return Err(self.io_error(source)),
         };
-        toml::from_str(&text).map_err(|error| StoreError::Parse {
-            path: self.path.clone(),
-            message: error.to_string(),
-        })
+        let text = str::from_utf8(&bytes)
+            .map_err(|_not_text| self.parse_error("it is not UTF-8 text; save it as UTF-8"))?;
+        toml::from_str(text).map_err(|error| self.parse_error(&error.to_string()))
+    }
+
+    fn parse_error(&self, message: &str) -> StoreError {
+        StoreError::Parse { path: self.path.clone(), message: message.to_owned() }
     }
 
     fn write<T>(&self, value: &T) -> Result<(), StoreError>
@@ -88,6 +106,7 @@ impl TomlFile {
         T: Serialize,
     {
         let text = toml::to_string(value).map_err(io::Error::other)?;
+        data_dir::ensure(&self.dir)?;
         atomic::replace(&self.path, |writer| writer.write_all(text.as_bytes()))
     }
 }
@@ -106,7 +125,32 @@ impl SettingsStore {
         self.file.load()
     }
 
+    // Held from the comparison to the write, so that of two instances saving at once one is told
+    // the file changed instead of both writing. The file goes when the save ends, even when the
+    // process is killed.
+    fn locked(&self) -> Result<File, StoreError> {
+        let lock = self.file.dir.join(LOCK_FILE);
+        let opened = data_dir::ensure(&self.file.dir).and_then(|()| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .access_mode(GENERIC_WRITE | DELETE)
+                .share_mode(0)
+                .custom_flags(DELETE_ON_CLOSE)
+                .open(&lock)
+        });
+        opened.map_err(|source| {
+            if source.raw_os_error() == Some(SHARING_VIOLATION) {
+                StoreError::Busy { path: self.file.path.clone() }
+            } else {
+                StoreError::Io { path: lock, source }
+            }
+        })
+    }
+
     pub(crate) fn save(&self, expected: &Settings, settings: &Settings) -> Result<(), StoreError> {
+        let _held = self.locked()?;
         let current: Settings = self.file.load()?;
         if current != *expected {
             return Err(StoreError::Changed { current, path: self.file.path.clone() });

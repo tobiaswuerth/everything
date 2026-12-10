@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Changed
+
+- The release `everything.exe` links the C runtime statically, so it starts on a Windows without the Visual C++ redistributable.
+- Exclude lists hold at most 10'000 patterns of up to 1'000 characters, 100'000 characters in all, so saving a huge list can no longer freeze the window; a list too complex to search together is refused in a few words instead of a message that repeats every pattern.
+- The index uses up to half as much memory after a scan or after live changes are merged into it, and typing with live changes, sorting by path and path searches over new folders do much less work.
+
+### Fixed
+
+- Live updates, relists and rescans keep running while the window is minimized or hidden in the tray.
+- A live update is paced by its own duration: a Rescan clicked during one, or a menu left open when it ends, no longer pauses live updates for minutes.
+- The status bar shows every current problem until whatever reported it knows it is over: a successful rescan clears "the scan stopped unexpectedly", every folder that cannot be watched is listed, and saving the theme or an Explorer failure no longer hides other problems.
+- A click acts on the row under the pointer even when a live update changes the list at that moment; a double-click whose rows changed between its clicks selects instead of opening.
+- Hiding the window to the tray or minimizing it closes an open menu, which kept the list from updating.
+- A burst of file changes wakes the window once instead of once per change.
+- A folder that becomes readable again or is deleted is no longer counted as not readable after its next live update, and a changed folder whose details cannot be read is reported instead of silently keeping its old contents.
+- A live update that cannot start is followed by a full rescan, retried until it starts; more than 100'000 folders waiting for a live update are replaced by one full rescan.
+- Clicking Settings while the dialog is open keeps its unsaved edits.
+- Names whose letters Windows treats as equal, such as final and medial sigma (ς, σ) or long s (ſ, s), match each other in searches and sort together.
+- Two instances sharing a data folder no longer delete each other's half-written files; only temporary files untouched for an hour are cleaned up.
+- Two instances saving their settings at the same moment no longer both succeed with one save lost: the second is told the file changed or is being saved.
+- A data folder deleted while everything runs is made again with its marker on the next save, so the next start finds it.
+- Without a usable `WINDIR`, Explorer actions and fonts report what to set instead of starting an `explorer.exe` from the program's folder or loading no fonts.
+- An `index.bin` with impossible names or entries inside a file is treated as damaged and replaced by the next scan; a `settings.toml` that is not UTF-8 is reported as invalid, with the hint to save it as UTF-8.
+- Live updates no longer miss changes inside a watched folder that is itself reached through an 8.3 short name.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed
@@ -50,6 +77,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.3.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.3.0
 [0.2.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.1
 [0.2.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.0
 [0.1.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.1.0

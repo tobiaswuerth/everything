@@ -1,7 +1,7 @@
 use alloc::sync::Arc;
 
-use super::{Locator, Snapshot, children, folder, named};
-use crate::domain::index::{EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta};
+use super::{Locator, Snapshot, children, folder, folders_named, named};
+use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::merge::{Fresh, Kind, Relisted, updated};
 use crate::domain::order::Catalog;
 use crate::test_support::index_of;
@@ -27,7 +27,7 @@ fn locate(snapshot: &Snapshot, path: &str) -> Option<EntryId> {
 }
 
 fn snapshot_of(index: Index) -> Snapshot {
-    Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES)
+    Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET)
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn locating_finds_the_deepest_indexed_folder_on_a_path() {
 
 #[test]
 fn roots_with_several_parts_overlapping_names_or_a_final_separator_are_told_apart() {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let short = builder.push(None, "D:\\data", Meta::dir(0)).expect("fits");
     let long = builder.push(None, "D:\\data2", Meta::dir(0)).expect("fits");
     let inner = builder.push(Some(long), "x", Meta::dir(0)).expect("fits");
@@ -98,9 +98,14 @@ fn locating_many_paths_in_one_batch_lists_each_folder_once() {
     rows.extend(names.iter().map(|name| (name.as_str(), Meta::dir(0))));
     let index = index_of(&rows);
     let snapshot = snapshot_of(index.clone());
-    let mut locator = Locator::new(&snapshot);
+    let mut listed = 0_usize;
+    let mut locator = Locator::listing(&snapshot, |listing, folder| {
+        listed = listed.saturating_add(1);
+        folders_named(listing, folder)
+    });
     for name in &names {
         assert_eq!(locator.locate(name), Some(id(&index, name)));
     }
-    assert_eq!(locator.listed(), 2, "the root and the big folder, each once");
+    drop(locator);
+    assert_eq!(listed, 2, "the root and the big folder, each once");
 }

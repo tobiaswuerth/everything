@@ -1,7 +1,9 @@
 mod arch;
+mod cycles;
 mod dupes;
 mod metrics;
 mod modules;
+mod tokens;
 
 use core::fmt;
 use std::fs;
@@ -67,6 +69,7 @@ pub(crate) fn check_sources(sources: &[Source]) -> Vec<Finding> {
         modules::check(source, &mut findings);
     }
     metrics::check_types(sources, &mut findings);
+    cycles::check(sources, &mut findings);
     dupes::check(sources, &mut findings);
     findings.sort();
     findings.dedup();

@@ -1,18 +1,35 @@
 use proc_macro2::Span;
 use syn::visit::{self, Visit};
-use syn::{ItemUse, Path, UseTree};
+use syn::{ExprMethodCall, ItemUse, Macro, Path, UseTree};
 
+use super::tokens::paths_in;
 use super::{Finding, Source};
-use crate::config::{CONTAINED, CRATE_ROOTS, IO_PATHS, LAYERED_ROOT, LAYERS, PURE_LAYER};
+use crate::config::{
+    CLOCK_METHODS, CLOCK_READS, CONTAINED, CRATE_ROOTS, IO_PATHS, LAYERED_ROOT, LAYERS, PURE_LAYER,
+};
 
 #[derive(Default)]
 struct PathVisitor {
+    clock_calls: Vec<(String, Span)>,
     paths: Vec<(String, Span)>,
 }
 
 impl Visit<'_> for PathVisitor {
+    fn visit_expr_method_call(&mut self, i: &ExprMethodCall) {
+        let method = i.method.to_string();
+        if i.args.is_empty() && CLOCK_METHODS.contains(&method.as_str()) {
+            self.clock_calls.push((method, i.method.span()));
+        }
+        visit::visit_expr_method_call(self, i);
+    }
+
     fn visit_item_use(&mut self, i: &ItemUse) {
         flatten(&i.tree, "", &mut self.paths);
+    }
+
+    fn visit_macro(&mut self, i: &Macro) {
+        paths_in(i.tokens.clone(), &[], &mut self.paths);
+        visit::visit_macro(self, i);
     }
 
     fn visit_path(&mut self, i: &Path) {
@@ -30,12 +47,36 @@ impl Visit<'_> for PathVisitor {
     }
 }
 
+pub(super) fn absolute<'path>(file: &'path str, path: &'path str) -> Option<Vec<&'path str>> {
+    let mut segments = path.split("::").peekable();
+    if segments.next_if_eq(&"crate").is_some() {
+        return Some(segments.collect());
+    }
+    let mut module = module_of(file)?;
+    if !segments.peek().is_some_and(|&first| first == "super" || first == "self") {
+        return None;
+    }
+    while let Some(step) = segments.next_if(|&step| step == "super" || step == "self") {
+        if step == "super" {
+            let _parent: &str = module.pop()?;
+        }
+    }
+    module.extend(segments);
+    Some(module)
+}
+
 pub(super) fn check(source: &Source, findings: &mut Vec<Finding>) {
-    let mut visitor = PathVisitor::default();
-    visitor.visit_file(&source.syntax);
+    let visitor = visit_source(source);
     let layer = layer_of(&source.path);
     for (path, span) in visitor.paths {
         if let Some(message) = violation(&source.path, layer, &path) {
+            findings.push(source.finding(span, message));
+        }
+    }
+    if layer == Some(PURE_LAYER) {
+        for (method, span) in visitor.clock_calls {
+            let message =
+                format!("the {PURE_LAYER} layer does no I/O, but reads the clock: {method}");
             findings.push(source.finding(span, message));
         }
     }
@@ -66,7 +107,7 @@ fn layer_of(file: &str) -> Option<&'static str> {
     LAYERS.iter().map(|&(name, _)| name).find(|&name| name == first)
 }
 
-fn module_of(file: &str) -> Option<Vec<&str>> {
+pub(super) fn module_of(file: &str) -> Option<Vec<&str>> {
     let rest = file.strip_prefix(LAYERED_ROOT)?.strip_prefix('/')?;
     if CRATE_ROOTS.contains(&rest) {
         return Some(Vec::new());
@@ -74,42 +115,47 @@ fn module_of(file: &str) -> Option<Vec<&str>> {
     Some(rest.trim_end_matches(".rs").split('/').collect())
 }
 
+fn reads_clock(path: &str) -> bool {
+    CLOCK_READS.iter().any(|&read| {
+        path == read || path.strip_suffix(read).is_some_and(|rest| rest.ends_with("::"))
+    })
+}
+
+pub(super) fn references(source: &Source) -> Vec<(String, Span)> {
+    visit_source(source).paths
+}
+
 fn starts_with(path: &str, prefix: &str) -> bool {
     path == prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with("::"))
 }
 
-fn target_of<'path>(file: &'path str, path: &'path str) -> Option<&'path str> {
-    let mut segments = path.split("::").peekable();
-    if segments.next_if_eq(&"crate").is_some() {
-        return segments.next();
-    }
-    let mut module = module_of(file)?;
-    let relative = segments.peek().is_some_and(|&first| first == "super" || first == "self");
-    while let Some(step) = segments.next_if(|&step| step == "super" || step == "self") {
-        if step == "super" {
-            let _parent: &str = module.pop()?;
-        }
-    }
-    relative.then(|| module.first().copied().or_else(|| segments.next()))?
+fn contained(file: &str, path: &str) -> Option<String> {
+    let first = path.split("::").next().unwrap_or_default();
+    let &(library, owner) = CONTAINED.iter().find(|&&(library, _)| library == first)?;
+    let inside =
+        file.strip_prefix(owner).is_some_and(|rest| rest == ".rs" || rest.starts_with('/'));
+    (!inside).then(|| format!("{library} may only be used in {owner}"))
 }
 
-fn violation(file: &str, layer: Option<&str>, path: &str) -> Option<String> {
-    let first = path.split("::").next().unwrap_or_default();
-    if let Some(&(library, owner)) = CONTAINED.iter().find(|&&(library, _)| library == first) {
-        let owned =
-            file.strip_prefix(owner).is_some_and(|rest| rest == ".rs" || rest.starts_with('/'));
-        if !owned {
-            return Some(format!("{library} may only be used in {owner}"));
-        }
-    }
-    let current = layer?;
-    if current == PURE_LAYER && IO_PATHS.iter().any(|&prefix| starts_with(path, prefix)) {
+fn layered(file: &str, current: &str, path: &str) -> Option<String> {
+    let io = IO_PATHS.iter().any(|&prefix| starts_with(path, prefix)) || reads_clock(path);
+    if current == PURE_LAYER && io {
         return Some(format!("the {current} layer does no I/O, but uses {path}"));
     }
-    let target = target_of(file, path)?;
+    let target = *absolute(file, path)?.first()?;
     let allowed =
         LAYERS.iter().find(|&&(name, _)| name == current).map_or(&[][..], |&(_, allowed)| allowed);
     let is_layer = LAYERS.iter().any(|&(name, _)| name == target);
     (is_layer && !allowed.contains(&target))
         .then(|| format!("the {current} layer must not depend on {target}"))
+}
+
+fn violation(file: &str, layer: Option<&str>, path: &str) -> Option<String> {
+    contained(file, path).or_else(|| layered(file, layer?, path))
+}
+
+fn visit_source(source: &Source) -> PathVisitor {
+    let mut visitor = PathVisitor::default();
+    visitor.visit_file(&source.syntax);
+    visitor
 }

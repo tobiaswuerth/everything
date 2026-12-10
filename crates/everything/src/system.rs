@@ -9,3 +9,4 @@ pub(crate) mod store;
 pub(crate) mod tray;
 pub(crate) mod wake;
 pub(crate) mod watch;
+mod windir;

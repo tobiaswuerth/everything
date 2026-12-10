@@ -1,8 +1,10 @@
+mod clock;
 mod fakes;
 mod files;
 mod indexes;
 mod model;
 
+pub(crate) use clock::FakeClock;
 pub(crate) use fakes::{
     FakeFeed, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
 };

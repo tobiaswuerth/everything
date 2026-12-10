@@ -4,12 +4,13 @@ use core::time::Duration;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use super::jobs::{self, Job, Plan, Relisting, Spawner, Update};
+use super::clock::Clock;
+use super::jobs::{self, Job, Listed, Plan, Relisting, Spawner, Update};
 use super::live::{Due, Live};
+use super::notes::Topic;
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::settings::Settings;
-use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
 use crate::system::roots::roots_or_drives;
 use crate::system::scan::Progress;
@@ -29,6 +30,7 @@ struct Running {
 #[derive(Debug)]
 pub(crate) struct Indexer {
     cache: IndexCache,
+    clock: Arc<dyn Clock>,
     live: Live,
     name_limit: u32,
     rules: ExcludeRules,
@@ -45,28 +47,20 @@ impl Indexer {
         if scanning && running.full && update.ends_scan() {
             self.live.scanned(now);
         }
-        if !running.full && matches!(update, Update::Failed(_)) {
-            self.live.lose();
+        match update {
+            Update::Changed { snapshot: _, renumbering: _, unreadable: _, took } => {
+                self.live.relisted(took);
+            }
+            Update::Problem(Topic::Live, _) => self.live.lose(),
+            Update::Found { snapshot: _, fresh: _, unreadable: _ }
+            | Update::Problem(_, _)
+            | Update::Started(_) => {}
         }
-        (scanning || !update.is_saved_index()).then_some(update)
+        (scanning || !update.about_saved_index()).then_some(update)
     }
 
     pub(crate) const fn busy(&self) -> bool {
         self.running.is_some()
-    }
-
-    fn follow(&mut self, roots: &[PathBuf]) -> Vec<String> {
-        match self.watcher.watch(roots) {
-            Ok(watching) => {
-                let (feed, problems) = watching.into_parts();
-                self.live.follow(feed, problems.is_empty());
-                problems
-            }
-            Err(problem) => {
-                self.live.unfollow();
-                vec![problem]
-            }
-        }
     }
 
     fn launch(
@@ -89,10 +83,11 @@ impl Indexer {
         cache: IndexCache,
         spawner: Box<dyn Spawner>,
         watcher: Box<dyn Watcher>,
+        clock: Arc<dyn Clock>,
         name_limit: u32,
     ) -> Self {
         let (live, rules) = (Live::default(), ExcludeRules::default());
-        Self { cache, live, name_limit, rules, running: None, spawner, watcher }
+        Self { cache, clock, live, name_limit, rules, running: None, spawner, watcher }
     }
 
     pub(crate) fn next(&mut self, now: Duration) -> Option<Update> {
@@ -102,7 +97,8 @@ impl Indexer {
                 Ok(update) => update,
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) if running.scanning => {
-                    Update::Failed(STOPPED.to_owned())
+                    let topic = if running.full { Topic::Scan } else { Topic::Live };
+                    Update::Problem(topic, STOPPED.to_owned())
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.running = None;
@@ -115,12 +111,13 @@ impl Indexer {
         }
     }
 
-    fn relist(&mut self, changes: Changes, snapshot: &Arc<Snapshot>) -> Result<(), String> {
+    fn relist(&mut self, changes: Changes, listed: &Listed) -> Result<(), String> {
         let (sender, updates) = mpsc::channel();
         let progress = Arc::new(Progress::default());
         let rules = self.rules.clone();
-        let relisting = Relisting::new(Arc::clone(snapshot), changes, self.name_limit, rules);
-        let job = jobs::relist(relisting, Arc::clone(&progress), sender);
+        let relisting = Relisting::new(listed.clone(), changes, self.name_limit, rules);
+        let clock = Arc::clone(&self.clock);
+        let job = jobs::relist(relisting, clock, Arc::clone(&progress), sender);
         self.launch(vec![job], false, progress, updates)
     }
 
@@ -142,9 +139,10 @@ impl Indexer {
         self.rules = rules.clone();
         let roots = roots_or_drives(settings.roots());
         let (sender, updates) = mpsc::channel();
-        for problem in self.follow(&roots) {
-            jobs::send(&sender, Update::Problem(problem));
-        }
+        jobs::send(
+            &sender,
+            Update::Started(followed(self.watcher.as_ref(), &mut self.live, &roots)),
+        );
         let key = settings.scan_key();
         let limit = self.name_limit;
         let loading =
@@ -164,18 +162,19 @@ impl Indexer {
         &mut self,
         now: Duration,
         settings: &Settings,
-        snapshot: &Arc<Snapshot>,
+        listed: &Listed,
     ) -> Result<Option<Duration>, String> {
         if self.busy() {
             self.live.wait(now, self.scanned().is_some());
             return Ok(Some(BUSY_POLL));
         }
-        match self.live.due(now, settings.rescan_interval()) {
-            Due::Idle => Ok(None),
-            Due::Wait(wait) => Ok(Some(wait)),
-            Due::Rescan => self.start(settings, false).map(|()| Some(BUSY_POLL)),
-            Due::Relist(changes) => self.relist(changes, snapshot).map(|()| Some(BUSY_POLL)),
-        }
+        let started = match self.live.due(now, settings.rescan_interval()) {
+            Due::Idle => return Ok(None),
+            Due::Wait(wait) => return Ok(Some(wait)),
+            Due::Rescan => self.start(settings, false),
+            Due::Relist(changes) => self.relist(changes, listed),
+        };
+        started.map(|()| Some(BUSY_POLL)).inspect_err(|_| self.live.refused(now))
     }
 }
 
@@ -183,6 +182,20 @@ impl Drop for Indexer {
     fn drop(&mut self) {
         if let Some(running) = self.running.as_ref() {
             running.progress.cancel();
+        }
+    }
+}
+
+fn followed(watcher: &dyn Watcher, live: &mut Live, roots: &[PathBuf]) -> Vec<String> {
+    match watcher.watch(roots) {
+        Ok(watching) => {
+            let (feed, problems) = watching.into_parts();
+            live.follow(feed, problems.is_empty());
+            problems
+        }
+        Err(problem) => {
+            live.unfollow();
+            vec![problem]
         }
     }
 }

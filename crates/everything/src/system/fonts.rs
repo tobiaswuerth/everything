@@ -1,7 +1,10 @@
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::Path;
+
+use super::windir;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +61,13 @@ pub(crate) fn load(dir: &Path) -> Fonts {
     fonts
 }
 
+fn fonts_in(windir: Option<OsString>) -> Fonts {
+    windir::folder(windir).map_or_else(
+        |problem| Fonts { files: Vec::new(), problems: vec![problem] },
+        |windows| load(&windows.join("Fonts")),
+    )
+}
+
 pub(crate) fn windows_fonts() -> Fonts {
-    env::var_os("WINDIR").map_or_else(Fonts::default, |dir| load(&Path::new(&dir).join("Fonts")))
+    fonts_in(env::var_os("WINDIR"))
 }

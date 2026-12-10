@@ -56,6 +56,23 @@ impl Direction {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum MetaKey {
+    Modified(i64),
+    Size { file: bool, size: u64 },
+    Unsorted,
+}
+
+// Compared field by field: the folded name, then the exact name, then the id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct NameKey<'names>(&'names str, &'names str, EntryId);
+
+impl<'names> NameKey<'names> {
+    pub(crate) const fn new(folded: &'names str, name: &'names str, id: EntryId) -> Self {
+        Self(folded, name, id)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Catalog {
     index: Index,
@@ -70,10 +87,9 @@ impl Catalog {
         match column {
             Column::Name => name_order(&self.index),
             Column::Path => path_order(&self.index, self.order(Column::Name), self.ranks()),
-            Column::Size => {
-                keyed_order(&self.index, self.ranks(), |meta| (!meta.is_dir(), meta.size()))
+            Column::Size | Column::Modified => {
+                keyed_order(&self.index, self.ranks(), |meta| meta_key(column, meta))
             }
-            Column::Modified => keyed_order(&self.index, self.ranks(), Meta::modified),
         }
     }
 
@@ -127,16 +143,18 @@ where
     sorted_by_key(index.ids().collect(), |id| (key(index.meta(id)), rank(ranks, id)))
 }
 
+pub(crate) const fn meta_key(column: Column, meta: Meta) -> MetaKey {
+    match column {
+        Column::Name | Column::Path => MetaKey::Unsorted,
+        Column::Size => MetaKey::Size { file: !meta.is_dir(), size: meta.size() },
+        Column::Modified => MetaKey::Modified(meta.modified()),
+    }
+}
+
 fn name_order(index: &Index) -> Vec<EntryId> {
     let names = index.names();
     let mut ids: Vec<EntryId> = index.ids().collect();
-    ids.par_sort_unstable_by(|&left, &right| {
-        names
-            .folded(left)
-            .cmp(names.folded(right))
-            .then_with(|| names.name(left).cmp(names.name(right)))
-            .then(left.cmp(&right))
-    });
+    ids.par_sort_unstable_by_key(|&id| NameKey::new(names.folded(id), names.name(id), id));
     ids
 }
 

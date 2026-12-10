@@ -1,7 +1,40 @@
 use proptest::prelude::*;
 
-use super::{BuildError, EntryId, Index, IndexBuilder, MAX_NAME_BYTES, Meta, fold};
-use crate::test_support::index_of;
+use super::{BuildError, EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, fold};
+use crate::test_support::{flat_index, index_of};
+
+fn capacities(index: &Index) -> [usize; 8] {
+    let names = &index.names;
+    [
+        index.dirs.capacity(),
+        index.modified.capacity(),
+        index.parents.capacity(),
+        index.sizes.capacity(),
+        names.folded.capacity(),
+        names.folded_starts.capacity(),
+        names.text.capacity(),
+        names.text_starts.capacity(),
+    ]
+}
+
+fn lengths(index: &Index) -> [usize; 8] {
+    let names = &index.names;
+    [
+        index.dirs.len(),
+        index.modified.len(),
+        index.parents.len(),
+        index.sizes.len(),
+        names.folded.len(),
+        names.folded_starts.len(),
+        names.text.len(),
+        names.text_starts.len(),
+    ]
+}
+
+fn files(count: u64) -> Index {
+    let names: Vec<String> = (0..count).map(|number| format!("file {number}.txt")).collect();
+    flat_index(names.iter().map(|name| (name.as_str(), Meta::file(1, 1))))
+}
 
 fn sample() -> Index {
     index_of(&[
@@ -66,7 +99,7 @@ fn folded_offsets_map_back_to_their_entry() {
 
 #[test]
 fn a_parent_must_exist_before_its_children() {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     assert_eq!(builder.push(Some(id(0)), "orphan", Meta::dir(0)), Err(BuildError::UnknownParent));
     let root = builder.push(None, "C:", Meta::dir(0)).expect("root fits");
     assert_eq!(builder.push(Some(root), "child", Meta::dir(0)), Ok(id(1)));
@@ -108,8 +141,17 @@ fn folding_lowercases_per_character_and_neutralises_nul() {
     assert_eq!(fold("a\0b"), "a\u{fffd}b");
 }
 
+#[test]
+fn folding_equates_letters_that_share_their_upper_case_letter() {
+    assert_eq!(fold("\u{3c2}"), "\u{3c3}", "final sigma");
+    assert_eq!(fold("\u{17f}"), "s", "long s");
+    assert_eq!(fold("\u{3d0}"), "\u{3b2}", "curled beta");
+    assert_eq!(fold("\u{df}"), "\u{df}", "sharp s has no single upper case letter");
+    assert_eq!(fold("\u{39f}\u{394}\u{39f}\u{3a3}"), fold("\u{3bf}\u{3b4}\u{3bf}\u{3c2}"));
+}
+
 fn chain(names: &[String]) -> (Index, Vec<String>) {
-    let mut builder = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let mut expected: Vec<String> = Vec::new();
     let mut parent: Option<EntryId> = None;
     for (position, name) in names.iter().enumerate() {
@@ -138,11 +180,11 @@ proptest! {
 
 #[test]
 fn a_copied_entry_keeps_its_names_and_takes_the_given_meta() {
-    let mut original = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut original = IndexBuilder::new(NAMES_BUDGET);
     let top = original.push(None, "Top", Meta::dir(0)).expect("fits");
     let child = original.push(Some(top), "Stra\u{df}e.TXT", Meta::file(5, 6)).expect("fits");
     let source = original.finish();
-    let mut copy = IndexBuilder::new(MAX_NAME_BYTES);
+    let mut copy = IndexBuilder::new(NAMES_BUDGET);
     let root = copy.push_copy(None, (&source, top), Meta::dir(1)).expect("fits");
     let copied = copy.push_copy(Some(root), (&source, child), Meta::file(7, 8)).expect("fits");
     let index = copy.finish();
@@ -154,4 +196,26 @@ fn a_copied_entry_keeps_its_names_and_takes_the_given_meta() {
     assert_eq!(small.push_copy(None, (&source, child), Meta::file(0, 0)), Err(BuildError::Full));
     assert_eq!(small.push(None, "ab", Meta::dir(0)), Ok(id(0)));
     assert_eq!(small.finish().names().folded_text(), "ab\0", "nothing of the failed copy is kept");
+}
+
+#[test]
+fn a_finished_index_holds_no_spare_room() {
+    let index = files(37);
+    assert_eq!(capacities(&index), lengths(&index));
+    assert_eq!(capacities(&Index::empty()), lengths(&Index::empty()));
+}
+
+#[test]
+fn room_reserved_like_several_indexes_takes_all_of_their_entries() {
+    let (first, second) = (files(37), files(21));
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    builder.reserve_like(&[&first, &second]);
+    let room = capacities(builder.index());
+    for source in [&first, &second] {
+        for id in source.ids() {
+            let _copied = builder.push_copy(None, (source, id), source.meta(id)).expect("fits");
+        }
+    }
+    assert_eq!(capacities(builder.index()), room, "no buffer had to grow");
+    assert_eq!(room, lengths(builder.index()), "and none has room to spare");
 }

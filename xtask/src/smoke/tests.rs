@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use super::run;
-use crate::test_support::FakeShell;
+use crate::test_support::{FakeShell, lingering, smoke_ready};
 
 fn smoke(shell: &mut FakeShell) -> (Result<(), String>, tempfile::TempDir) {
     let workspace = tempfile::tempdir().expect("temporary folder");
@@ -12,7 +12,7 @@ fn smoke(shell: &mut FakeShell) -> (Result<(), String>, tempfile::TempDir) {
 
 #[test]
 fn a_healthy_app_passes_every_check_and_closes_cleanly() {
-    let mut shell = FakeShell::smoke_ready();
+    let mut shell = smoke_ready();
     let (outcome, workspace) = smoke(&mut shell);
     assert_eq!(outcome, Ok(()));
     assert_eq!(
@@ -40,13 +40,10 @@ fn a_healthy_app_passes_every_check_and_closes_cleanly() {
 #[test]
 fn wrong_command_line_behaviour_fails_the_smoke() {
     let cases = [
+        (smoke_ready().output("smoke: --version", "everything 9\n"), "--version printed"),
+        (smoke_ready().output("smoke: --help", "nope"), "--help printed"),
         (
-            FakeShell::smoke_ready().output("smoke: --version", "everything 9\n"),
-            "--version printed",
-        ),
-        (FakeShell::smoke_ready().output("smoke: --help", "nope"), "--help printed"),
-        (
-            FakeShell::smoke_ready().output("smoke: --version", "x").failing("smoke: --version"),
+            smoke_ready().output("smoke: --version", "x").failing("smoke: --version"),
             "smoke: --version failed",
         ),
     ];
@@ -74,17 +71,17 @@ fn arguments_that_must_fail_but_succeed_fail_the_smoke() {
 fn window_failures_are_reported_and_the_app_is_stopped() {
     let cases = [
         (
-            FakeShell::smoke_ready().window(usize::MAX, None).early_exit(3),
+            smoke_ready().window(usize::MAX, None, Some(3_i32)),
             "exited with code 3 before showing a window",
         ),
-        (FakeShell::smoke_ready().window(usize::MAX, None), "did not close when asked"),
+        (smoke_ready().window(usize::MAX, None, None), "did not close when asked"),
         (
-            FakeShell::smoke_ready().window(usize::MAX, None).early_exit(0_i32),
+            smoke_ready().window(usize::MAX, None, Some(0_i32)),
             "exited with code 0 before showing a window",
         ),
-        (FakeShell::smoke_ready().window(0, Some(5_i32)), "closed with exit code 5"),
-        (FakeShell::smoke_ready().window(0, None), "did not close when asked"),
-        (FakeShell::smoke_ready().failing("smoke: window"), "smoke: window failed"),
+        (smoke_ready().window(0, Some(5_i32), None), "closed with exit code 5"),
+        (smoke_ready().window(0, None, None), "did not close when asked"),
+        (smoke_ready().failing("smoke: window"), "smoke: window failed"),
     ];
     for (mut shell, expected) in cases {
         let (outcome, _workspace) = smoke(&mut shell);
@@ -93,9 +90,16 @@ fn window_failures_are_reported_and_the_app_is_stopped() {
 }
 
 #[test]
+fn an_app_that_exits_after_its_window_is_gone_passes() {
+    let mut shell = lingering(smoke_ready().window(0, Some(0_i32), None));
+    let (outcome, _workspace) = smoke(&mut shell);
+    assert_eq!(outcome, Ok(()));
+}
+
+#[test]
 fn a_window_that_never_closes_is_asked_repeatedly_then_killed() {
     for close_after in [usize::MAX, 0] {
-        let mut shell = FakeShell::smoke_ready().window(close_after, None);
+        let mut shell = smoke_ready().window(close_after, None, None);
         let (_outcome, _workspace) = smoke(&mut shell);
         assert_eq!(shell.calls().last().map(String::as_str), Some("kill"));
         assert_eq!(shell.calls().iter().filter(|call| *call == "close").count(), 60);
@@ -107,7 +111,7 @@ fn an_unwritable_workspace_is_reported() {
     let workspace = tempfile::tempdir().expect("temporary folder");
     let blocked = workspace.path().join("file");
     drop(fs::File::create(&blocked).expect("create"));
-    let mut shell = FakeShell::smoke_ready();
+    let mut shell = smoke_ready();
     let outcome = run(&mut shell, Path::new("everything.exe"), &blocked, &|step| step);
     assert!(outcome.is_err_and(|error| error.starts_with("could not prepare the smoke fixture")));
 }

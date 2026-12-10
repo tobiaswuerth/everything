@@ -40,6 +40,19 @@ fn saving_an_excluded_name_rescans_and_survives_a_restart() {
 }
 
 #[test]
+fn clicking_settings_again_keeps_the_edits_of_the_open_dialog() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    replace_excluded_names(&mut harness, "music");
+    harness.get_by_role_and_label(Role::Button, "Settings").click();
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert!(!visible(&harness, "song.mp3"), "the edit was saved");
+}
+
+#[test]
 fn a_long_exclusion_list_keeps_save_within_reach() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);

@@ -1,31 +1,35 @@
 use alloc::sync::Arc;
-use core::cmp::Ordering;
+use core::cell::Cell;
 
 use proptest::prelude::*;
 
-use super::{compare, sorted};
-use crate::domain::index::{EntryId, MAX_NAME_BYTES, Meta};
+use super::{Rows, merged, sort_key, sorted};
+use crate::domain::index::{EntryId, Meta, NAMES_BUDGET};
 use crate::domain::merge::{MergeError, Renumbering, compacted, purged, updated};
 use crate::domain::order::{Catalog, Column, Direction};
 use crate::domain::search::Query;
 use crate::domain::snapshot::Snapshot;
-use crate::test_support::{Step, build, changed, index_of, initial, relists, root};
+use crate::test_support::{Step, build, changed, flat_index, index_of, initial, relists, root};
 
-const QUERIES: [&str; 5] = ["", "a", "e b", "r\\c", "inner"];
+const QUERIES: [&str; 6] = ["", "a", "\u{3c3}", "b a", "r\\b", "inner"];
+
+// Names that differ only in case or in the form of a letter fold alike, so their order rests on
+// the exact name.
+const NAMES: &str = "[aAbB\u{e4}\u{c4}\u{3c2}\u{3c3}]{1,2}";
 
 fn rounds() -> impl Strategy<Value = Vec<Vec<Step>>> {
-    let step = (0..4_u8, 0..50_usize, "[a-e]{1,2}", 0..9_u64);
+    let step = (0..4_u8, 0..50_usize, NAMES, 0..9_u64);
     prop::collection::vec(prop::collection::vec(step, 0..6), 1..4)
 }
 
 fn rows(snapshot: &Snapshot, text: &str, column: Column, direction: Direction) -> Vec<EntryId> {
-    sorted(snapshot, &Query::parse(text).matching(snapshot), column, direction)
+    sorted(snapshot, &Query::parse(text).matching(snapshot), column, direction).to_vec()
 }
 
 proptest! {
     #[test]
     fn rows_over_a_delta_equal_rows_over_the_merged_index(
-        names in prop::collection::vec("[a-d]{1,2}", 1..12),
+        names in prop::collection::vec(NAMES, 1..12),
         rounds in rounds()
     ) {
         // One worker: each case runs many tiny parallel steps, and handing each of them to a pool
@@ -41,13 +45,13 @@ fn failed(error: MergeError) -> TestCaseError {
 
 fn merged_rows_agree(names: &[String], rounds: &[Vec<Step>]) -> Result<(), TestCaseError> {
     let mut model = initial(names);
-    let mut live = Snapshot::new(Arc::new(Catalog::new(build(&model, &root()).0)), MAX_NAME_BYTES);
+    let mut live = Snapshot::new(Arc::new(Catalog::new(build(&model, &root()).0)), NAMES_BUDGET);
     for round in rounds {
         let (folders, _gone) = changed(&mut model, round);
         live = updated(&live, relists(&live, &model, &folders)).map_err(failed)?;
     }
-    let (index, renumbering) = compacted(&live, MAX_NAME_BYTES).map_err(failed)?;
-    let merged = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
+    let (index, renumbering) = compacted(&live, NAMES_BUDGET).map_err(failed)?;
+    let merged = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
     let (clean, moves) = purged(live.clone()).map_err(failed)?;
     prop_assert_eq!(clean.delta().sizes(), (live.delta().sizes().0, 0), "nothing dead is kept");
     agree(&live, &clean, &moves)?;
@@ -75,11 +79,65 @@ fn agree(
 }
 
 #[test]
+fn merging_computes_a_key_once_per_extra_row_and_once_per_probe_of_the_rows() {
+    let main: Vec<EntryId> = (0..500).map(|number| EntryId::from_raw(number * 2)).collect();
+    let extra: Vec<EntryId> =
+        (0..100).rev().map(|number| EntryId::from_raw(number * 9 + 1)).collect();
+    let keys = Cell::new(0_u32);
+    let rows = merged(main.clone(), &extra, |id| {
+        keys.set(keys.get() + 1);
+        id.raw()
+    });
+    let mut expected = [main.as_slice(), &extra].concat();
+    expected.sort_unstable();
+    assert_eq!(rows, expected);
+    let probes = main.len().bit_width() + 1;
+    assert!(keys.get() <= 100 * (1 + probes), "{} keys", keys.get());
+}
+
+#[test]
+fn merging_places_the_extra_rows_into_the_buffer_of_the_main_rows() {
+    let mut main = Vec::with_capacity(5);
+    main.extend([0, 2, 4].map(EntryId::from_raw));
+    let buffer = main.as_ptr();
+    let rows = merged(main, &[EntryId::from_raw(3), EntryId::from_raw(1)], EntryId::raw);
+    assert_eq!(rows, [0, 1, 2, 3, 4].map(EntryId::from_raw));
+    assert_eq!(rows.as_ptr(), buffer, "not copied");
+}
+
+#[test]
+fn rows_merged_with_live_changes_take_no_more_room_than_they_hold() {
+    let names: Vec<String> = (0..100_u32).map(|number| format!("a{number}")).collect();
+    let index = flat_index(names.iter().map(|name| (name.as_str(), Meta::file(1, 1))));
+    let mut snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
+    let root = EntryId::from_raw(0);
+    let _added = snapshot.delta_mut().added_mut().add(root, "a new", Meta::file(1, 1));
+    let matches = Query::parse("a").matching(&snapshot);
+    let Rows::Listed(rows) = sorted(&snapshot, &matches, Column::Name, Direction::Ascending) else {
+        panic!("rows merged with live changes are listed");
+    };
+    assert_eq!((rows.len(), rows.capacity()), (101, 101));
+}
+
+#[test]
+fn an_empty_query_without_live_changes_shows_the_sort_order_without_copying_it() {
+    let index =
+        index_of(&[("R", Meta::dir(0)), ("R\\b", Meta::file(1, 2)), ("R\\a", Meta::dir(3))]);
+    let snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
+    let matches = Query::parse("").matching(&snapshot);
+    for column in Column::ALL {
+        let rows = sorted(&snapshot, &matches, column, Direction::Ascending);
+        assert_eq!(rows.as_ptr(), snapshot.main().order(column).as_ptr(), "{column:?}");
+    }
+}
+
+#[test]
 fn in_path_order_roots_come_first_by_name_and_folders_before_their_contents() {
     let index = index_of(&[("B", Meta::dir(0)), ("B\\inner", Meta::dir(0)), ("A", Meta::dir(0))]);
-    let snapshot = Snapshot::new(Arc::new(Catalog::new(index)), MAX_NAME_BYTES);
-    let (second, inner, first) = (EntryId::from_raw(0), EntryId::from_raw(1), EntryId::from_raw(2));
-    assert_eq!(compare(&snapshot, Column::Path, first, second), Ordering::Less, "roots by name");
-    assert_eq!(compare(&snapshot, Column::Path, inner, first), Ordering::Greater, "roots first");
-    assert_eq!(compare(&snapshot, Column::Path, first, inner), Ordering::Less);
+    let snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
+    let key = |raw| sort_key(&snapshot, Column::Path, EntryId::from_raw(raw));
+    let (second, inner, first) = (key(0), key(1), key(2));
+    assert!(first < second, "roots by name");
+    assert!(inner > first, "roots first");
+    assert!(first < inner);
 }

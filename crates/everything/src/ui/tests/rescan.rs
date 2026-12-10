@@ -6,10 +6,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::{
-    EverythingApp, fixture, open, open_watched, open_with, prepare, settle, store, visible,
+    EverythingApp, elapse, fixture, open, open_watched, open_with, prepare, settle, store, visible,
 };
 use crate::domain::settings::{Settings, SettingsDraft};
-use crate::test_support::{FakeWatcher, HeldSpawner, write_file};
+use crate::test_support::{FakeClock, FakeWatcher, HeldSpawner, write_file};
 
 const FIFTY_SECONDS: usize = 200;
 const FIFTEEN_SECONDS: usize = 60;
@@ -49,8 +49,9 @@ fn without_live_updates_rescans_follow_the_interval_from_settings() {
     store(dir.path()).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
     let spawner = HeldSpawner::default();
     let refusing = FakeWatcher::refusing("live updates are off: not supported here");
+    let clock = FakeClock::default();
     let mut harness =
-        open_watched(dir.path(), Box::new(spawner.clone()), &refusing, QUARTER_SECOND);
+        open_watched(dir.path(), Box::new(spawner.clone()), &refusing, &clock, QUARTER_SECOND);
     spawner.run_all();
     settle(&mut harness);
     harness.input_mut().focused = false;
@@ -58,9 +59,9 @@ fn without_live_updates_rescans_follow_the_interval_from_settings() {
     let wake =
         harness.output().viewport_output.get(&ViewportId::ROOT).map(|root| root.repaint_delay);
     assert!(wake.is_some_and(|delay| delay <= Duration::from_mins(1)), "{wake:?}");
-    harness.run_steps(FIFTY_SECONDS);
+    elapse(&mut harness, &clock, FIFTY_SECONDS, QUARTER_SECOND);
     assert_eq!(format!("{spawner:?}"), "HeldSpawner(0 jobs)");
-    harness.run_steps(FIFTEEN_SECONDS);
+    elapse(&mut harness, &clock, FIFTEEN_SECONDS, QUARTER_SECOND);
     assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)", "a minute after the last scan");
 }
 
