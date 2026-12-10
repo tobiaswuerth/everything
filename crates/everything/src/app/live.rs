@@ -50,7 +50,7 @@ impl Live {
 
     pub(crate) fn due(&mut self, now: Duration, interval: Option<Duration>) -> Due {
         self.collect(now);
-        let fallback = interval.filter(|_| !self.complete);
+        let fallback = interval.filter(|_| !self.follows_everything());
         let periodic =
             self.scanned.zip(fallback).map(|(scanned, every)| scanned.saturating_add(every));
         let lost = self.pending.was_lost().then_some(self.rescan_ready);
@@ -77,6 +77,11 @@ impl Live {
         self.unfollow();
         self.feed = Some(feed);
         self.complete = complete;
+    }
+
+    // Whether changes below every indexed folder are followed, which makes periodic rescans moot.
+    pub(crate) const fn follows_everything(&self) -> bool {
+        self.complete
     }
 
     pub(crate) fn lose(&mut self) {

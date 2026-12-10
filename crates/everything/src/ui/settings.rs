@@ -1,7 +1,7 @@
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{
-    self, Align, Align2, Context, DragValue, Grid, Layout as Flow, RichText, ScrollArea, TextEdit,
-    Ui, Vec2, vec2,
+    self, Align, Align2, Checkbox, Context, DragValue, Grid, Layout as Flow, RichText, ScrollArea,
+    TextEdit, Ui, Vec2, vec2,
 };
 
 use super::{clipped, theme};
@@ -59,14 +59,21 @@ fn field(grid: &mut Ui, label: &str, hint: &str, text: &mut String) {
     grid.end_row();
 }
 
-fn rescan_row(grid: &mut Ui, settings: &mut SettingsDraft) {
+// Rescans run only where live updates cannot follow a folder, so while they follow every folder
+// the setting is shown but cannot be changed.
+fn rescan_row(grid: &mut Ui, settings: &mut SettingsDraft, live: bool) {
     let label = grid.label("Rescan").id;
     drop(grid.horizontal(|row| {
-        drop(row.checkbox(settings.rescan_mut(), "every"));
-        let enabled = *settings.rescan_mut();
+        drop(row.add_enabled(!live, Checkbox::new(settings.rescan_mut(), "every")));
+        let enabled = !live && *settings.rescan_mut();
         let minutes = DragValue::new(settings.rescan_minutes_mut()).range(RESCAN_MINUTES);
         drop(row.add_enabled(enabled, minutes).labelled_by(label));
-        drop(row.label("minutes where live updates are unavailable"));
+        let note = if live {
+            "minutes, not needed: live updates follow every folder"
+        } else {
+            "minutes where live updates are unavailable"
+        };
+        drop(row.label(note));
     }));
     grid.end_row();
 }
@@ -91,6 +98,7 @@ fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
 }
 
 pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Controller) -> bool {
+    let live = controller.indexer().follows_everything();
     let mut action = None;
     let window = egui::Window::new("Settings")
         .collapsible(false)
@@ -108,7 +116,7 @@ pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Contro
                 field(grid, "Excluded names", names, draft.settings.exclude_names_mut());
                 let paths = "One glob per line, such as C:\\Windows";
                 field(grid, "Excluded paths", paths, draft.settings.exclude_paths_mut());
-                rescan_row(grid, &mut draft.settings);
+                rescan_row(grid, &mut draft.settings, live);
             },
         ));
         heading(ui, "Appearance");
