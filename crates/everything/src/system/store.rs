@@ -126,8 +126,16 @@ impl SettingsStore {
     // open it at any time, and a file deleted on close stays in the way while one has it open.
     fn locked(&self) -> Result<File, StoreError> {
         let lock = self.file.dir.join(LOCK_FILE);
+        // Reading is enough to lock the file, so a program reading it without letting others write
+        // it stands in no save's way.
         let opened = data_dir::ensure(&self.file.dir).and_then(|()| {
-            let file = OpenOptions::new().create(true).truncate(false).write(true).open(&lock)?;
+            let file = File::open(&lock).or_else(|error| {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error);
+                }
+                drop(OpenOptions::new().create(true).truncate(false).write(true).open(&lock)?);
+                File::open(&lock)
+            })?;
             file.try_lock().map_err(io::Error::from)?;
             Ok(file)
         });

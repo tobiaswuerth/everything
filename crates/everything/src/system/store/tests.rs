@@ -1,5 +1,6 @@
 use core::time::Duration;
 use std::fs;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::sync::Barrier;
 use std::thread;
@@ -10,6 +11,9 @@ use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};
 use crate::test_support::{tree, write_file};
+
+// A sharing mode as winnt.h defines it.
+const FILE_SHARE_READ: u32 = 1;
 
 fn custom() -> Settings {
     let mut draft = SettingsDraft::new(&Settings::default());
@@ -324,6 +328,13 @@ fn saves_succeed_while_another_program_has_the_lock_file_open() {
         .open(dir.path().join("settings.lock"))
         .expect("opened beside the app");
     store.save(&custom(), &Settings::default()).expect("saved while it is open");
-    store.save(&Settings::default(), &custom()).expect("saved again");
     drop(scanner);
+    // A reader that lets others read the file but not write it.
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(dir.path().join("settings.lock"))
+        .expect("opened for reading");
+    store.save(&Settings::default(), &custom()).expect("saved while it is read");
+    drop(reader);
 }
