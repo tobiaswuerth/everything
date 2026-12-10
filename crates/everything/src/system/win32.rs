@@ -8,6 +8,9 @@ mod dialog;
 mod drives;
 mod event;
 mod foreground;
+mod frame;
+#[cfg(test)]
+mod hidden;
 mod identity;
 mod listing;
 mod names;
@@ -20,6 +23,9 @@ pub(crate) use dialog::{Press, press};
 pub(crate) use drives::fixed_drives;
 pub(crate) use event::Event;
 pub(crate) use foreground::lend_foreground;
+pub(crate) use frame::dark_title_bar;
+#[cfg(test)]
+pub(crate) use hidden::HiddenWindow;
 pub(crate) use identity::identity;
 pub(crate) use listing::{Entry, list};
 pub(crate) use names::long_name;

@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 
 - A start without administrator rights no longer fails with "Access is denied" while everything runs as administrator; it asks whether to start a second app.
+- The title bar starts in the theme set in Settings instead of turning from the system's theme to it after the window appears, and what a frame does not cover, such as while the window is resized, shows the theme's background instead of black ([#15](https://github.com/tobiaswuerth/everything/issues/15)).
 
 ## [0.4.0] - 2026-12-10
 
