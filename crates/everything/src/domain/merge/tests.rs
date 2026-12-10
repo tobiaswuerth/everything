@@ -4,8 +4,8 @@ use alloc::sync::Arc;
 use proptest::prelude::*;
 
 use super::{
-    Fresh, Kind, MergeError, Relisted, Renumbering, compacted, live, needs_compaction, settled,
-    updated,
+    Fresh, Kind, MergeError, Relisted, Renumbering, compacted, live, needs_compaction, purged,
+    settled, updated,
 };
 use crate::domain::index::{BuildError, EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::domain::order::Catalog;
@@ -348,4 +348,50 @@ fn a_few_dead_entries_stay_until_there_are_enough_to_purge() {
             .expect("fits");
     assert!(renumbered.is_none());
     assert_eq!(next.delta().sizes(), (3, 100));
+}
+
+fn expected_unknown_parent<T>(result: Result<T, MergeError>) {
+    assert_eq!(result.err(), Some(MergeError::Build(BuildError::UnknownParent)));
+}
+
+#[test]
+fn an_entry_whose_folder_is_gone_cannot_be_compacted() {
+    let old = sample();
+    let mut snapshot = Snapshot::new(Arc::new(Catalog::new(old.clone())), NAMES_BUDGET);
+    snapshot.delta_mut().remove(id(&old, "R\\docs"));
+    expected_unknown_parent(compacted(&snapshot, NAMES_BUDGET));
+}
+
+#[test]
+fn an_added_entry_whose_folder_is_gone_cannot_be_purged() {
+    let old = sample();
+    let mut snapshot = Snapshot::new(Arc::new(Catalog::new(old.clone())), NAMES_BUDGET);
+    let top = id(&old, "R");
+    let folder = snapshot.delta_mut().added_mut().add(top, "dir", Meta::dir(1)).expect("fits");
+    let _file = snapshot.delta_mut().added_mut().add(folder, "in", Meta::file(1, 1)).expect("fits");
+    snapshot.delta_mut().remove(folder);
+    expected_unknown_parent(purged(snapshot));
+}
+
+#[test]
+fn a_delta_that_outgrew_its_share_cannot_be_merged_beyond_the_name_limit() {
+    let outgrown = relisted_docs(254);
+    assert_eq!(
+        settled(outgrown, 4).map(|(snapshot, _)| snapshot.delta().sizes()),
+        Err(MergeError::Build(BuildError::Full))
+    );
+}
+
+#[test]
+fn a_grafted_folder_beyond_the_name_limit_is_refused() {
+    let mut builder = IndexBuilder::new(14);
+    let top = builder.push(None, "\u{212a}\u{212a}\u{212a}\u{212a}", Meta::dir(0)).expect("fits");
+    let start = Snapshot::new(Arc::new(Catalog::new(builder.finish())), 14);
+    let subtree = index_of(&[("x", Meta::dir(0))]);
+    let long = Fresh::new("abcdefgh", Meta::dir(0), Kind::New(subtree));
+    assert_eq!(
+        updated(&start, vec![Relisted::new(top, Meta::dir(0), vec![long])])
+            .map(|next| next.delta().sizes().0),
+        Err(MergeError::Build(BuildError::Full))
+    );
 }

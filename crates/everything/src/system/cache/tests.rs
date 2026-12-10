@@ -1,7 +1,8 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-use super::{CacheError, IndexCache};
+use super::{CacheError, IndexCache, Problem, Reader, write_index};
 use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET};
 use crate::system::data_dir::{random_suffix, resolve};
 use crate::system::store::SettingsStore;
@@ -10,6 +11,23 @@ use crate::test_support::{tree, write_file};
 const KEY: &str = "1\n7:C:\\Data\n0\n0";
 
 type Listing = Vec<(Option<u32>, String, Meta)>;
+
+// Fails the write that has this number, and accepts every other.
+struct Failing {
+    fails: usize,
+    seen: usize,
+}
+
+impl Write for Failing {
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.seen = self.seen.saturating_add(1);
+        if self.seen == self.fails { Err(io::Error::other("full")) } else { Ok(buf.len()) }
+    }
+}
 
 fn sample() -> Index {
     let mut builder = IndexBuilder::new(NAMES_BUDGET);
@@ -194,4 +212,34 @@ fn a_cache_that_cannot_be_read_or_written_is_an_error() {
     assert!(error.to_string().starts_with("could not access "), "{error}");
     let left: Vec<_> = fs::read_dir(dir.path().join("appdata")).expect("listed").collect();
     assert_eq!(left.len(), 1, "no temporary file is left behind");
+}
+
+#[test]
+fn a_write_that_fails_at_any_step_is_an_error() {
+    let index = sample();
+    let unreadable = ["C:\\Data\\locked".to_owned()];
+    let mut whole = Failing { fails: 0, seen: 0 };
+    write_index(&mut whole, KEY, &index, &unreadable).expect("writes");
+    assert!(whole.seen > 20, "{}", whole.seen);
+    for number in 1..=whole.seen {
+        let mut output = Failing { fails: number, seen: 0 };
+        let outcome = write_index(&mut output, KEY, &index, &unreadable);
+        assert!(outcome.is_err(), "write {number} of {}", whole.seen);
+    }
+}
+
+fn lying(bytes: &[u8]) -> (tempfile::TempDir, Reader) {
+    let dir = tree(&[]);
+    let path = dir.path().join("short.bin");
+    write_file(&path, bytes);
+    let input = BufReader::new(File::open(&path).expect("opens"));
+    (dir, Reader { buffer: Vec::new(), input, remaining: u64::MAX })
+}
+
+#[test]
+fn a_file_that_ends_earlier_than_when_it_was_opened_is_an_io_error() {
+    let (_number, mut number) = lying(&[1, 2]);
+    assert!(matches!(number.u32(), Err(Problem::Io(_))));
+    let (_text, mut text) = lying(&[9, 0, 0, 0, b'a']);
+    assert!(matches!(text.text(), Err(Problem::Io(_))));
 }

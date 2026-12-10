@@ -180,9 +180,8 @@ impl Columns {
                 columns.push(ColumnLayout { column, visible: true, width: default_width(column) });
             }
         }
-        if !columns.iter().any(|entry| entry.visible)
-            && let Some(first) = columns.first_mut()
-        {
+        let none_visible = !columns.iter().any(|entry| entry.visible);
+        for first in columns.iter_mut().take(usize::from(none_visible)) {
             first.visible = true;
         }
         Self { columns }
@@ -195,9 +194,7 @@ impl Columns {
     }
 
     pub(crate) fn shift(&mut self, column: Column, side: Side) {
-        if let (Some(from), Some(to)) =
-            (position(&self.columns, column), neighbour(&self.columns, column, side))
-        {
+        if let Some((from, to)) = neighbour(&self.columns, column, side) {
             self.columns.swap(from, to);
         }
     }
@@ -207,9 +204,8 @@ impl Columns {
     }
 
     pub(crate) fn toggle(&mut self, column: Column) {
-        if self.can_hide(column)
-            && let Some(entry) = self.columns.iter_mut().find(|entry| entry.column == column)
-        {
+        let hideable = self.can_hide(column);
+        for entry in self.columns.iter_mut().filter(|entry| hideable && entry.column == column) {
             entry.visible = !entry.visible;
         }
     }
@@ -232,15 +228,20 @@ const fn default_width(column: Column) -> f32 {
     }
 }
 
-fn neighbour(columns: &[ColumnLayout], column: Column, side: Side) -> Option<usize> {
-    let at = position(columns, column)?;
-    let is_visible = |index: &usize| columns.get(*index).is_some_and(|entry| entry.visible);
+// The column and the nearest visible one on a side of it, as positions.
+fn neighbour(columns: &[ColumnLayout], column: Column, side: Side) -> Option<(usize, usize)> {
     match side {
-        Side::Left => (0..at).rev().find(is_visible),
-        Side::Right => (at.saturating_add(1)..columns.len()).find(is_visible),
+        Side::Left => beside(columns.iter().enumerate().rev(), column),
+        Side::Right => beside(columns.iter().enumerate(), column),
     }
 }
 
-fn position(columns: &[ColumnLayout], column: Column) -> Option<usize> {
-    columns.iter().position(|entry| entry.column == column)
+fn beside<'columns, I>(entries: I, column: Column) -> Option<(usize, usize)>
+where
+    I: Iterator<Item = (usize, &'columns ColumnLayout)>,
+{
+    let mut rest = entries.skip_while(|&(_, entry)| entry.column != column);
+    let from = rest.next().map(|(from, _)| from);
+    let to = rest.find(|&(_, entry)| entry.visible).map(|(to, _)| to);
+    from.zip(to)
 }

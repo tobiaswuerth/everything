@@ -1,5 +1,6 @@
 use alloc::sync::Arc;
 use core::time::Duration;
+use std::io;
 use std::sync::{Condvar, Mutex, PoisonError, mpsc};
 use std::thread;
 
@@ -54,4 +55,11 @@ fn parallel_work_of_the_window_runs_while_a_job_keeps_every_worker_busy() {
     *open.lock().unwrap_or_else(PoisonError::into_inner) = true;
     opened.notify_all();
     assert_eq!(total, 5_050);
+}
+
+#[test]
+fn a_pool_whose_threads_cannot_be_started_is_an_error() {
+    let error = ThreadSpawner::with_handler(|_thread| Err(io::Error::other("no threads left")))
+        .expect_err("no thread starts");
+    assert!(error.to_string().contains("no threads left"), "{error}");
 }

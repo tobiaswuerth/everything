@@ -6,7 +6,7 @@ use tray_icon::dpi::PhysicalPosition;
 use tray_icon::menu::{MenuEvent, MenuId};
 use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};
 
-use super::{TrayCommand, icon_handler, image, menu_handler};
+use super::{SystemTray, TrayCommand, icon_handler, image, menu_handler};
 use crate::system::wake::Wake;
 
 fn counting() -> (Wake, Arc<AtomicUsize>) {
@@ -75,4 +75,12 @@ fn a_command_for_an_app_that_has_gone_is_dropped() {
 fn icon_pixels_of_the_wrong_size_are_reported() {
     let error = image(vec![0; 3], 32).expect_err("three bytes are no 32 x 32 image");
     assert!(error.starts_with("could not create the tray icon: "), "{error}");
+}
+
+#[test]
+fn a_tray_icon_with_pixels_of_the_wrong_size_does_not_start() {
+    let (wake, _woken) = counting();
+    let error = SystemTray::start("everything test", vec![0; 3], 32, &wake).err();
+    let message = error.expect("three bytes are no 32 x 32 image");
+    assert!(message.starts_with("could not create the tray icon: "), "{message}");
 }

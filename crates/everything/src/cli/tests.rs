@@ -1,14 +1,27 @@
 use core::cell::RefCell;
 use core::error::Error;
 use core::iter;
+use core::time::Duration;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use super::{Outputs, run, summons};
+use super::{Outputs, run, settled, summons};
+use crate::system::instance::{self, Ask, Instance, Next};
 use crate::test_support::write_file;
 use crate::ui::Start;
+
+const SOON: Duration = Duration::from_millis(100);
+
+#[derive(Debug)]
+struct No;
+
+impl Ask for No {
+    fn ask(&self, _question: &str) -> bool {
+        false
+    }
+}
 
 struct Closed;
 
@@ -127,4 +140,36 @@ fn only_a_normal_second_start_asks_the_running_app_for_its_window() {
     assert!(summons(Start::Normal));
     assert!(!summons(Start::Minimized));
     assert!(!summons(Start::Hidden));
+}
+
+#[test]
+fn a_start_opens_the_window_with_the_claim_of_its_data_folder_and_a_quiet_one_leaves() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let opened = RefCell::new(Vec::new());
+    let open = |held: Option<Instance>| {
+        opened.borrow_mut().push(held.is_some());
+        Ok(())
+    };
+    settled(dir.path(), Start::Normal, &No, SOON, &open).expect("opens");
+    assert_eq!(*opened.borrow(), [true]);
+    let name = instance::name_for(dir.path()).expect("named");
+    let Next::Run(held) = instance::settle(&name, false, &No, SOON).expect("claimed") else {
+        panic!("the folder is free");
+    };
+    assert!(held.is_some());
+    settled(dir.path(), Start::Minimized, &No, SOON, &open).expect("leaves quietly");
+    assert_eq!(opened.borrow().len(), 1, "a second start opens nothing");
+}
+
+#[test]
+fn a_start_for_a_folder_that_cannot_be_checked_or_whose_app_is_silent_is_an_error() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let open = |_held: Option<Instance>| Ok(());
+    let missing = dir.path().join("missing");
+    let unchecked = settled(&missing, Start::Normal, &No, SOON, &open).expect_err("no such folder");
+    assert!(unchecked.to_string().starts_with("could not check for a running everything"));
+    let name = instance::name_for(dir.path()).expect("named");
+    let _running = instance::settle(&name, false, &No, SOON).expect("claimed");
+    let silent = settled(dir.path(), Start::Normal, &No, SOON, &open).expect_err("no answer");
+    assert!(silent.to_string().contains("does not answer"), "{silent}");
 }

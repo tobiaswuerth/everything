@@ -1,6 +1,7 @@
+use core::iter;
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::path::{Component, Path};
+use std::path::Path;
 
 use crate::domain::changes::Changes;
 use crate::domain::index::EntryId;
@@ -20,9 +21,9 @@ pub(crate) struct Scope<'relist> {
 }
 
 impl<'relist> Scope<'relist> {
-    fn covers(&self, located: &mut Located<'relist>, folder: &Path, entry: &Path) -> bool {
-        let Ok(rest) = entry.strip_prefix(folder) else { return false };
-        let Some(Component::Normal(child)) = rest.components().next() else { return true };
+    // `below` is the name of the entry's ancestor right inside the folder, none for the folder itself.
+    fn covers(&self, located: &mut Located<'relist>, folder: &Path, below: Option<&OsStr>) -> bool {
+        let Some(child) = below else { return true };
         let unchanged = folder_in(&mut located.before, self.before, folder, child).is_some()
             && folder_in(&mut located.after, self.after, folder, child).is_some()
             && !self.changes.arrived(&folder.join(child));
@@ -51,10 +52,11 @@ impl<'relist> Scope<'relist> {
             .iter()
             .filter(|entry| {
                 let path = Path::new(entry.as_str());
-                let covered = |folder: &Path| {
-                    relisted.contains(folder) && self.covers(&mut located, folder, path)
-                };
-                !path.ancestors().any(covered)
+                let inside = iter::once(None).chain(path.ancestors().map(Path::file_name));
+                let covered = path.ancestors().zip(inside).any(|(folder, below)| {
+                    relisted.contains(folder) && self.covers(&mut located, folder, below)
+                });
+                !covered
             })
             .cloned()
             .collect();

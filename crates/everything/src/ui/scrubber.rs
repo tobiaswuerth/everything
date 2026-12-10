@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use core::iter;
 
 use eframe::egui::{Align2, Area, Label, Order, Rect, RichText, Ui, vec2};
@@ -26,21 +27,31 @@ pub(super) fn show(ui: &Ui, track: Rect, rows: usize, label: &dyn Fn(usize) -> S
     let found = landmarks(rows, slots.len(), label);
     let id = ui.scope_id().with("scroll landmarks");
     let area = Area::new(id).order(Order::Foreground).interactable(false);
+    let mut labelled = slot_labels(found, slots.len(), rows);
     drop(area.fixed_pos(first.left_top()).show(ui.ctx(), |labels| {
         let fill = labels.visuals().panel_fill;
-        let mut used: Option<usize> = None;
-        for (row, text) in found {
-            // Each landmark comes from a later sample than the one before, so the slot after the
-            // last one used is never past its own.
-            let ideal = row.saturating_mul(slots.len()).div_euclid(rows.max(1));
-            let slot = used.map_or(ideal, |last| ideal.max(last.saturating_add(1)));
-            let Some(&place) = slots.get(slot) else { continue };
-            if text.is_empty() {
-                continue;
+        for (slot, place) in slots.into_iter().enumerate() {
+            if let Some(text) = labelled.remove(&slot) {
+                let shown = RichText::new(text).strong().background_color(fill);
+                drop(labels.put(place, Label::new(shown).truncate()));
             }
-            used = Some(slot);
-            let shown = RichText::new(text).strong().background_color(fill);
-            drop(labels.put(place, Label::new(shown).truncate()));
         }
     }));
+}
+
+// The slot of each landmark that has a text. Each landmark comes from a later sample than the one
+// before, so the slot after the last one used is never past its own.
+fn slot_labels(found: Vec<(usize, String)>, slots: usize, rows: usize) -> BTreeMap<usize, String> {
+    let mut labelled = BTreeMap::new();
+    let mut used: Option<usize> = None;
+    for (row, text) in found {
+        let ideal = row.saturating_mul(slots).div_euclid(rows.max(1));
+        let slot = used.map_or(ideal, |last| ideal.max(last.saturating_add(1)));
+        if text.is_empty() {
+            continue;
+        }
+        used = Some(slot);
+        let _none: Option<String> = labelled.insert(slot, text);
+    }
+    labelled
 }

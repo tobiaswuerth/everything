@@ -30,3 +30,23 @@ fn purging_refuses_a_live_entry_whose_added_folder_is_gone() {
     delta.remove(folder);
     assert_eq!(delta.purged().err(), Some(BuildError::UnknownParent));
 }
+
+#[test]
+fn ids_beyond_the_largest_a_u32_holds_are_refused() {
+    let mut delta = Delta::new(u32::MAX, 1_000);
+    let top = EntryId::from_raw(0);
+    assert_eq!(
+        delta.added_mut().add(top, "last", Meta::file(1, 1)),
+        Ok(EntryId::from_raw(u32::MAX))
+    );
+    assert_eq!(delta.added_mut().add(top, "past", Meta::file(1, 1)), Err(BuildError::Full));
+}
+
+#[test]
+fn only_added_entries_have_an_added_parent() {
+    let mut delta = Delta::new(10, 1_000);
+    let top = EntryId::from_raw(3);
+    let added = delta.added_mut().add(top, "new", Meta::file(1, 1)).expect("fits");
+    assert_eq!(delta.added().parent(added), Some(top));
+    assert_eq!(delta.added().parent(top), None, "an indexed entry's parent is the index's");
+}

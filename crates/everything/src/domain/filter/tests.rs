@@ -90,3 +90,10 @@ fn a_rule_also_matches_its_exact_text_even_where_it_reads_as_glob_syntax() {
     assert!(rules.excludes_name("d") && rules.excludes_path("D:\\Photos\\o"), "still globs");
     assert!(!rules.excludes_name("[draft] copy") && !rules.excludes_path("D:\\Photos\\[old]\\x"));
 }
+
+#[test]
+fn a_name_without_a_pattern_character_is_not_compared_with_the_literal_names() {
+    let rules = rules(&["[x]"], &[]).expect("valid");
+    assert!(rules.excludes_name("[X]"), "the literal name, in any case");
+    assert!(!rules.excludes_name("plain"));
+}

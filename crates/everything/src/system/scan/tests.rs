@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
-use super::{Progress, ScanError, ScanReport, meta_of, readable, root_name, scan, unix_seconds};
+use super::{
+    Child, Listing, Progress, Root, ScanError, ScanReport, assemble, meta_of, readable, root_name,
+    scan, unix_seconds,
+};
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::{BuildError, Meta, NAMES_BUDGET};
 use crate::system::win32;
@@ -247,4 +250,30 @@ fn a_folder_that_is_gone_or_no_folder_is_not_reported_unreadable() {
         assert!(readable(&unreadable, win32::list(&gone), &gone).is_none(), "{}", gone.display());
     }
     assert_eq!(*unreadable.lock().expect("not poisoned"), Vec::<String>::new());
+}
+
+#[test]
+fn a_folder_without_its_own_entry_keeps_the_date_its_parent_lists() {
+    let root = Root { key: 0, meta: Meta::dir(1), name: "R".to_owned() };
+    let child = |name: &str, dir_key, meta| Child { dir_key, meta, name: name.to_owned() };
+    let listings = vec![
+        Listing {
+            children: vec![child("sub", Some(1), Meta::dir(5)), child("f", None, Meta::file(3, 4))],
+            key: 0,
+            own: None,
+        },
+        Listing { children: Vec::new(), key: 1, own: None },
+    ];
+    let index = assemble(vec![root], listings, 2, NAMES_BUDGET).expect("assembles");
+    let found: Vec<(String, Meta)> =
+        index.ids().map(|id| (index.name(id).to_owned(), index.meta(id))).collect();
+    let expected = [("R", Meta::dir(1)), ("sub", Meta::dir(5)), ("f", Meta::file(3, 4))];
+    assert_eq!(found, expected.map(|(name, meta)| (name.to_owned(), meta)));
+}
+
+#[test]
+fn a_listing_of_a_folder_that_no_listing_names_is_refused() {
+    let orphan = Listing { children: Vec::new(), key: 7, own: None };
+    let outcome = assemble(Vec::new(), vec![orphan], 8, NAMES_BUDGET);
+    assert_eq!(outcome.err(), Some(ScanError::Build(BuildError::UnknownParent)));
 }

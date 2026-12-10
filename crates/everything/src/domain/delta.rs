@@ -171,9 +171,11 @@ impl Delta {
 fn copy_live(delta: &Delta, next: &mut Delta) -> Result<IdMap, BuildError> {
     let index = delta.added.index();
     let mut mapped = IdMap::new(index.len());
-    for local in index.ids().filter(|&local| !delta.is_gone(delta.added.unified(local))) {
-        let listed =
-            delta.added.parents.get(local.slot()).copied().ok_or(BuildError::UnknownParent)?;
+    let live = index
+        .ids()
+        .zip(delta.added.parents.iter().copied())
+        .filter(|&(local, _)| !delta.is_gone(delta.added.unified(local)));
+    for (local, listed) in live {
         let parent = match delta.added.local(listed) {
             None => listed,
             Some(above) => mapped.get(above).ok_or(BuildError::UnknownParent)?,

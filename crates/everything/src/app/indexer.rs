@@ -55,18 +55,22 @@ pub(crate) struct Indexer {
 }
 
 impl Indexer {
-    fn admit(&mut self, update: Update, now: Duration) -> Option<Update> {
-        let running = self.running.as_mut()?;
+    fn admit(
+        running: &mut Running,
+        live: &mut Live,
+        update: Update,
+        now: Duration,
+    ) -> Option<Update> {
         let scanning = running.scanning;
         running.scanning = scanning && !update.ends_scan();
         if scanning && running.full && update.ends_scan() {
-            self.live.scanned(now);
+            live.scanned(now);
         }
         match update {
             Update::Changed { snapshot: _, renumbering: _, unreadable: _, took } => {
-                self.live.relisted(took);
+                live.relisted(took);
             }
-            Update::Problem(Topic::Live, _) => self.live.lose(),
+            Update::Problem(Topic::Live, _) => live.lose(),
             Update::Found { snapshot: _, fresh: _, unreadable: _ }
             | Update::Problem(_, _)
             | Update::Started(_) => {}
@@ -108,7 +112,7 @@ impl Indexer {
                     return None;
                 }
             };
-            if let Some(shown) = self.admit(update, now) {
+            if let Some(shown) = Self::admit(running, &mut self.live, update, now) {
                 return Some(shown);
             }
         }

@@ -183,9 +183,9 @@ proptest! {
 fn a_tile_lands_on_its_row_or_else_on_the_first_row_inside_it() {
     let snapshot = drives();
     let rows = [id(8), id(6), id(4), id(2)];
-    assert_eq!(landing(&snapshot, &rows, id(4)), Some(2), "b is listed itself");
-    assert_eq!(landing(&snapshot, &rows, id(5)), Some(1), "deep holds z.bin");
-    assert_eq!(landing(&snapshot, &rows, id(0)), Some(1), "D: holds z.bin first");
+    assert_eq!(landing(&snapshot, &rows, id(4)), Some((2, id(4))), "b is listed itself");
+    assert_eq!(landing(&snapshot, &rows, id(5)), Some((1, id(6))), "deep holds z.bin");
+    assert_eq!(landing(&snapshot, &rows, id(0)), Some((1, id(6))), "D: holds z.bin first");
     assert_eq!(landing(&snapshot, &rows, id(3)), None, "y.txt is not listed");
     assert_eq!(landing(&snapshot, &[], id(0)), None);
 }

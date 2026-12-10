@@ -59,12 +59,13 @@ impl Error for StoreError {}
 #[derive(Clone, Debug)]
 struct TomlFile {
     dir: PathBuf,
+    name: &'static str,
     path: PathBuf,
 }
 
 impl TomlFile {
-    fn in_dir(dir: &Path, name: &str) -> Self {
-        Self { dir: dir.to_path_buf(), path: dir.join(name) }
+    fn in_dir(dir: &Path, name: &'static str) -> Self {
+        Self { dir: dir.to_path_buf(), name, path: dir.join(name) }
     }
 
     fn io_error(&self, source: io::Error) -> StoreError {
@@ -102,7 +103,7 @@ impl TomlFile {
     {
         let text = toml::to_string(value).map_err(io::Error::other)?;
         data_dir::ensure(&self.dir)?;
-        atomic::replace(&self.path, |writer| writer.write_all(text.as_bytes()))
+        atomic::replace(&self.dir, self.name, |writer| writer.write_all(text.as_bytes()))
     }
 }
 
