@@ -1,6 +1,4 @@
-// An explicit path, as the build script includes this file from another folder.
 #[cfg(test)]
-#[path = "resource/tests.rs"]
 mod tests;
 
 // Bits of a mask byte, leftmost pixel first.
@@ -17,7 +15,9 @@ const RT_ICON: u16 = 3;
 // pixel of the drawing repeated scale times across and down, and the group that lists them. The
 // linker takes the file as the resource compiler would have written it. Images are at most 256
 // pixels wide, the most an icon group can list.
-pub(crate) fn icon_resources(rgba: &[u8], side: u32, scales: &[u32]) -> Vec<u8> {
+#[inline]
+#[must_use]
+pub fn icon_resources(rgba: &[u8], side: u32, scales: &[u32]) -> Vec<u8> {
     let mut file = Vec::new();
     push_resource(&mut file, (0, 0), [0, 0], &[]);
     let mut group = Vec::new();

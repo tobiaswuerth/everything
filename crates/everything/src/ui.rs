@@ -1,6 +1,5 @@
 mod dock;
 mod format;
-mod icon;
 mod settings;
 mod table;
 mod theme;
@@ -11,6 +10,7 @@ use std::path::Path;
 use eframe::egui::{
     self, Button, CentralPanel, Context, Panel, Popup, TextEdit, Ui, ViewportCommand,
 };
+use everything_icon::drawing;
 
 use crate::app::clock::{Clock, MonotonicClock};
 use crate::app::controller::Controller;
@@ -311,9 +311,9 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Instance) -> eframe::Re
             .with_title(APP_NAME)
             .with_inner_size([960.0, 600.0])
             .with_icon(Arc::new(egui::IconData {
-                rgba: icon::rgba(),
-                width: icon::SIDE,
-                height: icon::SIDE,
+                rgba: drawing::rgba(),
+                width: drawing::SIDE,
+                height: drawing::SIDE,
             })),
         start,
     );
@@ -325,7 +325,7 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Instance) -> eframe::Re
             let (files, font_problem) = fonts::windows_fonts().into_parts();
             theme::install_fonts(&creation.egui_ctx, files);
             let wake = waker(creation.egui_ctx.clone());
-            let tray = SystemTray::start(APP_NAME, icon::rgba(), icon::SIDE, &wake);
+            let tray = SystemTray::start(APP_NAME, drawing::rgba(), drawing::SIDE, &wake);
             let summons = Listener::start(instance, wake.clone())?;
             let tray_problem = tray.as_ref().err().cloned();
             let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
