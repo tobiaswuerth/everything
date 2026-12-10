@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 
+- While live updates follow every indexed folder, Settings show the Rescan option as not needed, and it cannot be changed: rescans run only where live updates are unavailable ([#18](https://github.com/tobiaswuerth/everything/issues/18)).
 - Starting everything while it already runs for the data folder asks whether to start a second app; No, the default, brings the running window forward as before ([#24](https://github.com/tobiaswuerth/everything/issues/24)).
 
 ### Fixed
