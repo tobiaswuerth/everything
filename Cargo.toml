@@ -3,11 +3,11 @@ resolver = "3"
 members = ["crates/everything", "xtask"]
 
 [workspace.package]
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/tobiaswuerth/everything"
-version = "0.3.0"
+rust-version = "1.100"
 
 [profile.release]
 lto = "thin"

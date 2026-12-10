@@ -1,0 +1,13 @@
+{
+  "lineWidth": 100,
+  "markdown": {
+    "textWrap": "maintain"
+  },
+  "includes": ["**/*.{toml,md,yml,yaml}"],
+  "excludes": ["target", ".claude", "Cargo.lock"],
+  "plugins": [
+    "https://plugins.dprint.dev/toml-0.10.0.wasm@0a8af7f5fe70c7ec652d77198867b2a97a1e690d5f3697542c603610aa47d3b3",
+    "https://plugins.dprint.dev/markdown-0.29.1.wasm@870a1b5b4754eacefa8503a41e157ef586d4ed9ec008613a61cf74d87970f5da",
+    "https://plugins.dprint.dev/g-plane/pretty_yaml-v0.6.0.wasm@40a2fdda7040317eb1b23520f3a00769a5571eedb049c4ca9175c1b9eeba01ae"
+  ]
+}

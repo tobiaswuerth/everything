@@ -60,7 +60,14 @@ fn cargo(name: &str, args: &[&str]) -> Step {
 }
 
 fn checks(shell: &mut dyn Shell, root: &Path, out: &mut dyn Write) -> Result<(), String> {
-    run_all(shell, out, &[cargo("format", &["fmt", "--all", "--check"])])?;
+    run_all(
+        shell,
+        out,
+        &[
+            cargo("format", &["fmt", "--all", "--check"]),
+            Step::new("format other files", "dprint", &["check"]),
+        ],
+    )?;
     announce(out, "source checks")?;
     let findings = code::check(root)?;
     if !findings.is_empty() {

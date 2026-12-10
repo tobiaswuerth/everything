@@ -7,31 +7,31 @@ yanked = "deny"
 [licenses]
 confidence-threshold = 0.93
 allow = [
-    "0BSD",
-    "Apache-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "BSL-1.0",
-    # notify, the directory watcher for live updates (owner decision 2026-12-09).
-    "CC0-1.0",
-    "ISC",
-    "MIT",
-    "OFL-1.1",
-    "Ubuntu-font-1.0",
-    "Unicode-3.0",
-    "Unlicense",
-    "Zlib",
+  "0BSD",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  # notify, the directory watcher for live updates (owner decision 2026-12-09).
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
 ]
 
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
 skip = [
-    { crate = "hashbrown@0.16.1", reason = "indexmap and accesskit/wgpu need different majors; owner accepted on 2026-12-09" },
-    { crate = "miniz_oxide@0.8.9", reason = "png and flate2 need different majors; owner accepted on 2026-12-09" },
-    { crate = "rustc-hash@1.1.0", reason = "wgpu and type-map need different majors; owner accepted on 2026-12-09" },
-    { crate = "syn@2.0.119", reason = "serde_derive and the windows macros still use syn 2; owner accepted on 2026-12-09" },
-    { crate = "windows-sys@0.52.0", reason = "arboard and winit pin an older major; owner accepted on 2026-12-09" },
+  { crate = "hashbrown@0.16.1", reason = "indexmap and accesskit/wgpu need different majors; owner accepted on 2026-12-09" },
+  { crate = "miniz_oxide@0.8.9", reason = "png and flate2 need different majors; owner accepted on 2026-12-09" },
+  { crate = "rustc-hash@1.1.0", reason = "wgpu and type-map need different majors; owner accepted on 2026-12-09" },
+  { crate = "syn@2.0.119", reason = "serde_derive and the windows macros still use syn 2; owner accepted on 2026-12-09" },
+  { crate = "windows-sys@0.52.0", reason = "arboard and winit pin an older major; owner accepted on 2026-12-09" },
 ]
 
 [sources]

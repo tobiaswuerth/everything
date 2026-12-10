@@ -2,13 +2,13 @@
 
 ## Gate
 
-`cargo xtask gate` is the one gate command. It runs, in order: rustfmt, the source checks in `xtask/src/code` (module/function/type limits, duplicates with local names normalised, layer rules and module cycles, contained libraries), clippy with every lint group as errors, cargo-machete, cargo-deny (bans, licenses, sources), actionlint, zizmor, gitleaks over the tracked files (`git ls-files`, copied to `target/gate/secrets`), the test suite plus the GUI smoke under coverage (100% lines and functions), and finally the release build, which must not import a Visual C++ runtime DLL (the C runtime is linked statically, `.cargo/config.toml`), smoked from a clean folder.
+`cargo xtask gate` is the one gate command. It runs, in order: rustfmt, dprint (TOML, YAML and Markdown, configured in `dprint.json` with checksum-pinned plugins), the source checks in `xtask/src/code` (module/function/type limits, duplicates with local names normalised, layer rules and module cycles, contained libraries), clippy with every lint group as errors, cargo-machete, cargo-deny (bans, licenses, sources), actionlint, zizmor, gitleaks over the tracked files (`git ls-files`, copied to `target/gate/secrets`), the test suite plus the GUI smoke under coverage (100% lines and functions), and finally the release build, which must not import a Visual C++ runtime DLL (the C runtime is linked statically, `.cargo/config.toml`), smoked from a clean folder.
 
 Faster loops: `cargo xtask check` (format, source checks, clippy), `cargo xtask coverage`, `cargo xtask smoke`, or `cargo nextest run -E 'test(name)'`. `cargo xtask properties` runs the tests once with a fresh random proptest seed, which it prints; the release workflow runs it, and `PROPTEST_RNG_SEED=<seed>` reproduces a failure.
 
 Tests run through nextest only: its setup script (`.config/nextest.toml`, the experimental `setup-scripts` feature) points `APPDATA`, `LOCALAPPDATA`, `USERPROFILE` and `HOME` of every test below the file `Cargo.toml`, where nothing can be created, so a test that reaches the user's data folders through the environment fails. Tests take their folders from `tempfile`.
 
-Tools the gate needs (CI installs the same versions through `.github/actions/gate-tools`): cargo-nextest 0.9.152, cargo-llvm-cov 0.9.2, cargo-deny 0.22.1, cargo-machete 0.10.1, zizmor 1.33.1, actionlint 1.7.12, gitleaks 8.30.1.
+Tools the gate needs (CI installs the same versions through `.github/actions/gate-tools`): cargo-nextest 0.9.152, cargo-llvm-cov 0.9.2, cargo-deny 0.22.1, cargo-machete 0.10.1, zizmor 1.33.1, actionlint 1.7.12, gitleaks 8.30.1, dprint 0.66.1.
 
 ## Decisions
 
