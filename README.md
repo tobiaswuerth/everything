@@ -17,7 +17,7 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Instant start**: the index of the last scan is saved and listed right away on the next start, while a fresh scan updates it in the background. Changing the folders or exclusions starts a new scan.
 - **Live updates**: a directory watcher (no administrator rights needed) reports changes below the indexed folders. The changed folders are listed again and merged into the index a second or two later, without a full scan, and selected rows stay selected. If the watcher loses changes because too many arrive at once, a full rescan runs; folders that cannot be watched are reported in the status bar.
 - **Rescan**: the Rescan button scans again at any time. Where live updates are unavailable, a new scan also starts 10 minutes after the last one finished; Settings turn this off or change the minutes.
-- **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned. Each list holds at most 10'000 patterns of up to 1'000 characters, 100'000 characters in all.
+- **Exclude rules**: skip folders and files by name glob (`.venv`, `node_modules`, `*.tmp`) or by path glob (`C:\Windows`, `**\.git`). Excluded folders are never scanned. Each list holds at most 10'000 patterns of up to 1'000 characters, 100'000 characters in all. A rule also matches its exact text, so `D:\Photos\[old]` excludes that folder although `[` and `{` are glob syntax.
 - **User rights only**: reads directory listings with standard Windows APIs; unreadable folders are counted in the status bar (hover to see which). Junctions and symbolic links are listed but not followed.
 - **Tray**: closing the window keeps everything running in the notification area, so the index stays current; click the tray icon or choose Show to bring the window back, and Exit to quit. Settings turn this off.
 - **Light and dark theme**, chosen in Settings. Text uses Segoe UI with the Windows fonts for Chinese, Japanese, Korean and Indic scripts as fallbacks, so names in those scripts are readable.
@@ -27,28 +27,28 @@ Instant file name search for Windows that needs no administrator rights. It inde
 
 Requires Windows 10 or 11 (x64). Download `everything-vX.Y.Z-windows-x64.zip` from [Releases](https://github.com/tobiaswuerth/everything/releases), check it against the `.sha256` file next to it, unzip, and run `everything.exe`.
 
-| Option | Effect |
-| --- | --- |
-| `--minimized` | Start minimized, for example from autostart |
-| `--hidden` | Start off-screen without a taskbar button or tray icon, for automated checks; closing it quits |
-| `--help`, `--version` | Print usage or version and exit |
+| Option                | Effect                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| `--minimized`         | Start minimized, for example from autostart                                                    |
+| `--hidden`            | Start off-screen without a taskbar button or tray icon, for automated checks; closing it quits |
+| `--help`, `--version` | Print usage or version and exit                                                                |
 
 ## Settings
 
 Click **Settings** to edit, one entry per line:
 
-| Setting | Meaning | Default |
-| --- | --- | --- |
-| Folders to index | Full paths of the roots to scan, such as `D:\Data`; repeated or nested folders are scanned once | all drives `C:` to `Z:` |
-| Excluded names | Globs matched against each file and folder name | `.venv`, `__pycache__`, `node_modules` |
-| Excluded paths | Globs matched against full paths | none |
-| Rescan every N minutes | Where live updates are unavailable, scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes |
-| Theme | Light or Dark | Light |
-| Keep running in the tray | Closing the window hides it to the tray instead of quitting | on |
+| Setting                  | Meaning                                                                                                              | Default                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Folders to index         | Full paths of the roots to scan, such as `D:\Data`; repeated or nested folders are scanned once                      | all drives `C:` to `Z:`                |
+| Excluded names           | Globs matched against each file and folder name                                                                      | `.venv`, `__pycache__`, `node_modules` |
+| Excluded paths           | Globs matched against full paths                                                                                     | none                                   |
+| Rescan every N minutes   | Where live updates are unavailable, scan again N minutes (1 to 1440) after the last scan finished; can be turned off | on, 10 minutes                         |
+| Theme                    | Light or Dark                                                                                                        | Light                                  |
+| Keep running in the tray | Closing the window hides it to the tray instead of quitting                                                          | on                                     |
 
 Settings are stored in `%APPDATA%\everything-index\settings.toml`. If a folder of that name already belongs to something else, a folder named `everything-index-<random suffix>` is used instead. The marker file `.everything-index` identifies the folder as ours. Delete `settings.toml` to reset the settings. The same folder holds `layout.toml` (column order and widths) and `index.bin`, the saved index with the names, sizes and dates of every indexed file; delete `index.bin` to start without it.
 
-You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes`, `close_to_tray` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten: fix or delete it before saving from the dialog. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
+You can also edit `settings.toml` by hand; it holds the keys `roots`, `exclude_names`, `exclude_paths`, `rescan`, `rescan_minutes`, `close_to_tray` and `theme`. A file that does not load, for example because of a typo in a key name, is reported in the status bar and is never overwritten, and nothing is indexed until it loads: fix or delete it, then click Rescan. If the file changed while everything was running, Save writes nothing, switches to the file's contents and shows them in the dialog. Saving from the dialog rewrites the file without comments.
 
 ## Build from source
 

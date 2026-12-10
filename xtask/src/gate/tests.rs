@@ -98,8 +98,11 @@ fn check_runs_format_source_checks_and_lint_in_order() {
     let mut shell = FakeShell::default();
     let mut out = Vec::new();
     assert_eq!(execute(Task::Check, &mut shell, root.path(), &mut out), Ok(()));
-    assert_eq!(names(&shell), ["run format", "run lint"]);
-    assert_eq!(String::from_utf8_lossy(&out), "==> format\n==> source checks\n==> lint\n");
+    assert_eq!(names(&shell), ["run format", "run format other files", "run lint"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "==> format\n==> format other files\n==> source checks\n==> lint\n"
+    );
 }
 
 #[test]
@@ -115,7 +118,7 @@ fn source_findings_stop_the_check_before_lint() {
             "source checks failed:\ncrates/everything/src/main.rs:1: a has parameters 6",
         )
     }));
-    assert_eq!(names(&shell), ["run format"]);
+    assert_eq!(names(&shell), ["run format", "run format other files"]);
 }
 
 #[test]
@@ -130,6 +133,7 @@ fn the_gate_runs_every_check_then_coverage_then_the_package() {
         names(&shell),
         [
             "run format",
+            "run format other files",
             "run lint",
             "run unused dependencies",
             "run dependency policy",

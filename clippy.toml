@@ -7,12 +7,12 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 disallowed-methods = [
-    { path = "std::fs::canonicalize", reason = "returns \\\\?\\ verbatim paths on Windows; keep the path the user configured" },
-    { path = "std::path::Path::canonicalize", reason = "returns \\\\?\\ verbatim paths on Windows; keep the path the user configured" },
-    { path = "std::thread::sleep", reason = "never wait on the clock; wait on a channel with recv_timeout" },
-    { path = "std::env::set_var", reason = "process-wide and racy; pass values through parameters" },
-    { path = "std::env::remove_var", reason = "process-wide and racy; pass values through parameters" },
-    { path = "std::fs::write", reason = "not atomic; write a temporary file and rename it, as SettingsStore::save does" },
+  { path = "std::fs::canonicalize", reason = "returns \\\\?\\ verbatim paths on Windows; keep the path the user configured" },
+  { path = "std::path::Path::canonicalize", reason = "returns \\\\?\\ verbatim paths on Windows; keep the path the user configured" },
+  { path = "std::thread::sleep", reason = "never wait on the clock; wait on a channel with recv_timeout" },
+  { path = "std::env::set_var", reason = "process-wide and racy; pass values through parameters" },
+  { path = "std::env::remove_var", reason = "process-wide and racy; pass values through parameters" },
+  { path = "std::fs::write", reason = "not atomic; write a temporary file and rename it, as SettingsStore::save does" },
 ]
 # renamed_function_params contradicts min_ident_chars for Display::fmt and Debug::fmt, whose trait parameter is named f.
 allow-renamed-params-for = ["..", "core::fmt::Debug", "core::fmt::Display"]

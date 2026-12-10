@@ -1,6 +1,8 @@
 use core::error::Error;
 use core::fmt;
 
+use std::collections::HashSet;
+
 use globset::{Glob, GlobBuilder, GlobSet};
 
 #[cfg(test)]
@@ -9,6 +11,10 @@ mod tests;
 // Far above real use. The limit on all characters keeps compiling a list under about 0.1 s and
 // within what one search can hold: lists of about 200'000 characters no longer compile.
 const LIMITS: Limits = Limits { characters: 100_000, longest: 1000, patterns: 10_000 };
+
+// Names such as [old] or {GUID} are common, and a rule also matches its exact text. Only [ and {
+// give a text another meaning as a glob, and no Windows name holds * or ?.
+const GLOB_OPENERS: [char; 2] = ['[', '{'];
 
 #[derive(Clone, Copy, Debug)]
 struct Limits {
@@ -62,17 +68,20 @@ impl Error for PatternError {}
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ExcludeRules {
+    exact_names: HashSet<String>,
+    exact_paths: HashSet<String>,
     names: GlobSet,
     paths: GlobSet,
 }
 
 impl ExcludeRules {
     pub(crate) fn excludes_name(&self, name: &str) -> bool {
-        self.names.is_match(name)
+        self.names.is_match(name) || is_exact(&self.exact_names, name)
     }
 
     pub(crate) fn excludes_path(&self, path: &str) -> bool {
-        self.paths.is_match(normalize(path))
+        let normalized = normalize(path);
+        self.paths.is_match(&normalized) || is_exact(&self.exact_paths, &normalized)
     }
 
     pub(crate) fn has_path_rules(&self) -> bool {
@@ -83,6 +92,8 @@ impl ExcludeRules {
         Ok(Self {
             names: build(names, PatternKind::Name, limits)?,
             paths: build(paths, PatternKind::Path, limits)?,
+            exact_names: exact_texts(names, PatternKind::Name),
+            exact_paths: exact_texts(paths, PatternKind::Path),
         })
     }
 
@@ -128,6 +139,19 @@ fn checked_size(patterns: &[&str], kind: PatternKind, limits: Limits) -> Result<
     })
 }
 
+// Text written the way the matching compares it: separators as /, no trailing one, lower case.
+fn comparable(text: &str, kind: PatternKind) -> String {
+    match kind {
+        PatternKind::Name => text.to_lowercase(),
+        PatternKind::Path => normalize(text).trim_end_matches('/').to_lowercase(),
+    }
+}
+
+fn exact_texts(patterns: &[String], kind: PatternKind) -> HashSet<String> {
+    let literal = patterns.iter().map(|pattern| pattern.trim());
+    literal.filter(|text| text.contains(GLOB_OPENERS)).map(|text| comparable(text, kind)).collect()
+}
+
 fn glob(pattern: &str, kind: PatternKind) -> Result<Glob, PatternError> {
     let error = |reason: String| PatternError::Invalid { pattern: pattern.to_owned(), reason };
     if kind == PatternKind::Name && pattern.contains(['\\', '/']) {
@@ -142,6 +166,10 @@ fn glob(pattern: &str, kind: PatternKind) -> Result<Glob, PatternError> {
         .backslash_escape(false)
         .build()
         .map_err(|failure| error(failure.kind().to_string()))
+}
+
+fn is_exact(texts: &HashSet<String>, text: &str) -> bool {
+    !texts.is_empty() && text.contains(GLOB_OPENERS) && texts.contains(&text.to_lowercase())
 }
 
 fn normalize(text: &str) -> String {

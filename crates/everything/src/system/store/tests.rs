@@ -259,9 +259,16 @@ fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
 fn two_saves_started_at_once_never_both_succeed() {
     let dir = tree(&[]);
     let store = SettingsStore::in_dir(dir.path());
-    let theme = |name: Theme| {
+    let dark = {
         let mut draft = SettingsDraft::new(&Settings::default());
-        *draft.theme_mut() = name;
+        *draft.theme_mut() = Theme::Dark;
+        draft.parse().expect("valid")
+    };
+    // Both differ from the file and from each other: a save that wrote what the file already held
+    // would lose nothing.
+    let quitting = {
+        let mut draft = SettingsDraft::new(&Settings::default());
+        *draft.close_to_tray_mut() = false;
         draft.parse().expect("valid")
     };
     for _round in 0..100_u32 {
@@ -275,8 +282,8 @@ fn two_saves_started_at_once_never_both_succeed() {
                     saver.save(&Settings::default(), &next).is_ok()
                 })
             };
-            let (dark, light) = (saving(theme(Theme::Dark)), saving(theme(Theme::Light)));
-            [dark.join().expect("saved"), light.join().expect("saved")]
+            let (first, second) = (saving(dark.clone()), saving(quitting.clone()));
+            [first.join().expect("saved"), second.join().expect("saved")]
         });
         assert_ne!(saved, [true, true], "one of two saves from the same settings was lost");
     }

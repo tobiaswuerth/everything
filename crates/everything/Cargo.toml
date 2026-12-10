@@ -1,17 +1,22 @@
 [package]
 name = "everything"
-description = "Instant file name search for Windows that runs with user rights only"
-readme = "../../README.md"
-keywords = ["search", "file-search", "index", "windows", "gui"]
-categories = ["filesystem", "gui"]
 version.workspace = true
+categories = ["filesystem", "gui"]
 edition.workspace = true
-rust-version.workspace = true
+keywords = ["search", "file-search", "index", "windows", "gui"]
 license.workspace = true
+readme = "../../README.md"
 repository.workspace = true
+rust-version.workspace = true
+description = "Instant file name search for Windows that runs with user rights only"
 
 [dependencies]
-eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu"] }
+eframe = { version = "0.38.0", default-features = false, features = [
+  "accesskit",
+  "clipboard",
+  "default_fonts",
+  "wgpu",
+] }
 egui_extras = { version = "0.38.0", default-features = false }
 globset = { version = "0.4.22", default-features = false }
 jiff = "1.1.0"

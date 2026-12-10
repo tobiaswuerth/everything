@@ -13,10 +13,10 @@ setup = "blocked-home"
 
 [scripts.setup.blocked-home]
 command = [
-    "powershell",
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    "$blocked = Join-Path $env:NEXTEST_WORKSPACE_ROOT 'Cargo.toml\\home'; [IO.File]::AppendAllText($env:NEXTEST_ENV, \"APPDATA=$blocked\\AppData\\Roaming`nLOCALAPPDATA=$blocked\\AppData\\Local`nUSERPROFILE=$blocked`nHOME=$blocked`n\")",
+  "powershell",
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  "$blocked = Join-Path $env:NEXTEST_WORKSPACE_ROOT 'Cargo.toml\\home'; [IO.File]::AppendAllText($env:NEXTEST_ENV, \"APPDATA=$blocked\\AppData\\Roaming`nLOCALAPPDATA=$blocked\\AppData\\Local`nUSERPROFILE=$blocked`nHOME=$blocked`n\")",
 ]
 slow-timeout = { period = "30s", terminate-after = 1 }
