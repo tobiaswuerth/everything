@@ -3,6 +3,7 @@ extern crate alloc;
 mod code;
 mod config;
 mod gate;
+mod lcov;
 mod pe;
 mod runner;
 mod secrets;

@@ -171,10 +171,6 @@ fn type_name(ty: &Type) -> String {
     if let Type::Reference(reference) = ty {
         return type_name(&reference.elem);
     }
-    if let Type::Path(path) = ty
-        && let Some(last) = path.path.segments.last()
-    {
-        return last.ident.to_string();
-    }
-    ty.to_token_stream().to_string()
+    let Type::Path(path) = ty else { return ty.to_token_stream().to_string() };
+    path.path.segments.iter().next_back().map_or_else(String::new, |last| last.ident.to_string())
 }

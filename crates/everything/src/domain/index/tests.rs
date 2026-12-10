@@ -219,3 +219,12 @@ fn room_reserved_like_several_indexes_takes_all_of_their_entries() {
     assert_eq!(capacities(builder.index()), room, "no buffer had to grow");
     assert_eq!(room, lengths(builder.index()), "and none has room to spare");
 }
+
+#[test]
+fn a_name_whose_text_outgrows_the_limit_before_its_folded_form_does_is_refused() {
+    let mut builder = IndexBuilder::new(5);
+    let kelvin = "\u{212a}\u{212a}";
+    assert_eq!(builder.push(None, kelvin, Meta::dir(0)), Err(BuildError::Full));
+    assert_eq!(builder.index().len(), 0, "nothing of it is kept");
+    assert_eq!(builder.push(None, "kk", Meta::dir(0)), Ok(EntryId(0)));
+}

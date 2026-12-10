@@ -9,19 +9,19 @@ use crate::config::LAYERS;
 type Edges<'source> = BTreeMap<String, BTreeMap<String, (&'source Source, Span)>>;
 
 pub(super) fn check(sources: &[Source], findings: &mut Vec<Finding>) {
-    let production: Vec<(&Source, String)> = sources
+    let production: Vec<(&Source, Vec<&str>, String)> = sources
         .iter()
         .filter_map(|source| {
             let module = module_of(&source.path)?;
-            (!module.contains(&"tests")).then_some((source, node(&module)?))
+            let name = node(&module).filter(|_| !module.contains(&"tests"))?;
+            Some((source, module, name))
         })
         .collect();
-    let modules: BTreeSet<&str> = production.iter().map(|(_, name)| name.as_str()).collect();
+    let modules: BTreeSet<&str> = production.iter().map(|(_, _, name)| name.as_str()).collect();
     let mut edges: Edges<'_> = BTreeMap::new();
-    for (source, from) in &production {
+    for (source, module, from) in &production {
         for (path, span) in references(source) {
-            let Some(to) = absolute(&source.path, &path).and_then(|segments| node(&segments))
-            else {
+            let Some(to) = absolute(module, &path).and_then(|segments| node(&segments)) else {
                 continue;
             };
             if to != *from && modules.contains(to.as_str()) && layer(&to) == layer(from) {

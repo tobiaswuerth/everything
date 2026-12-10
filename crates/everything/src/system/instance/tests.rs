@@ -1,4 +1,5 @@
 use core::cell::RefCell;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::fs;
 use std::path::PathBuf;
@@ -8,7 +9,7 @@ use std::thread;
 
 use super::{
     Ask, Dialog, Instance, Listener, Next, PATIENCE, RUNNING, Summons as _, TITLE, UNREACHABLE,
-    name_for, settle,
+    listen, name_for, settle,
 };
 use crate::system::wake::Wake;
 use crate::system::win32::{Event, Press, press};
@@ -178,4 +179,33 @@ fn a_stopped_listener_ends_at_once_without_answering() {
     drop(listener);
     let again = settle(&name, false, &Answers::new(false), SOON).expect("checked");
     assert!(holding(again).is_some(), "nothing holds the folder");
+}
+
+#[test]
+fn an_app_whose_answer_event_this_start_cannot_open_is_asked_about_too() {
+    let name = unique("unreachable-answer");
+    let _guarded = Event::denying(&format!("{name}-answered")).expect("made");
+    let answers = Answers::new(false);
+    let next = settle(&name, true, &answers, SOON).expect("checked");
+    assert!(matches!(next, Next::Leave), "{next:?}");
+    assert_eq!(answers.asked(), [UNREACHABLE]);
+}
+
+#[test]
+fn a_listener_that_is_not_asked_wakes_nobody_and_ends_when_stopped() {
+    let held = first(&unique("unasked"));
+    let (sender, asked) = mpsc::channel();
+    let (bell, woken) = mpsc::channel();
+    let wake = Wake::new(move || {
+        let _sent = bell.send(());
+    });
+    let running = AtomicBool::new(true);
+    thread::scope(|scope| {
+        let listening =
+            scope.spawn(|| listen(&held, &running, &sender, &wake, Duration::from_millis(20)));
+        assert!(woken.recv_timeout(Duration::from_millis(150)).is_err(), "nobody asked");
+        running.store(false, Ordering::Release);
+        listening.join().expect("ends once stopped");
+    });
+    assert!(asked.try_recv().is_err());
 }

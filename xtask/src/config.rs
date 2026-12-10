@@ -1,3 +1,6 @@
+// Branch counting is unstable in rustc, so coverage runs on a nightly pinned by date and changed
+// only on purpose; the tests also run on the supported stable toolchain.
+pub(crate) const COVERAGE_TOOLCHAIN: &str = "nightly-2026-12-01";
 pub(crate) const MAX_COMPLEXITY: usize = 10;
 pub(crate) const MAX_FILE_LINES: usize = 400;
 pub(crate) const MAX_METHODS_PER_TYPE: usize = 10;

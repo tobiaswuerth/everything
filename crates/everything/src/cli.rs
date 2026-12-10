@@ -2,12 +2,13 @@ mod args;
 
 use core::error::Error;
 use core::fmt;
+use core::time::Duration;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use crate::system::instance::{Dialog, Next};
+use crate::system::instance::{Ask, Dialog, Instance, Next};
 use crate::system::{data_dir, instance};
 use crate::ui::{self, Start};
 
@@ -47,9 +48,20 @@ fn prepare(appdata: &Path) -> Result<PathBuf, String> {
 
 // One app runs for a data folder: a second start asks the user before it starts another.
 pub(crate) fn launch_window(dir: &Path, start: Start) -> Result<(), Box<dyn Error>> {
+    let open = |held: Option<Instance>| ui::launch(dir, start, held).map_err(Into::into);
+    settled(dir, start, &Dialog, instance::PATIENCE, &open)
+}
+
+fn settled(
+    dir: &Path,
+    start: Start,
+    ask: &dyn Ask,
+    patience: Duration,
+    open: &dyn Fn(Option<Instance>) -> Result<(), Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
     let name = instance::name_for(dir)?;
-    match instance::settle(&name, summons(start), &Dialog, instance::PATIENCE)? {
-        Next::Run(held) => ui::launch(dir, start, held).map_err(Into::into),
+    match instance::settle(&name, summons(start), ask, patience)? {
+        Next::Run(held) => open(held),
         Next::Leave => Ok(()),
     }
 }

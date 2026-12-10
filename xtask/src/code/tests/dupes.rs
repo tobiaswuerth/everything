@@ -83,3 +83,28 @@ fn macro_arguments_and_literal_braces_tell_copies_apart() {
     .join("\n");
     assert_eq!(one("xtask/src/a.rs", &text), Vec::<String>::new());
 }
+
+fn renamed_pair(call: &str) -> Vec<String> {
+    let function = |name: &str, local: &str| {
+        let body = call.replace('#', local);
+        format!("fn {name}({local}: u8) {{ let k = 1; let m = k; let n = m; {body}; }}\n")
+    };
+    findings(&[
+        ("xtask/src/a.rs", &function("one", "a")),
+        ("xtask/src/b.rs", &function("two", "b")),
+    ])
+}
+
+#[test]
+fn paths_that_only_look_like_locals_are_left_alone() {
+    let expected = [format!("xtask/src/b.rs:1: {DUPLICATE}")];
+    for call in ["a::f(#)", "<u8>::a(#)", "::a(#)"] {
+        assert_eq!(renamed_pair(call), expected, "{call}");
+    }
+}
+
+#[test]
+fn braces_in_literals_that_are_no_placeholder_are_left_alone() {
+    let expected = [format!("xtask/src/b.rs:1: {DUPLICATE}")];
+    assert_eq!(renamed_pair(r#"m!("{a b}", #)"#), expected);
+}

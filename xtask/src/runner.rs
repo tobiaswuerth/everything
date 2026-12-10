@@ -133,8 +133,9 @@ impl Shell for SystemShell {
         let describe = |error: io::Error| error.to_string();
         fs::create_dir_all(&self.logs).map_err(describe)?;
         let log = self.logs.join(format!("{}.log", step.name.replace([' ', ':', '/'], "-")));
-        let file = File::create(&log).map_err(describe)?;
-        let copy = file.try_clone().map_err(describe)?;
+        let (file, copy) = File::create(&log)
+            .and_then(|file| file.try_clone().map(|copy| (file, copy)))
+            .map_err(describe)?;
         let status = step
             .command(&self.root)
             .stdout(file)

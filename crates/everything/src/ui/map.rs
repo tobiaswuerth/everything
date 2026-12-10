@@ -300,8 +300,8 @@ fn points(whole: u32) -> f32 {
 fn reveal(results: &mut Results, path: &str) -> Option<usize> {
     let (snapshot, rows, selection) = results.view();
     let target = Locator::new(snapshot).locate(path)?;
-    let row = landing(snapshot, rows, target)?;
-    selection.click(*rows.get(row)?, Pick::Only, rows);
+    let (row, id) = landing(snapshot, rows, target)?;
+    selection.click(id, Pick::Only, rows);
     Some(row)
 }
 

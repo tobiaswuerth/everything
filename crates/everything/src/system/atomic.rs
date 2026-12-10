@@ -16,15 +16,16 @@ const LEFTOVER_AGE: Duration = Duration::from_hours(1);
 
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn replace<F>(path: &Path, write: F) -> io::Result<()>
+pub(crate) fn replace<F>(dir: &Path, name: &str, write: F) -> io::Result<()>
 where
     F: FnOnce(&mut BufWriter<File>) -> io::Result<()>,
 {
-    let temporary = temporary_beside(path);
+    let path = dir.join(name);
+    let temporary = temporary_beside(&path);
     written(&temporary, write)
-        .and_then(|()| fs::rename(&temporary, path))
+        .and_then(|()| fs::rename(&temporary, &path))
         .inspect_err(|_| drop(fs::remove_file(&temporary)))?;
-    remove_leftovers(path);
+    remove_leftovers(dir, name);
     Ok(())
 }
 
@@ -46,10 +47,9 @@ fn is_leftover(entry: &DirEntry, prefix: &str) -> bool {
 
 // Removing a leftover is best effort: one that cannot be removed now is tried again by the next
 // write.
-fn remove_leftovers(path: &Path) {
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return };
+fn remove_leftovers(folder: &Path, name: &str) {
     let Ok(entries) = fs::read_dir(folder) else { return };
-    let prefix = format!("{}.", name.to_string_lossy());
+    let prefix = format!("{name}.");
     for entry in entries.filter_map(Result::ok) {
         if is_leftover(&entry, &prefix) {
             drop(fs::remove_file(entry.path()));

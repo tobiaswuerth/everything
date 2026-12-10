@@ -155,8 +155,7 @@ impl Footprint {
     pub(crate) fn of(snapshot: &Snapshot, rows: &[EntryId]) -> Self {
         let mut footprint = Self::default();
         let mut pending: BTreeMap<EntryId, Weight> = BTreeMap::new();
-        let mut direct: HashMap<Option<EntryId>, Direct> = HashMap::new();
-        let mut holders: Vec<Option<EntryId>> = Vec::new();
+        let mut direct: BTreeMap<Option<EntryId>, Direct> = BTreeMap::new();
         for &row in rows {
             let meta = snapshot.meta(row);
             if meta.is_dir() {
@@ -165,16 +164,11 @@ impl Footprint {
                 let _new: bool = footprint.listed.insert(row);
             } else {
                 let holder = snapshot.parent(row);
-                let files = direct.entry(holder).or_insert_with(|| {
-                    holders.push(holder);
-                    Direct::default()
-                });
-                files.file(row, meta.size());
+                direct.entry(holder).or_default().file(row, meta.size());
             }
         }
         let mut weighed: BTreeMap<Option<EntryId>, Vec<(EntryId, Weight)>> = BTreeMap::new();
-        let held = holders.into_iter().filter_map(|holder| Some((holder, direct.remove(&holder)?)));
-        for (holder, files) in held {
+        for (holder, files) in direct {
             footprint.add(&mut pending, holder, files.weight);
             let largest = files.files.iter().map(|&(bytes, id)| (id, Weight { bytes, entries: 1 }));
             weighed.entry(holder).or_default().extend(largest);
@@ -205,12 +199,20 @@ impl Footprint {
     }
 }
 
-// The row a tile of the entry leads to: the entry's own when it is listed, else the first listed row
-// inside it.
-pub(crate) fn landing(snapshot: &Snapshot, rows: &[EntryId], target: EntryId) -> Option<usize> {
+// The row a tile of the entry leads to, with its position: the entry's own when it is listed, else
+// the first listed row inside it.
+pub(crate) fn landing(
+    snapshot: &Snapshot,
+    rows: &[EntryId],
+    target: EntryId,
+) -> Option<(usize, EntryId)> {
     let inside = |row: EntryId| {
         iter::successors(snapshot.parent(row), |&folder| snapshot.parent(folder))
             .any(|folder| folder == target)
     };
-    rows.iter().position(|&row| row == target).or_else(|| rows.iter().position(|&row| inside(row)))
+    rows.iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, row)| row == target)
+        .or_else(|| rows.iter().copied().enumerate().find(|&(_, row)| inside(row)))
 }

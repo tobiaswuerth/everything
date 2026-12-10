@@ -76,10 +76,6 @@ impl Event {
         let _set = unsafe { SetEvent(self.0.as_raw_handle()) };
     }
 
-    pub(crate) fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self(self.0.try_clone()?))
-    }
-
     // Whether the event was set within the patience; letting a waiter through resets it.
     pub(crate) fn wait(&self, patience: Duration) -> bool {
         let millis =

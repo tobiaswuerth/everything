@@ -195,11 +195,8 @@ fn contents(
     if rest.by(view.measure) > 0 {
         // The rest needs a tile of its own: the lightest tile kept makes room for it when the cap
         // is reached.
-        if kept.len() == room.tiles
-            && let Some((_, lightest)) = kept.pop()
-        {
-            rest = rest.plus(lightest);
-        }
+        let squeezed = kept.split_off(kept.len().min(room.tiles.saturating_sub(1)));
+        rest = squeezed.iter().fold(rest, |merged, &(_, weight)| merged.plus(weight));
         kept.push((Item::Rest(parent), rest));
     }
     kept

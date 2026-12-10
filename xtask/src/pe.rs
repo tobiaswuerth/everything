@@ -45,9 +45,11 @@ impl Image<'_> {
         (0..self.section_count)
             .map(|index| self.sections.saturating_add(index.saturating_mul(SECTION_SIZE)))
             .find_map(|section| {
-                let size = u32_at(self.bytes, section.saturating_add(8)).ok()?;
-                let start = u32_at(self.bytes, section.saturating_add(12)).ok()?;
-                let raw = u32_at(self.bytes, section.saturating_add(20)).ok()?;
+                let [s0, s1, s2, s3, t0, t1, t2, t3, _, _, _, _, r0, r1, r2, r3] =
+                    bytes_at::<16>(self.bytes, section.saturating_add(8)).ok()?;
+                let size = u32::from_le_bytes([s0, s1, s2, s3]);
+                let start = u32::from_le_bytes([t0, t1, t2, t3]);
+                let raw = u32::from_le_bytes([r0, r1, r2, r3]);
                 let inside = rva.checked_sub(start).filter(|&delta| delta < size)?;
                 Some(widen(raw.checked_add(inside)?))
             })
@@ -70,6 +72,8 @@ fn image(bytes: &[u8]) -> Result<Image<'_>, String> {
     if bytes_at::<4>(bytes, header)? != *b"PE\0\0" {
         return Err("no PE header".to_owned());
     }
+    let section_count = u16_at(bytes, header.saturating_add(6))?;
+    let optional_size = u16_at(bytes, header.saturating_add(20))?;
     let optional = header.saturating_add(24);
     if u16_at(bytes, optional)? != PE32_PLUS {
         return Err("not a 64-bit executable".to_owned());
@@ -77,8 +81,8 @@ fn image(bytes: &[u8]) -> Result<Image<'_>, String> {
     Ok(Image {
         bytes,
         directories: optional.saturating_add(112),
-        section_count: u16_at(bytes, header.saturating_add(6))?,
-        sections: optional.saturating_add(u16_at(bytes, header.saturating_add(20))?),
+        section_count,
+        sections: optional.saturating_add(optional_size),
     })
 }
 
@@ -90,8 +94,9 @@ pub(crate) fn has_icon(bytes: &[u8]) -> Result<bool, String> {
         return Ok(false);
     }
     let root = image.offset(rva)?;
-    let named = u16_at(bytes, root.saturating_add(12))?;
-    let numbered = u16_at(bytes, root.saturating_add(14))?;
+    let [n0, n1, m0, m1] = bytes_at::<4>(bytes, root.saturating_add(12))?;
+    let named = usize::from(u16::from_le_bytes([n0, n1]));
+    let numbered = usize::from(u16::from_le_bytes([m0, m1]));
     let first = root.saturating_add(16).saturating_add(named.saturating_mul(8));
     let kinds =
         (0..numbered).map(|entry| u32_at(bytes, first.saturating_add(entry.saturating_mul(8))));

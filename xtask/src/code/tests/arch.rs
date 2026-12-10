@@ -96,3 +96,24 @@ fn modules_of_one_layer_must_not_form_a_cycle() {
         ]
     );
 }
+
+#[test]
+fn only_files_below_the_layered_root_are_held_to_the_layers() {
+    let text = "use super::a;\nuse self::b;\nuse std::fs;\n";
+    assert_eq!(one("xtask/src/a.rs", text), Vec::<String>::new());
+    assert_eq!(one("crates/everything/srcdomain/a.rs", text), Vec::<String>::new());
+    let own = "use crate::{self};\n";
+    assert_eq!(one("crates/everything/src/system/a.rs", own), Vec::<String>::new());
+}
+
+#[test]
+fn a_group_after_a_path_separator_is_a_path_of_its_own() {
+    let text = "fn f() { m!(crate::ui::(std::fs::read)); }\n";
+    assert_eq!(
+        messages(DOMAIN, text),
+        [
+            ":1: the domain layer does no I/O, but uses std::fs::read",
+            ":1: the domain layer must not depend on ui",
+        ]
+    );
+}

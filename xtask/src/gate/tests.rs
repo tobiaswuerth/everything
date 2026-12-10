@@ -1,9 +1,15 @@
+mod failures;
+
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
-use super::{Task, execute, main, parse, parse_environment, tests_step};
+use super::{
+    Instrument, Task, environment_step, execute, main, parse, parse_environment, tests_step,
+    toolchain_step,
+};
+use crate::config::COVERAGE_TOOLCHAIN;
 use crate::runner::Step;
 use crate::test_support::{FakeShell, executable, smoke_ready, write_file};
 
@@ -142,12 +148,15 @@ fn the_gate_runs_every_check_then_coverage_then_the_package() {
             "run ci security",
             "capture tracked files",
             "run secret scan",
+            "run tests",
+            "run coverage toolchain",
             "capture coverage environment",
             "run coverage clean",
             "run coverage build",
-            "run tests",
+            "run coverage tests",
             "capture xtask help (instrumented)",
             "run coverage report",
+            "capture branch coverage",
             "run release build",
         ]
     );
@@ -162,8 +171,8 @@ fn coverage_alone_runs_tests_smoke_and_report() {
     let root = workspace();
     let mut shell = smoke_ready();
     assert_eq!(execute(Task::Coverage, &mut shell, root.path(), &mut Vec::new()), Ok(()));
-    assert_eq!(names(&shell).first(), Some(&"capture coverage environment"));
-    assert_eq!(names(&shell).last(), Some(&"run coverage report"));
+    assert_eq!(names(&shell).first(), Some(&"run coverage toolchain"));
+    assert_eq!(names(&shell).last(), Some(&"capture branch coverage"));
 }
 
 #[test]
@@ -181,7 +190,7 @@ fn a_failing_instrumented_smoke_stops_before_the_report() {
     let mut shell = smoke_ready().failing("smoke: --help");
     let outcome = execute(Task::Gate, &mut shell, root.path(), &mut Vec::new());
     assert_eq!(outcome, Err("smoke: --help failed".to_owned()));
-    assert_eq!(names(&shell).last(), Some(&"run tests"));
+    assert_eq!(names(&shell).last(), Some(&"run coverage tests"));
 }
 
 #[test]
@@ -262,7 +271,8 @@ fn a_coverage_folder_that_cannot_be_marked_stops_coverage() {
     let mut shell = smoke_ready();
     let outcome = execute(Task::Coverage, &mut shell, root.path(), &mut Vec::new());
     assert!(outcome.is_err_and(|error| error.contains("coverage")), "a clear error");
-    assert_eq!(names(&shell), ["capture coverage environment"], "nothing is cleaned or built");
+    let started = ["run coverage toolchain", "capture coverage environment"];
+    assert_eq!(names(&shell), started, "nothing is cleaned or built");
 }
 
 #[test]
@@ -293,7 +303,7 @@ fn properties_run_the_tests_with_a_fresh_seed_each_time() {
     let expected = Step::new("tests", "cargo", &["nextest", "run", "--workspace", "--locked"])
         .with_env("PROPTEST_RNG_SEED", "42")
         .with_env("PROPTEST_DISABLE_FAILURE_PERSISTENCE", "1");
-    assert_eq!(tests_step("42"), expected);
+    assert_eq!(tests_step("tests", "42"), expected);
 }
 
 #[test]
@@ -316,4 +326,34 @@ fn a_release_build_without_an_icon_for_explorer_fails_the_package() {
         unparsed,
         Err("the release build: the address 0x7000 lies in no section".to_owned())
     );
+}
+
+#[test]
+fn coverage_runs_on_the_pinned_nightly_and_counts_branches() {
+    let install = ["toolchain", "install", COVERAGE_TOOLCHAIN, "--profile", "minimal"];
+    let args: Vec<&str> = install.into_iter().chain(["--component", "llvm-tools"]).collect();
+    assert_eq!(toolchain_step(), Step::new("coverage toolchain", "rustup", &args));
+    let environment =
+        Step::new("coverage environment", "cargo", &["llvm-cov", "show-env", "--branch"])
+            .with_env("CARGO_TARGET_DIR", "target")
+            .with_env("RUSTUP_TOOLCHAIN", COVERAGE_TOOLCHAIN);
+    assert_eq!(environment_step("target"), environment);
+    let instrument = Instrument {
+        environment: vec![("A".to_owned(), "b".to_owned())],
+        target: "target".to_owned(),
+    };
+    let wrapped = Step::new("build", "cargo", &["build"])
+        .with_env("CARGO_TARGET_DIR", "target")
+        .with_env("RUSTUP_TOOLCHAIN", COVERAGE_TOOLCHAIN)
+        .with_env("A", "b");
+    assert_eq!(instrument.wrap(Step::new("build", "cargo", &["build"])), wrapped);
+}
+
+#[test]
+fn a_branch_side_never_taken_fails_coverage() {
+    let root = workspace();
+    let report = "SF:src.rs\nBRDA:3,0,0,1\nBRDA:3,0,1,0\nend_of_record\n";
+    let mut shell = smoke_ready().output("branch coverage", report);
+    let outcome = execute(Task::Coverage, &mut shell, root.path(), &mut Vec::new());
+    assert_eq!(outcome, Err("1 of 2 branch sides were never taken:\n  src.rs:3".to_owned()));
 }

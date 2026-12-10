@@ -16,7 +16,7 @@ fn a_second_holder_finds_the_event_and_lets_one_waiter_through() {
     let (second, found) = Event::named(&name).expect("opened");
     assert!(found);
     assert!(!first.wait(Duration::ZERO), "not set yet");
-    second.try_clone().expect("another handle").set();
+    second.set();
     assert!(first.wait(Duration::MAX));
     assert!(!second.wait(Duration::ZERO), "one waiter went through");
 }

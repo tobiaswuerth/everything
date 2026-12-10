@@ -77,7 +77,19 @@ fn body_row(
     selection: &mut Selection,
     action: &mut Option<RowAction>,
 ) {
-    let Some(&id) = context.rows.get(row.index()) else { return };
+    // The table asks for the rows of the list only, so this is the one row at that position.
+    for &id in context.rows.iter().skip(row.index()).take(1) {
+        row_cells(row, id, context, selection, action);
+    }
+}
+
+fn row_cells(
+    row: &mut TableRow<'_, '_>,
+    id: EntryId,
+    context: &RowContext<'_>,
+    selection: &mut Selection,
+    action: &mut Option<RowAction>,
+) {
     row.set_selected(selection.contains(id));
     for &(column, _) in context.columns {
         text_cell(row, column, &cell_text(context.snapshot, id, column, context.formatter));

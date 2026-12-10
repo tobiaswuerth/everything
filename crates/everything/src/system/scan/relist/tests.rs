@@ -1,3 +1,4 @@
+mod new_folders;
 use alloc::sync::Arc;
 use core::slice;
 use core::time::Duration;

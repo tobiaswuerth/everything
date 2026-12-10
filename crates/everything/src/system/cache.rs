@@ -1,7 +1,7 @@
 use core::error::Error;
 use core::{fmt, iter, str};
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read as _, Write as _};
+use std::io::{self, BufReader, Read as _, Write};
 use std::path::{Path, PathBuf};
 
 use super::scan::ScanReport;
@@ -91,7 +91,9 @@ impl IndexCache {
     ) -> Result<(), CacheError> {
         data_dir::ensure(&self.dir)
             .and_then(|()| {
-                atomic::replace(&self.path, |output| write_index(output, key, index, unreadable))
+                atomic::replace(&self.dir, FILE, |output| {
+                    write_index(output, key, index, unreadable)
+                })
             })
             .map_err(|error| self.error(Problem::Io(error)))
     }
@@ -203,7 +205,7 @@ const fn unbuildable(error: BuildError) -> Problem {
 }
 
 fn write_index(
-    output: &mut BufWriter<File>,
+    output: &mut dyn Write,
     key: &str,
     index: &Index,
     unreadable: &[String],
@@ -219,7 +221,7 @@ fn write_index(
     index.ids().try_for_each(|id| write_entry(output, index, id))
 }
 
-fn write_entry(output: &mut BufWriter<File>, index: &Index, id: EntryId) -> io::Result<()> {
+fn write_entry(output: &mut dyn Write, index: &Index, id: EntryId) -> io::Result<()> {
     let meta = index.meta(id);
     output.write_all(&index.parent_raw(id).to_le_bytes())?;
     output.write_all(&meta.size().to_le_bytes())?;
@@ -228,11 +230,11 @@ fn write_entry(output: &mut BufWriter<File>, index: &Index, id: EntryId) -> io::
     write_text(output, index.name(id))
 }
 
-fn write_count(output: &mut BufWriter<File>, count: usize) -> io::Result<()> {
+fn write_count(output: &mut dyn Write, count: usize) -> io::Result<()> {
     output.write_all(&u32::try_from(count).map_err(io::Error::other)?.to_le_bytes())
 }
 
-fn write_text(output: &mut BufWriter<File>, text: &str) -> io::Result<()> {
+fn write_text(output: &mut dyn Write, text: &str) -> io::Result<()> {
     write_count(output, text.len())?;
     output.write_all(text.as_bytes())
 }

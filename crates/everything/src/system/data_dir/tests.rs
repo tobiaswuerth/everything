@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{random_suffix, resolve};
-use crate::test_support::{write_file, write_tree};
+use crate::test_support::{Locked, write_file, write_tree};
 
 const MARKER: &str = ".everything-index";
 
@@ -111,4 +111,25 @@ fn random_suffixes_are_short_hex_and_vary() {
             .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
     );
     assert!(iter::repeat_with(random_suffix).take(8).any(|other| other != first));
+}
+
+#[test]
+fn a_folder_that_cannot_be_marked_or_made_is_an_error() {
+    let appdata = tempfile::tempdir().expect("temporary folder");
+    write_tree(appdata.path(), &["everything-index/"]);
+    let no_files = Locked::denying(&appdata.path().join("everything-index"), "(WD)");
+    let unmarked = resolved(appdata.path(), &[]).expect_err("the marker cannot be written");
+    drop(no_files);
+    assert_eq!(unmarked.kind(), io::ErrorKind::PermissionDenied);
+    let other = tempfile::tempdir().expect("temporary folder");
+    let no_folders = Locked::denying(other.path(), "(AD)");
+    let unmade = resolved(other.path(), &[]).expect_err("the folder cannot be made");
+    drop(no_folders);
+    assert_eq!(unmade.kind(), io::ErrorKind::PermissionDenied);
+    let taken = tempfile::tempdir().expect("temporary folder");
+    write_tree(taken.path(), &["everything-index/theirs.txt"]);
+    let no_more = Locked::denying(taken.path(), "(AD)");
+    let unsuffixed = resolved(taken.path(), &["a"]).expect_err("no suffixed folder can be made");
+    drop(no_more);
+    assert_eq!(unsuffixed.kind(), io::ErrorKind::PermissionDenied);
 }

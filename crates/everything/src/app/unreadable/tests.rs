@@ -47,3 +47,14 @@ fn a_changed_folder_that_the_index_does_not_hold_was_not_relisted() {
     let refreshed = Scope::new(&before, &before, &changes).refreshed(&previous, Vec::new());
     assert_eq!(refreshed, previous);
 }
+
+#[test]
+fn what_was_unreadable_below_a_folder_that_no_longer_exists_is_dropped() {
+    let (dir, file) = (Meta::dir(0), Meta::file(0, 0));
+    let before = snapshot(&[("R", dir), ("R\\sub", dir), ("R\\sub\\x", file)]);
+    let after = snapshot(&[("S", dir)]);
+    let changes = Changes::listing(PathBuf::from("R"));
+    let previous = owned(&["R\\sub\\x", "S\\y"]);
+    let refreshed = Scope::new(&before, &after, &changes).refreshed(&previous, Vec::new());
+    assert_eq!(refreshed, owned(&["S\\y"]));
+}

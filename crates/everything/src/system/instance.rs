@@ -88,8 +88,8 @@ impl Running {
 #[derive(Debug)]
 pub(crate) struct Listener {
     asked: Receiver<()>,
+    held: Option<Arc<Instance>>,
     running: Arc<AtomicBool>,
-    stop: Option<Event>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -99,21 +99,21 @@ impl Listener {
         let (sender, asked) = mpsc::channel();
         let running = Arc::new(AtomicBool::new(true));
         let Some(held) = instance else {
-            return Ok(Self { asked, running, stop: None, thread: None });
+            return Ok(Self { asked, held: None, running, thread: None });
         };
-        let stop = Some(held.asked.try_clone()?);
-        let listening = Arc::clone(&running);
-        let body = move || listen(&held, &listening, &sender, &wake);
+        let (listening, shared) = (Arc::clone(&running), Arc::new(held));
+        let listened = Arc::clone(&shared);
+        let body = move || listen(&listened, &listening, &sender, &wake, LISTENING);
         let thread = thread::Builder::new().name("summons".to_owned()).spawn(body)?;
-        Ok(Self { asked, running, stop, thread: Some(thread) })
+        Ok(Self { asked, held: Some(shared), running, thread: Some(thread) })
     }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Release);
-        if let Some(stop) = &self.stop {
-            stop.set();
+        if let Some(held) = &self.held {
+            held.asked.set();
         }
         let _ended = self.thread.take().map(JoinHandle::join);
     }
@@ -130,11 +130,19 @@ fn checking(error: &io::Error) -> String {
 }
 
 // Waits before it looks whether to stop: stopping sets the event, so the wait always ends then.
-fn listen(instance: &Instance, listening: &AtomicBool, sender: &Sender<()>, wake: &Wake) {
+fn listen(
+    instance: &Instance,
+    listening: &AtomicBool,
+    sender: &Sender<()>,
+    wake: &Wake,
+    patience: Duration,
+) {
     loop {
-        let woken = instance.asked.wait(LISTENING);
+        let woken = instance.asked.wait(patience);
         let running = listening.load(Ordering::Acquire);
-        if woken && running && sender.send(()).is_ok() {
+        if woken && running {
+            // The receiver is held by the listener, which joins this thread before it drops.
+            let _sent: Option<()> = sender.send(()).ok();
             instance.answered.set();
             wake.wake();
         }
@@ -160,33 +168,40 @@ const fn answered(yes: bool) -> Next {
     if yes { Next::Run(None) } else { Next::Leave }
 }
 
+// What a start does about its claim; nothing yet when the app that runs does not answer.
+fn decided(
+    claimed: Claim,
+    unanswered: bool,
+    summon: bool,
+    ask: &dyn Ask,
+    patience: Duration,
+) -> Option<Result<Next, String>> {
+    match claimed {
+        Claim::Held(held) => Some(Ok(Next::Run(Some(held)))),
+        Claim::Running(_) | Claim::Unreachable if unanswered => Some(Err(SILENT.to_owned())),
+        Claim::Running(_) | Claim::Unreachable if !summon => Some(Ok(Next::Leave)),
+        Claim::Unreachable => Some(Ok(answered(ask.ask(UNREACHABLE)))),
+        Claim::Running(_) if ask.ask(RUNNING) => Some(Ok(Next::Run(None))),
+        Claim::Running(running) => running.summon(patience).then_some(Ok(Next::Leave)),
+    }
+}
+
 // One app runs for a data folder. A start that should show the window asks the user before it
 // starts a second app beside one that runs, and otherwise asks that app for its window; a start
-// minimized or hidden leaves quietly.
+// minimized or hidden leaves quietly. An app that does not answer, as one that is just quitting,
+// leaves the folder to this start, which claims it again once.
 pub(crate) fn settle(
     name: &str,
     summon: bool,
     ask: &dyn Ask,
     patience: Duration,
 ) -> Result<Next, String> {
-    match claim(name)? {
-        Claim::Held(held) => Ok(Next::Run(Some(held))),
-        Claim::Running(_) | Claim::Unreachable if !summon => Ok(Next::Leave),
-        Claim::Unreachable => Ok(answered(ask.ask(UNREACHABLE))),
-        Claim::Running(_) if ask.ask(RUNNING) => Ok(Next::Run(None)),
-        Claim::Running(running) => shown(name, running, patience),
-    }
-}
-
-// An app that does not answer, as one that is just quitting, leaves the folder to this start.
-fn shown(name: &str, running: Running, patience: Duration) -> Result<Next, String> {
-    if running.summon(patience) {
-        return Ok(Next::Leave);
-    }
-    drop(running);
-    match claim(name)? {
-        Claim::Held(held) => Ok(Next::Run(Some(held))),
-        Claim::Running(_) | Claim::Unreachable => Err(SILENT.to_owned()),
+    let mut unanswered = false;
+    loop {
+        if let Some(done) = decided(claim(name)?, unanswered, summon, ask, patience) {
+            return done;
+        }
+        unanswered = true;
     }
 }
 

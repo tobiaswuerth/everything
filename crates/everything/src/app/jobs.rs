@@ -36,7 +36,18 @@ pub(crate) struct ThreadSpawner(Arc<ThreadPool>);
 
 impl ThreadSpawner {
     pub(crate) fn new() -> io::Result<Self> {
-        let pool = rayon::ThreadPoolBuilder::new().build().map_err(io::Error::other)?;
+        Self::with_handler(|thread| {
+            thread::Builder::new().spawn(move || thread.run()).map(|_detached| ())
+        })
+    }
+
+    // The handler starts each thread of the pool; the pool is not built when one cannot start.
+    fn with_handler<H>(handler: H) -> io::Result<Self>
+    where
+        H: FnMut(rayon::ThreadBuilder) -> io::Result<()>,
+    {
+        let builder = rayon::ThreadPoolBuilder::new().spawn_handler(handler);
+        let pool = builder.build().map_err(io::Error::other)?;
         Ok(Self(Arc::new(pool)))
     }
 }

@@ -1,20 +1,35 @@
 use core::time::Duration;
 use std::fs;
+use std::io::ErrorKind;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::sync::Barrier;
 use std::thread;
 
-use super::{LayoutStore, SettingsStore};
+use serde::Serialize;
+use serde::ser::{Error as _, Serializer};
+
+use super::{LayoutStore, SettingsStore, StoreError, TomlFile};
 use crate::domain::footprint::Measure;
 use crate::domain::layout::{Layout, MapChange, Side};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};
-use crate::test_support::{tree, write_file};
+use crate::test_support::{Locked, tree, write_file};
 
 // A sharing mode as winnt.h defines it.
 const FILE_SHARE_READ: u32 = 1;
+
+struct Unwritable;
+
+impl Serialize for Unwritable {
+    fn serialize<S>(&self, _serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        Err(S::Error::custom("not serializable"))
+    }
+}
 
 fn custom() -> Settings {
     let mut draft = SettingsDraft::new(&Settings::default());
@@ -343,4 +358,26 @@ fn saves_succeed_while_another_program_has_the_lock_file_open() {
         .expect("opened for reading");
     store.save(&Settings::default(), &custom()).expect("saved while it is read");
     drop(reader);
+}
+
+#[test]
+fn a_value_that_cannot_be_serialized_or_a_folder_that_cannot_be_made_is_an_io_error() {
+    let dir = tree(&["file"]);
+    let error = TomlFile::in_dir(dir.path(), "x.toml").write(&Unwritable).expect_err("refused");
+    assert!(error.to_string().contains("not serializable"), "{error}");
+    assert!(!dir.path().join("x.toml").exists());
+    let below_a_file = LayoutStore::in_dir(&dir.path().join("file").join("below"));
+    let blocked = below_a_file.save(&Layout::default()).expect_err("no folder below a file");
+    assert!(blocked.to_string().starts_with("could not access "), "{blocked}");
+}
+
+#[test]
+fn a_lock_file_that_cannot_be_created_is_an_io_error() {
+    let dir = tree(&["kept.txt"]);
+    let no_files = Locked::denying(dir.path(), "(WD)");
+    let saved = SettingsStore::in_dir(dir.path()).save(&Settings::default(), &custom());
+    drop(no_files);
+    let Err(StoreError::Io { path, source }) = saved else { panic!("an I/O error: {saved:?}") };
+    assert!(path.ends_with("settings.lock"), "{}", path.display());
+    assert_eq!(source.kind(), ErrorKind::PermissionDenied);
 }
