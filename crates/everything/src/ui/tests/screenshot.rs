@@ -1,19 +1,21 @@
 // The README's screenshot: a window over a made-up folder, so that it shows nothing of a real disk.
 // Run with UPDATE_SNAPSHOTS=1 to write docs/screenshot.png again after the window changed.
 
+use alloc::sync::Arc;
 use std::collections::HashMap;
 use std::path::Path;
 
 use eframe::egui::Theme;
 use egui_kittest::{Harness, SnapshotOptions};
 
-use super::{EverythingApp, app, layouts, store};
+use super::{EverythingApp, app_with, layouts, platform, store};
+use crate::app::indexer::Indexer;
 use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, SEPARATOR};
 use crate::domain::layout::{Layout, MapChange};
 use crate::domain::settings::{Settings, SettingsDraft, Theme as StoredTheme};
 use crate::system::cache::IndexCache;
 use crate::system::fonts::windows_fonts;
-use crate::test_support::HeldSpawner;
+use crate::test_support::{FakeClock, FakeWatcher, FixedScanner, InlineSpawner, RecordingDesktop};
 use crate::ui::Start;
 use crate::ui::theme;
 
@@ -82,25 +84,31 @@ fn demo_index() -> Index {
     builder.finish()
 }
 
-// Settings and an index file as a scan of the demo folder would have left them, and a layout that
-// shows the size map.
+// Settings that index the demo folder, and a layout that shows the size map beside columns as wide
+// as the list.
 fn prepare_demo(dir: &Path) {
     let mut draft = SettingsDraft::new(&Settings::default());
     *draft.roots_mut() = ROOT.to_owned();
     *draft.theme_mut() = StoredTheme::Light;
     let settings = draft.parse().expect("valid");
     store(dir).save(&Settings::default(), &settings).expect("saves");
-    let cache = IndexCache::in_dir(&dir.join("appdata"));
-    cache.save(&settings.scan_key(), &demo_index(), &[]).expect("saves the index");
     let mut layout = Layout::default();
     layout.map_mut().change(MapChange::Shown(true));
+    layout.list_mut().set_fit_columns(true);
     layouts(dir).save(&layout).expect("saves");
 }
 
-// The window shows the index file and leaves the scan of the made-up folder waiting.
+// The window at rest once its scan has found the made-up folder, following changes live.
 fn demo_window(dir: &Path) -> Harness<'static, EverythingApp> {
-    let held = HeldSpawner::default();
-    let app = app(dir, Box::new(held.clone()), Start::Normal);
+    let clock = FakeClock::default();
+    let (cache, scanner) =
+        (IndexCache::in_dir(&dir.join("appdata")), Arc::new(FixedScanner::new(demo_index())));
+    let watcher = Box::new(FakeWatcher::default());
+    let shared = Arc::new(clock.clone());
+    let indexer =
+        Indexer::new((cache, scanner), Box::new(InlineSpawner), watcher, shared, NAMES_BUDGET);
+    let shown = platform(RecordingDesktop::default(), None, &clock);
+    let app = app_with(dir, indexer, Start::Normal, shown);
     let mut harness =
         Harness::builder().with_size([1400.0, 700.0]).with_theme(Theme::Light).wgpu().build_eframe(
             move |creation| {
@@ -110,7 +118,6 @@ fn demo_window(dir: &Path) -> Harness<'static, EverythingApp> {
                 app
             },
         );
-    held.run(0);
     for _frame in 0..8_u32 {
         harness.step();
     }
