@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-11
 
 ### Added
 
@@ -114,6 +114,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.5.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.3.0
 [0.2.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.2.1
