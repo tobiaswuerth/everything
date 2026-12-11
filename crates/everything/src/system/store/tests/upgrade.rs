@@ -1,7 +1,8 @@
 use core::time::Duration;
 
 use super::super::{LayoutStore, SettingsStore};
-use crate::domain::layout::{Layout, Side};
+use crate::domain::footprint::Measure;
+use crate::domain::layout::{Layout, MapChange, Side};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::test_support::{tree, write_file};
@@ -71,4 +72,34 @@ fn settings_and_layout_files_written_by_version_0_4_0_load_with_the_map_hidden()
     layout.columns_mut().shift(Column::Name, Side::Right);
     assert_eq!(loaded, layout);
     assert!(!loaded.map().shown(), "the map stays closed until it is opened");
+}
+
+#[test]
+fn settings_and_layout_files_written_by_version_0_5_0_load_with_their_boxes_as_tiles_and_no_levels()
+{
+    let (settings, loaded) = released(
+        include_bytes!("../fixtures/settings-0.5.0.toml"),
+        include_bytes!("../fixtures/layout-0.5.0.toml"),
+    );
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "C:\\Users\\Example\\Projekte\nE:\\".to_owned();
+    *draft.exclude_names_mut() = "*.tmp\n.git".to_owned();
+    *draft.exclude_paths_mut() = "E:\\$RECYCLE.BIN".to_owned();
+    *draft.close_to_tray_mut() = false;
+    *draft.theme_mut() = Theme::Dark;
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut layout = Layout::default();
+    layout.columns_mut().toggle(Column::Size);
+    layout.columns_mut().set_width(Column::Name, 300.0);
+    layout.columns_mut().shift(Column::Modified, Side::Left);
+    let map = [
+        MapChange::Shown(true),
+        MapChange::Tiles(450),
+        MapChange::Measure(Measure::Entries),
+        MapChange::Width(520.0),
+    ];
+    for change in map {
+        layout.map_mut().change(change);
+    }
+    assert_eq!(loaded, layout);
 }

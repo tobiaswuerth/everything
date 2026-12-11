@@ -1,5 +1,7 @@
-use alloc::collections::VecDeque;
-use std::collections::HashSet;
+use alloc::collections::BinaryHeap;
+use core::cmp::Reverse;
+use core::iter;
+use std::collections::{HashMap, HashSet};
 
 use super::{Tile, split};
 use crate::domain::footprint::{Footprint, Measure, Weight};
@@ -9,19 +11,20 @@ use crate::domain::snapshot::Snapshot;
 #[cfg(test)]
 mod tests;
 
-// An opened folder shows this many levels more than the view.
-const EXTRA_LEVELS: u8 = 2;
 // The strip at the top of an opened folder's tile that names it.
 const HEADER: u32 = 18;
+// The most hues the map tells regions apart by; regions past them stay neutral.
+const HUES: usize = 8;
 // The border around the inside of an opened folder's tile.
 const INSET: u32 = 2;
 // Items whose tile would cover fewer pixels than this merge into the rest of their folder.
 const MIN_AREA: u128 = 64;
+// An item gets a tile of its own only where it covers at least this part of the area an even
+// share of the tiles would give it; smaller ones merge into the rest of their folder, so that the
+// tiles go to the largest items, whatever their depth.
+const SHARE: u128 = 4;
 // The narrowest inside of a folder worth showing contents in.
 const MIN_SIDE: u32 = 8;
-// The smallest tile that offers to open its folder further.
-const OPENABLE_HEIGHT: u32 = 48;
-const OPENABLE_WIDTH: u32 = 80;
 
 // What a tile stands for: an entry, or the rest of a folder (None: of the top) merged into one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,22 +35,20 @@ pub(crate) enum Item {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Placed {
-    depth: u8,
-    group: usize,
+    group: Option<usize>,
     holds: bool,
     item: Item,
     openable: bool,
+    parent: Option<usize>,
+    shade: u8,
     tile: Tile,
     weight: Weight,
 }
 
 impl Placed {
-    pub(crate) const fn depth(self) -> u8 {
-        self.depth
-    }
-
-    // Which of the top tiles this one lies in, counted from the heaviest.
-    pub(crate) const fn group(self) -> usize {
+    // Which hue the tile takes, counted from the largest region; None for the frames of folders
+    // split into regions, for the rest of a folder, and for regions past the hues.
+    pub(crate) const fn group(self) -> Option<usize> {
         self.group
     }
 
@@ -60,8 +61,15 @@ impl Placed {
         self.item
     }
 
+    // Whether the tile is a folder that has room to show listed entries inside but does not.
     pub(crate) const fn openable(self) -> bool {
         self.openable
+    }
+
+    // How far the tile's shade lies from its region's hue: deeper tiles are paler, and each tile
+    // differs from the one beside it.
+    pub(crate) const fn shade(self) -> u8 {
+        self.shade
     }
 
     pub(crate) const fn tile(self) -> Tile {
@@ -73,83 +81,139 @@ impl Placed {
     }
 }
 
-// What the map shows: how many levels, which folders were opened further, by which measure, and
-// at most how many tiles.
+// What the map shows: by which measure, at most how many tiles, and the folders asked to be
+// shown inside, which open before any other.
 #[derive(Debug)]
-pub(crate) struct View<'opened> {
+pub(crate) struct View<'drilled> {
     cap: usize,
-    depth: u8,
+    drilled: &'drilled HashSet<EntryId>,
     measure: Measure,
-    opened: &'opened HashSet<EntryId>,
 }
 
-impl<'opened> View<'opened> {
+impl<'drilled> View<'drilled> {
     pub(crate) const fn new(
         measure: Measure,
-        depth: u8,
-        opened: &'opened HashSet<EntryId>,
         cap: usize,
+        drilled: &'drilled HashSet<EntryId>,
     ) -> Self {
-        Self { cap, depth, measure, opened }
+        Self { cap, drilled, measure }
     }
 }
 
-// The space a folder's tiles share: its area and how many tiles the cap still allows.
+// The space a folder's tiles share: its area, how many tiles the cap still allows, and the least
+// area a tile of its own needs.
 #[derive(Clone, Copy, Debug)]
 struct Room {
     area: u64,
+    least: u128,
     tiles: usize,
 }
 
-// A folder whose contents are laid out in a tile: how deep it lies and may go, and which top tile
-// it lies in.
-#[derive(Clone, Copy, Debug)]
-struct Level {
-    depth: u8,
-    group: Option<usize>,
-    limit: u8,
-    parent: Option<EntryId>,
-    tile: Tile,
+// A folder tile that could show its contents: where it was placed, its inside, and whether it
+// lies toward or inside a folder asked to be shown inside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Candidate {
+    area: u64,
+    drilled: bool,
+    folder: EntryId,
+    index: usize,
+    inside: Tile,
+    within: bool,
 }
 
-// What planning reads: the listed rows' footprint in its snapshot, and the view asked for.
+impl Candidate {
+    // The order folders open in: those toward or inside a folder asked to be shown inside first,
+    // then the largest, then the first placed.
+    const fn queued(self) -> (bool, u64, Reverse<usize>, Self) {
+        (self.drilled, self.area, Reverse(self.index), self)
+    }
+}
+
+type Queue = BinaryHeap<(bool, u64, Reverse<usize>, Candidate)>;
+
+// What planning reads: the listed rows' footprint in its snapshot, the view asked for, the
+// folders on the way to those asked to be shown inside, the least area of a tile of its own, and
+// how many tiles the overview and the folders asked to be shown inside may take together.
 struct Planner<'planned> {
+    budget: usize,
     footprint: &'planned Footprint,
+    least: u128,
     snapshot: &'planned Snapshot,
+    toward: HashSet<EntryId>,
     view: &'planned View<'planned>,
 }
 
+// A folder whose contents are being laid out: where, whether it is or lies toward or inside a
+// folder asked to be shown inside, and whether inside one.
+#[derive(Clone, Copy, Debug)]
+struct Opening {
+    drilled: bool,
+    folder: Option<EntryId>,
+    parent: Option<usize>,
+    space: Tile,
+    within: bool,
+}
+
 impl Planner<'_> {
-    // A tile for an item of a level and, for a folder that shows its contents, the level inside it.
-    fn placed(
+    fn candidate(
         &self,
-        level: Level,
-        (item, weight): (Item, Weight),
-        room: Tile,
-        position: usize,
-    ) -> (Placed, Option<Level>) {
-        let folder = match item {
-            Item::Entry(id) if self.snapshot.meta(id).is_dir() => Some(id),
-            Item::Entry(_) | Item::Rest(_) => None,
-        };
-        let deeper = level.depth.saturating_add(1);
-        let reach = folder
-            .filter(|id| self.view.opened.contains(id))
-            .map_or(level.limit, |_| level.limit.max(deeper.saturating_add(EXTRA_LEVELS)));
-        let inside = folder.filter(|_| deeper < reach).and_then(|_| inner(room));
-        let big = room.width() >= OPENABLE_WIDTH && room.height() >= OPENABLE_HEIGHT;
-        let openable =
-            inside.is_none() && big && folder.is_some_and(|id| holds_more(self.footprint, id));
-        let group = level.group.unwrap_or(position);
-        let next = folder.zip(inside).map(|(id, tile)| Level {
-            depth: deeper,
-            group: Some(group),
-            limit: reach,
-            parent: Some(id),
-            tile,
-        });
-        let holds = inside.is_some();
-        (Placed { depth: level.depth, group, holds, item, openable, tile: room, weight }, next)
+        item: Item,
+        tile: Tile,
+        opening: Opening,
+        order: usize,
+    ) -> Option<Candidate> {
+        let Item::Entry(id) = item else { return None };
+        let folder = Some(id).filter(|&entry| {
+            self.snapshot.meta(entry).is_dir() && holds_more(self.footprint, entry)
+        })?;
+        let drilled = opening.within || self.toward.contains(&folder);
+        let within = opening.within || self.view.drilled.contains(&folder);
+        inner(tile).map(|inside| Candidate {
+            area: tile.area(),
+            drilled,
+            folder,
+            index: order,
+            inside,
+            within,
+        })
+    }
+
+    // Lays out the folder's contents and queues those that could open in turn; a folder that
+    // would show nothing of its own, only the rest of itself, stays closed.
+    // How many tiles there may be once the opening is laid out: folders asked to be shown inside
+    // take tiles of their own beyond the overview's.
+    const fn limit(&self, drilled: bool) -> usize {
+        if drilled { self.budget } else { self.view.cap }
+    }
+
+    fn open(&self, opening: Opening, placed: &mut Vec<Placed>, queue: &mut Queue) {
+        let tiles = self.limit(opening.drilled).saturating_sub(placed.len());
+        let area = opening.space.area();
+        // Inside a folder asked to be shown inside, the tiles share its own area, more finely.
+        let least = if opening.within { share(area, self.view.cap) } else { self.least };
+        let room = Room { area, least, tiles };
+        let kept = contents(self.snapshot, self.footprint, opening.folder, self.view, room);
+        if opening.parent.is_some() && !kept.iter().any(|&(item, _)| matches!(item, Item::Entry(_)))
+        {
+            return;
+        }
+        let values: Vec<u64> =
+            kept.iter().map(|&(_, weight)| weight.by(self.view.measure)).collect();
+        for ((item, weight), tile) in kept.into_iter().zip(split(&values, opening.space)) {
+            let candidate = self.candidate(item, tile, opening, placed.len());
+            queue.extend(candidate.map(Candidate::queued));
+            let (parent, openable) = (opening.parent, candidate.is_some());
+            placed.push(Placed {
+                group: None,
+                holds: false,
+                item,
+                openable,
+                parent,
+                shade: 0,
+                tile,
+                weight,
+            });
+        }
     }
 
     // Where the map starts: above the indexed folders, or inside the only one when it holds listed
@@ -179,7 +243,7 @@ fn contents(
     let total = u128::from(inside.by(view.measure));
     let seen = |weight: Weight| {
         let share = u128::from(weight.by(view.measure)).saturating_mul(u128::from(room.area));
-        share.checked_div(total).unwrap_or(0) >= MIN_AREA
+        share.checked_div(total).unwrap_or(0) >= room.least
     };
     let mut kept: Vec<(Item, Weight)> = Vec::new();
     let mut shown = Weight::default();
@@ -211,38 +275,110 @@ fn inner(tile: Tile) -> Option<Tile> {
     fits.then_some(Tile::new(left, top, width, height))
 }
 
+// The least area a tile of its own needs where tiles share the area: a part of an even share.
+fn share(area: u64, tiles: usize) -> u128 {
+    let count = u128::try_from(tiles).unwrap_or(u128::MAX);
+    let even = u128::from(area).checked_div(count).unwrap_or(0);
+    MIN_AREA.max(even.checked_div(SHARE).unwrap_or(0))
+}
+
 fn holds_more(footprint: &Footprint, folder: EntryId) -> bool {
     !footprint.children(Some(folder), Measure::Bytes).is_empty()
 }
 
-// Tiles for what the listed rows weigh, level by level from the top down, so that the cap cuts
-// off the deepest levels first. A folder within the view's depth, or opened further, shows its
-// contents inside its tile; one at the edge with room to show more can be opened.
+// The folders asked to be shown inside and every folder above them.
+fn toward(snapshot: &Snapshot, drilled: &HashSet<EntryId>) -> HashSet<EntryId> {
+    drilled
+        .iter()
+        .flat_map(|&folder| iter::successors(Some(folder), |&id| snapshot.parent(id)))
+        .collect()
+}
+
+// Tiles for what the listed rows weigh: the top level fills the area, and each further tile goes
+// to opening the largest folder shown, whatever its depth, so that the map spends its tiles where
+// the space is. Folders asked to be shown inside, and those on the way to them, open first.
 pub(crate) fn plan(
     snapshot: &Snapshot,
     footprint: &Footprint,
     view: &View<'_>,
     area: Tile,
 ) -> Vec<Placed> {
-    let planner = Planner { footprint, snapshot, view };
-    let first =
-        Level { depth: 0, group: None, limit: view.depth, parent: planner.top(), tile: area };
+    let toward = toward(snapshot, view.drilled);
+    let budget = view.cap.saturating_mul(view.drilled.len().saturating_add(1));
+    let least = share(area.area(), view.cap);
+    let planner = Planner { budget, footprint, least, snapshot, toward, view };
     let mut placed: Vec<Placed> = Vec::new();
-    let mut pending = VecDeque::from([first]);
-    while let Some(level) = pending.pop_front() {
-        let tiles = view.cap.saturating_sub(placed.len());
-        if tiles == 0 {
-            break;
-        }
-        let room = Room { area: level.tile.area(), tiles };
-        let kept = contents(snapshot, footprint, level.parent, view, room);
-        let values: Vec<u64> = kept.iter().map(|&(_, weight)| weight.by(view.measure)).collect();
-        let spaces = split(&values, level.tile);
-        for (position, (entry, space)) in kept.into_iter().zip(spaces).enumerate() {
-            let (tile, next) = planner.placed(level, entry, space, position);
-            placed.push(tile);
-            pending.extend(next);
-        }
+    let mut queue = BinaryHeap::new();
+    let top = planner.top();
+    let first = Opening { drilled: false, folder: top, parent: None, space: area, within: false };
+    planner.open(first, &mut placed, &mut queue);
+    // Folders toward or inside those asked to be shown inside come first: once one of the others
+    // finds no tile left, none of the rest will.
+    while let Some((_, _, _, next)) = queue.pop()
+        && placed.len() < planner.limit(next.drilled)
+    {
+        let opening = Opening {
+            drilled: next.drilled,
+            folder: Some(next.folder),
+            parent: Some(next.index),
+            space: next.inside,
+            within: next.within,
+        };
+        planner.open(opening, &mut placed, &mut queue);
+    }
+    coloured(opened(placed))
+}
+
+// Marks the folders that show what they hold, which can no longer be opened.
+fn opened(mut placed: Vec<Placed>) -> Vec<Placed> {
+    let parents: HashSet<usize> = placed.iter().filter_map(|tile| tile.parent).collect();
+    for (index, tile) in placed.iter_mut().enumerate() {
+        tile.holds = parents.contains(&index);
+        tile.openable &= !tile.holds;
+    }
+    placed
+}
+
+// Splits the map into regions of even area for the hues, whatever their depth: from the top
+// tiles on, the largest region that shows two entries or more inside is replaced by them while
+// the hues suffice. The regions take the hues largest first, and each entry the hue of the region
+// it lies in, paler the deeper it lies, alternating with the one beside it. Tiles are placed after
+// the folder they lie in, so one pass passes the hues down.
+fn coloured(mut placed: Vec<Placed>) -> Vec<Placed> {
+    let area = |index: usize| placed.get(index).map_or(0, |tile| tile.tile.area());
+    let entries = |parent: Option<usize>| -> Vec<usize> {
+        let inside = placed.iter().enumerate().filter(|(_, tile)| tile.parent == parent);
+        inside
+            .filter(|(_, tile)| matches!(tile.item, Item::Entry(_)))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    let mut regions = entries(None);
+    loop {
+        let fit = HUES.saturating_add(1).saturating_sub(regions.len());
+        let split = regions
+            .iter()
+            .enumerate()
+            .map(|(position, &region)| (position, region, entries(Some(region))))
+            .filter(|(_, _, inside)| inside.len() >= 2 && inside.len() <= fit)
+            .max_by_key(|&(_, region, _)| (area(region), Reverse(region)));
+        let Some((position, _, inside)) = split else { break };
+        let _split = regions.remove(position);
+        regions.extend(inside);
+    }
+    regions.sort_by_key(|&region| (Reverse(area(region)), region));
+    let hues: HashMap<usize, usize> =
+        regions.into_iter().take(HUES).enumerate().map(|(hue, region)| (region, hue)).collect();
+    let mut found: Vec<Option<(usize, u8)>> = Vec::with_capacity(placed.len());
+    for (index, tile) in placed.iter_mut().enumerate() {
+        let own = hues.get(&index).map(|&hue| (hue, 0_u8));
+        let above = tile.parent.and_then(|parent| found.get(parent).copied().flatten());
+        let inherited = above.map(|(hue, below)| (hue, below.saturating_add(1)));
+        let region = own.or(inherited).filter(|_| matches!(tile.item, Item::Entry(_)));
+        let beside = u8::from(!index.is_multiple_of(2));
+        tile.group = region.map(|(hue, _)| hue);
+        tile.shade = region.map_or(0, |(_, below)| below.saturating_mul(2).saturating_add(beside));
+        found.push(region);
     }
     placed
 }

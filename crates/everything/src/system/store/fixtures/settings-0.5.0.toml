@@ -1,0 +1,7 @@
+close_to_tray = false
+exclude_names = ["*.tmp", ".git"]
+exclude_paths = ['E:\$RECYCLE.BIN']
+rescan = true
+rescan_minutes = 10
+roots = ['C:\Users\Example\Projekte', 'E:\']
+theme = "dark"

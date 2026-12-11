@@ -1,6 +1,5 @@
 use super::{
-    ColumnLayout, Columns, Layout, MAX_BOXES, MAX_LEVELS, MAX_WIDTH, MIN_WIDTH, MapChange,
-    MapLayout, Side,
+    ColumnLayout, Columns, Layout, MAX_TILES, MAX_WIDTH, MIN_WIDTH, MapChange, MapLayout, Side,
 };
 use crate::domain::footprint::Measure;
 use crate::domain::order::Column;
@@ -101,7 +100,7 @@ fn a_layout_read_from_disk_is_repaired_to_hold_every_column_once() {
 #[test]
 fn the_map_is_hidden_by_default_and_weighs_by_size() {
     let map = Layout::default().map().clone();
-    assert_eq!((map.shown(), map.width(), map.levels(), map.boxes()), (false, 360.0, 3, 300));
+    assert_eq!((map.shown(), map.width(), map.tiles()), (false, 360.0, 300));
     assert_eq!(map.measure(), Measure::Bytes);
 }
 
@@ -109,18 +108,9 @@ fn the_map_is_hidden_by_default_and_weighs_by_size() {
 fn map_choices_are_kept_within_bounds() {
     let mut layout = Layout::default();
     let map = layout.map_mut();
-    let changes = [
-        (MapChange::Levels(0), 1),
-        (MapChange::Levels(200), MAX_LEVELS),
-        (MapChange::Levels(5), 5),
-    ];
-    for (change, levels) in changes {
-        map.change(change);
-        assert_eq!(map.levels(), levels);
-    }
-    for (asked, boxes) in [(0, 10), (60_000, MAX_BOXES), (500, 500)] {
-        map.change(MapChange::Boxes(asked));
-        assert_eq!(map.boxes(), boxes);
+    for (asked, tiles) in [(0, 10), (60_000, MAX_TILES), (500, 500)] {
+        map.change(MapChange::Tiles(asked));
+        assert_eq!(map.tiles(), tiles);
     }
     for (asked, width) in [(f32::NAN, 360.0), (10.0, 160.0), (1e9, MAX_WIDTH), (400.4, 400.0)] {
         map.change(MapChange::Width(asked));
@@ -133,10 +123,9 @@ fn map_choices_are_kept_within_bounds() {
 
 #[test]
 fn a_map_read_from_disk_is_kept_within_bounds() {
-    let map =
-        MapLayout { boxes: 1, levels: 99, measure: Measure::Entries, shown: true, width: -5.0 };
+    let map = MapLayout { measure: Measure::Entries, shown: true, tiles: 1, width: -5.0 };
     let layout = Layout { columns: Columns::default(), map, ..Layout::default() }.normalized();
     let read = layout.map();
-    assert_eq!((read.boxes(), read.levels(), read.width()), (10, MAX_LEVELS, 160.0));
+    assert_eq!((read.tiles(), read.width()), (10, 160.0));
     assert_eq!((read.measure(), read.shown()), (Measure::Entries, true));
 }
