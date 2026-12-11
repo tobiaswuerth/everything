@@ -71,11 +71,11 @@ pub(super) fn beside(harness: &Harness<'_, EverythingApp>) -> Vec<String> {
         .collect()
 }
 #[test]
-fn the_strip_reaches_the_window_edge_and_its_bar_is_easy_to_grab() {
+fn the_scroll_bar_sits_at_the_window_edge_and_is_easy_to_grab() {
     let (harness, _dir) = opened(&letters(), |_| {});
     let (bar, strip) = (scroll_bar(&harness), harness.get_by_label("Scroll strip").rect());
-    assert!(strip.right() >= WIDE - 4.0, "at the edge, not after the last column: {strip:?}");
-    assert!(bar.left() >= strip.left() && bar.width() >= 12.0, "wide enough to grab: {bar:?}");
+    assert!(bar.right() >= WIDE - 4.0, "at the edge, not after the last column: {bar:?}");
+    assert!(strip.right() >= bar.right() && bar.width() >= 12.0, "wide enough to grab: {bar:?}");
     let name = harness.get_by_role_and_label(Role::ColumnHeader, "Name, sorted ascending").rect();
     assert!(name.left() >= 8.0, "the list keeps its margin on the left: {name:?}");
 }

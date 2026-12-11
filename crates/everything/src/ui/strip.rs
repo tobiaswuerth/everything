@@ -26,9 +26,9 @@ const FINE_SIZE: f32 = 11.0;
 const HANDLE_INSET: f32 = 3.0;
 const HANDLE_MIN_LENGTH: f32 = 48.0;
 const HANDLE_ROUND: u8 = 4;
-// The gap between the list and the bar, which keeps the strip's edge clear of the handle.
+// The gap between the list and the map, which keeps the strip's edge clear of the ticks.
 const GAP: i8 = 4;
-// Where the labels start right of the bar: past the longest tick and a little space.
+// Where the labels start in the map: past the longest tick and a little space.
 const LABELS_FROM: f32 = 12.0;
 // How far a drag must move the list before the bar asks for it: less is already where it is.
 const MOVED: f32 = 0.5;
@@ -115,11 +115,11 @@ pub(super) fn reserve(ui: &mut Ui, mapped: bool, list: &mut ListLayout) -> Rect 
 
 // Draws the strip in its place along the list's body; what it asks the list to do next.
 pub(super) fn show(ui: &mut Ui, place: Rect, body: &Body, scale: &Scale<'_>) -> Option<Scroll> {
-    let edge = pos2(place.left(), body.rect.top());
-    let track = Align2::LEFT_TOP.anchor_size(edge, vec2(BAR_WIDTH, body.rect.height()));
+    let edge = pos2(place.right(), body.rect.top());
+    let track = Align2::RIGHT_TOP.anchor_size(edge, vec2(BAR_WIDTH, body.rect.height()));
     let id = ui.scope_id().with("scroll strip");
     let (bar, scrolled) = scroll_bar(ui, track, body, id);
-    let map = Rect::from_x_y_ranges(track.right()..=place.right(), body.rect.y_range());
+    let map = Rect::from_x_y_ranges(place.left()..=track.left(), body.rect.y_range());
     if map.width() <= 0.0 {
         return scrolled;
     }
@@ -202,8 +202,8 @@ fn grabbed(ui: &Ui, response: &Response, handle: Rect, id: Id) -> Option<f32> {
     None
 }
 
-// The map's marks: the rows shown as a band, and the marks of the sorted column with their ticks
-// from the bar; where each label lies, and the row it begins at.
+// The map's marks: the rows shown as a band, and the marks of the sorted column with their ticks;
+// where each label lies, and the row it begins at.
 fn scroll_map(
     ui: &mut Ui,
     map: Rect,
@@ -224,8 +224,8 @@ fn scroll_map(
     found.iter().map(|mark| (draw_mark(ui, mark, map, body), mark.row())).collect()
 }
 
-// A mark: its tick from the bar, longer the coarser it is, and its label right of the ticks, all
-// labels starting at one line, a line high and kept within the map; where the label lies.
+// A mark: its tick from the map's left edge, longer the coarser it is, and its label right of the
+// ticks, all labels starting at one line, a line high and kept within the map; where it lies.
 fn draw_mark(ui: &mut Ui, mark: &Mark, map: Rect, body: &Body) -> Rect {
     let level = usize::from(mark.level());
     let length = TICKS.get(level).or(TICKS.last()).copied().unwrap_or_default();

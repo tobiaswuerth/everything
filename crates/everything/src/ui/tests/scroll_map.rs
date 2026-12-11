@@ -47,7 +47,8 @@ fn the_labels_start_right_of_the_ticks_on_one_line() {
     assert!(lefts.len() > 10, "{lefts:?}");
     let first = lefts.first().copied().unwrap_or_default();
     assert!(lefts.iter().all(|left| left.total_cmp(&first).is_eq()), "aligned: {lefts:?}");
-    assert!(first >= scroll_bar(&harness).right() + 9.0, "past the longest tick: {first}");
+    assert!(first >= map.left() + 9.0, "past the longest tick: {first}");
+    assert!(map.right() <= scroll_bar(&harness).left(), "the bar right of the map: {map:?}");
 }
 
 #[test]
@@ -255,7 +256,7 @@ fn beside_the_size_map_the_strip_lies_between_the_list_and_the_map() {
     settle(&mut harness);
     let (bar, map) = (scroll_bar(&harness), harness.get_by_label("Scroll map").rect());
     let panel = harness.get_by_label("Count").rect();
-    assert!(bar.right() <= map.left() && map.right() <= panel.left(), "{bar:?} {map:?} {panel:?}");
+    assert!(map.right() <= bar.left() && bar.right() <= panel.left(), "{map:?} {bar:?} {panel:?}");
     assert!(bar.left() > 0.0 && bar.right() <= 1000.0, "in view");
 }
 
