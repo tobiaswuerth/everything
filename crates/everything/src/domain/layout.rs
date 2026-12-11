@@ -44,13 +44,42 @@ pub(crate) struct Columns {
 // What the window keeps between runs: the table's columns and order, the map beside them, and
 // where the window was.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "LayoutFile")]
 pub(crate) struct Layout {
     columns: Columns,
     list: ListLayout,
     map: MapLayout,
     sort: Sorting,
     window: Placement,
+}
+
+// The layout as its file reads, which is kept within bounds when read: 0.6.0 kept whether the
+// columns fit the list at the top, where the list's other choices are now.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct LayoutFile {
+    columns: Columns,
+    fit_columns: Option<bool>,
+    list: ListLayout,
+    map: MapLayout,
+    sort: Sorting,
+    window: Placement,
+}
+
+impl From<LayoutFile> for Layout {
+    fn from(file: LayoutFile) -> Self {
+        let LayoutFile { columns, fit_columns, mut list, map, sort, window } = file;
+        if let Some(fit) = fit_columns {
+            list.set_fit_columns(fit);
+        }
+        Self {
+            columns: columns.normalized(),
+            list: list.normalized(),
+            map: map.normalized(),
+            sort,
+            window: window.normalized(),
+        }
+    }
 }
 
 // The list's own choices: whether its shown columns are kept as wide as it, as the window or the
@@ -123,16 +152,6 @@ impl Layout {
 
     pub(crate) const fn map_mut(&mut self) -> &mut MapLayout {
         &mut self.map
-    }
-
-    pub(crate) fn normalized(self) -> Self {
-        Self {
-            columns: self.columns.normalized(),
-            list: self.list.normalized(),
-            map: self.map.normalized(),
-            window: self.window.normalized(),
-            ..self
-        }
     }
 
     pub(crate) const fn sort(&self) -> (Column, Direction) {

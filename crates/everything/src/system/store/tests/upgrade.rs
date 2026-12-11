@@ -3,7 +3,7 @@ use core::time::Duration;
 use super::super::{LayoutStore, SettingsStore};
 use crate::domain::footprint::Measure;
 use crate::domain::layout::{Layout, MapChange, Side};
-use crate::domain::order::Column;
+use crate::domain::order::{Column, Direction};
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::test_support::{tree, write_file};
 
@@ -105,5 +105,20 @@ fn settings_and_layout_files_written_by_version_0_5_0_load_with_their_boxes_as_t
     for change in map {
         layout.map_mut().change(change);
     }
+    assert_eq!(loaded, layout);
+}
+
+#[test]
+fn a_layout_file_written_by_version_0_6_0_loads_with_its_fit_under_the_list() {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("layout.toml"), include_bytes!("../fixtures/layout-0.6.0.toml"));
+    let loaded = LayoutStore::in_dir(dir.path()).load().expect("layout loads");
+    let mut layout = Layout::default();
+    layout.columns_mut().toggle(Column::Created);
+    layout.columns_mut().set_width(Column::Name, 280.0);
+    layout.list_mut().set_fit_columns(true);
+    layout.sort_as((Column::Size, Direction::Descending));
+    layout.map_mut().change(MapChange::Shown(true));
+    layout.map_mut().change(MapChange::Width(420.0));
     assert_eq!(loaded, layout);
 }

@@ -170,7 +170,7 @@ impl LayoutStore {
     }
 
     pub(crate) fn load(&self) -> Result<Layout, StoreError> {
-        self.file.load::<Layout>().map(Layout::normalized)
+        self.file.load::<Layout>()
     }
 
     pub(crate) fn save(&self, layout: &Layout) -> Result<(), StoreError> {

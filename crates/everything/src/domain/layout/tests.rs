@@ -1,6 +1,6 @@
 use super::{
-    ColumnLayout, Columns, Layout, ListLayout, MAX_TILES, MAX_WIDTH, MIN_WIDTH, MapChange,
-    MapLayout, Side,
+    ColumnLayout, Columns, Layout, LayoutFile, ListLayout, MAX_TILES, MAX_WIDTH, MIN_WIDTH,
+    MapChange, MapLayout, Side,
 };
 use crate::domain::footprint::Measure;
 use crate::domain::order::Column;
@@ -116,8 +116,7 @@ fn map_choices_are_kept_within_bounds() {
 fn a_map_read_from_disk_is_kept_within_bounds() {
     let map = MapLayout { measure: Measure::Entries, shown: true, tiles: 1, width: -5.0 };
     let list = ListLayout { fit_columns: true, scroll_map_width: 1e9 };
-    let layout =
-        Layout { columns: Columns::default(), list, map, ..Layout::default() }.normalized();
+    let layout = Layout::from(LayoutFile { fit_columns: None, list, map, ..LayoutFile::default() });
     assert!(layout.list().fit_columns(), "kept");
     assert!(layout.list().scroll_map_width().total_cmp(&400.0).is_eq(), "the scroll map clamped");
     let read = layout.map();
