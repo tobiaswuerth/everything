@@ -145,6 +145,17 @@ fn dragging_the_handle_scrolls_the_list() {
 }
 
 #[test]
+fn a_press_on_the_track_beside_the_handle_brings_the_handle_there() {
+    let (mut harness, _dir) = opened(&numbered(&["a", "z"], 40), |_| {});
+    let bar = scroll_bar(&harness);
+    let low = pos2(bar.center().x, bar.bottom() - 10.0);
+    pointer(&mut harness, low, Some(true));
+    pointer(&mut harness, low, Some(false));
+    assert!(harness.query_by_label("z-39.txt").is_some(), "scrolled to the end");
+    assert!(harness.query_by_label("a-0.txt").is_none());
+}
+
+#[test]
 fn beside_the_size_map_the_strip_lies_between_the_list_and_the_map() {
     let (mut harness, _dir) = opened_at(&letters(), |_| {}, vec2(1000.0, 600.0));
     harness.get_by_label("Size map").click();
