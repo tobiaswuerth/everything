@@ -144,6 +144,18 @@ fn closing_the_window_keeps_it_running_in_the_tray_by_default_and_can_be_turned_
 }
 
 #[test]
+fn the_scroll_map_shows_by_default_and_can_be_turned_off() {
+    let settings = Settings::default();
+    assert!(settings.scroll_map());
+    let mut draft = SettingsDraft::new(&settings);
+    *draft.scroll_map_mut() = false;
+    let off = draft.parse().expect("valid");
+    assert!(!off.scroll_map());
+    assert!(off.scans_like(&settings), "the scroll map does not change what is scanned");
+    assert_eq!(SettingsDraft::new(&off).parse(), Ok(off));
+}
+
+#[test]
 fn exclude_patterns_longer_than_a_thousand_characters_are_rejected() {
     let name = "x".repeat(1000);
     let path = format!("C:\\{}", "x".repeat(997));

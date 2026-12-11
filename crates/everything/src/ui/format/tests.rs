@@ -1,4 +1,4 @@
-use super::{Formatter, count, kind, size};
+use super::{Formatter, count, kind, round_size, size};
 use crate::domain::index::Meta;
 
 #[test]
@@ -65,7 +65,29 @@ fn the_time_made_shows_where_it_is_known() {
     assert_eq!(formatter.created(Meta::file(0, 5).with_created(1_700_000_000)), "2023-11-14 22:13");
     assert_eq!(formatter.created(Meta::file(0, 5).with_created(-86_400)), "1969-12-31 00:00");
     assert_eq!(formatter.created(Meta::file(0, 5)), "", "unknown, as in an index of 0.5.0");
-    assert_eq!(formatter.year(1_700_000_000), "2023");
+}
+
+#[test]
+fn the_scroll_map_dates_go_from_the_year_to_the_day_and_say_when_none_is_known() {
+    let formatter = Formatter::utc();
+    let levels = [0, 1, 2, 9].map(|level| formatter.date(1_700_000_000, level));
+    assert_eq!(levels, ["2023", "2023-11", "2023-11-14", "2023-11-14"], "past the finest: days");
+    assert_eq!(formatter.date(0, 1), "No date");
+    assert_eq!(formatter.date(i64::MAX, 0), "", "out of range");
+}
+
+#[test]
+fn round_sizes_step_by_one_two_and_five_and_tell_folders_and_empty_files() {
+    let file = |bytes| Meta::file(bytes, 0);
+    assert_eq!(round_size(Meta::dir(0), false), "Folders");
+    assert_eq!(round_size(file(0), false), "0 B");
+    assert_eq!(round_size(file(100), false), "100 B");
+    assert_eq!(
+        [round_size(file(7 * 1024), false), round_size(file(7 * 1024), true)],
+        ["5 KB", "1 KB"]
+    );
+    assert_eq!(round_size(file(5_400_000), false), "5 MB");
+    assert_eq!(round_size(file(u64::MAX), false), "10 EB");
 }
 
 #[test]

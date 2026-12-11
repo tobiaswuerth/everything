@@ -48,6 +48,8 @@ fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
     let mut layout = Layout::default();
     layout.columns_mut().toggle(Column::Path);
     layout.columns_mut().set_width(Column::Name, 322.0);
+    // The width 0.2.0 gave the Path column, which the file holds.
+    layout.columns_mut().set_width(Column::Path, 380.0);
     layout.columns_mut().shift(Column::Size, Side::Left);
     assert_eq!(loaded, layout);
 }

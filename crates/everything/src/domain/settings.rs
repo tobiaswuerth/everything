@@ -119,6 +119,8 @@ pub(crate) struct Settings {
     rescan: bool,
     rescan_minutes: Minutes,
     roots: Roots,
+    // Whether the strip beside the list's scroll bar labels where the sorted column's values lie.
+    scroll_map: bool,
     theme: Theme,
 }
 
@@ -131,6 +133,7 @@ impl Default for Settings {
             rescan: true,
             rescan_minutes: Minutes(DEFAULT_RESCAN_MINUTES),
             roots: Roots::default(),
+            scroll_map: true,
             theme: Theme::default(),
         }
     }
@@ -168,6 +171,10 @@ impl Settings {
         self.scan_key() == other.scan_key()
     }
 
+    pub(crate) const fn scroll_map(&self) -> bool {
+        self.scroll_map
+    }
+
     pub(crate) const fn theme(&self) -> Theme {
         self.theme
     }
@@ -181,6 +188,7 @@ pub(crate) struct SettingsDraft {
     rescan: bool,
     rescan_minutes: u32,
     roots: String,
+    scroll_map: bool,
     theme: Theme,
 }
 
@@ -205,6 +213,7 @@ impl SettingsDraft {
             rescan: settings.rescan,
             rescan_minutes: settings.rescan_minutes.0,
             roots: settings.roots.0.join("\n"),
+            scroll_map: settings.scroll_map,
             theme: settings.theme,
         }
     }
@@ -217,6 +226,7 @@ impl SettingsDraft {
             rescan: self.rescan,
             rescan_minutes: Minutes::try_from(self.rescan_minutes)?,
             roots: Roots::try_from(lines(&self.roots))?,
+            scroll_map: self.scroll_map,
             theme: self.theme,
         };
         drop(settings.rules()?);
@@ -233,6 +243,10 @@ impl SettingsDraft {
 
     pub(crate) const fn roots_mut(&mut self) -> &mut String {
         &mut self.roots
+    }
+
+    pub(crate) const fn scroll_map_mut(&mut self) -> &mut bool {
+        &mut self.scroll_map
     }
 
     pub(crate) const fn theme_mut(&mut self) -> &mut Theme {

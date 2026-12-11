@@ -121,6 +121,8 @@ pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Contro
         ));
         heading(ui, "Appearance");
         drop(ui.horizontal(|row| theme_choice(row, draft.settings.theme_mut())));
+        let strip = "Show a map of the sorted column beside the list's scroll bar";
+        drop(ui.checkbox(draft.settings.scroll_map_mut(), strip));
         heading(ui, "Window");
         let tray = "Keep running in the tray when the window is closed";
         drop(ui.checkbox(draft.settings.close_to_tray_mut(), tray));

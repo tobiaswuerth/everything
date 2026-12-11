@@ -8,6 +8,7 @@ mod rescan;
 mod rows;
 mod screenshot;
 mod scroll;
+mod scroll_map;
 mod settings;
 mod table;
 mod tray;

@@ -103,7 +103,7 @@ fn dragging_a_column_edge_resizes_it_and_the_width_survives_a_restart() {
     let rect = harness.get_by_role_and_label(Role::ColumnHeader, "Path").rect();
     drag(&mut harness, rect.right_center(), rect.translate(vec2(60.0, 0.0)).right_center());
     drop(harness);
-    assert!(saved_width(dir.path(), Column::Path).total_cmp(&440.0).is_eq());
+    assert!(saved_width(dir.path(), Column::Path).total_cmp(&390.0).is_eq());
     let before = fs::read(layout_file(dir.path())).expect("saved");
     drop(open(dir.path()));
     assert_eq!(fs::read(layout_file(dir.path())).expect("kept"), before, "no drift on restart");
@@ -161,19 +161,23 @@ fn the_dates_made_and_the_types_show_once_their_columns_are_ticked_and_sort_by_t
     assert_eq!((types("MP3"), types("TXT")), (1, 2), "Report.txt and report-old.txt");
     assert!(types("Folder") > 0, "docs");
     header_menu(&mut harness, "Path", (Role::CheckBox, "Path"));
+    header_menu(&mut harness, "Date Modified", (Role::CheckBox, "Date Modified"));
     harness.get_by_role_and_label(Role::ColumnHeader, "Type").click();
     settle(&mut harness);
     let order = row_order(&harness, &["docs", "Report.txt", "song.mp3"]);
     assert_eq!(order, ["docs", "song.mp3", "Report.txt"], "folders, then MP3 before TXT");
     drop(harness);
-    assert_eq!(headers(&open(dir.path())).len(), 5, "the choice is kept");
+    assert_eq!(headers(&open(dir.path())).len(), 4, "the choice is kept");
 }
 
-// Where the shown columns end, and where the list they lie in ends, left of its scroll bar.
+// Where the shown columns end, and where the list they lie in ends: at the strip right of it,
+// its scroll map or, with that turned off, its scroll bar.
 fn ends(harness: &Harness<'_, EverythingApp>) -> (f32, f32) {
     let columns = harness.query_all_by_role(Role::ColumnHeader).map(|node| node.rect().max.x);
-    let list = harness.get_by_role(Role::ScrollBar).rect().min.x;
-    (columns.fold(0.0, f32::max), list)
+    let strip = harness
+        .query_by_label("Scroll map")
+        .map_or_else(|| harness.get_by_role(Role::ScrollBar).rect().min.x, |map| map.rect().min.x);
+    (columns.fold(0.0, f32::max), strip)
 }
 
 fn fits(harness: &Harness<'_, EverythingApp>) -> bool {

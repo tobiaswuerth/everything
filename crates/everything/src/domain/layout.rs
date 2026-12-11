@@ -283,7 +283,7 @@ const fn clamped(width: f32, column: Column) -> f32 {
 const fn default_width(column: Column) -> f32 {
     match column {
         Column::Name => 260.0,
-        Column::Path => 380.0,
+        Column::Path => 330.0,
         Column::Size => 90.0,
         Column::Modified | Column::Created => 130.0,
         Column::Type => 80.0,
