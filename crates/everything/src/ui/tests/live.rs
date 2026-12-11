@@ -14,7 +14,6 @@ use crate::test_support::{
 };
 use crate::ui::Start;
 
-const RING_RADIUS: f32 = 7.0;
 const TWO_SECONDS: usize = 120;
 
 struct Watched {
@@ -24,6 +23,22 @@ struct Watched {
 }
 
 impl Watched {
+    // The circles the last frame drew: the Live dot alone, filled.
+    fn circles(&self) -> Vec<(f32, bool)> {
+        self.harness
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| {
+                if let Shape::Circle(circle) = &clipped.shape {
+                    Some((circle.radius, circle.stroke.is_empty()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     fn created(&self, dir: &Path, relative: &str) {
         let path = dir.join("data").join(relative);
         write_file(&path, b"");
@@ -32,13 +47,6 @@ impl Watched {
 
     fn new(dir: &Path) -> Self {
         Self::with(dir, Box::new(InlineSpawner), &RecordingDesktop::default())
-    }
-
-    // Whether the last frame drew the ring around the Live dot, which marks a change just arrived.
-    fn ringed(&self) -> bool {
-        self.harness.output().shapes.iter().any(|clipped| {
-            matches!(&clipped.shape, Shape::Circle(circle) if circle.radius.total_cmp(&RING_RADIUS).is_eq())
-        })
     }
 
     fn two_seconds(&mut self) {
@@ -58,20 +66,17 @@ impl Watched {
 }
 
 #[test]
-fn a_live_change_rings_the_live_dot_for_a_moment() {
+fn a_live_change_leaves_the_live_dot_as_it_is() {
     let dir = fixture();
     let mut watched = Watched::new(dir.path());
     watched.two_seconds();
-    assert!(!watched.ringed(), "not before anything changed");
+    let before = watched.circles();
     watched.created(dir.path(), "docs\\fresh.txt");
-    let mut rang = false;
     for _frame in 0..TWO_SECONDS {
         elapse(&mut watched.harness, &watched.clock, 1, FRAME);
-        rang |= watched.ringed();
+        assert_eq!(watched.circles(), before, "the dot alone, no ring");
     }
-    assert!(rang, "while the change is fresh");
-    watched.two_seconds();
-    assert!(!watched.ringed(), "and no longer once it is a moment old");
+    assert!(watched.harness.query_by_label("fresh.txt").is_some(), "the change arrived");
 }
 
 #[test]

@@ -35,7 +35,6 @@ use crate::system::instance::Summons;
 use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
-use indexing::Indexing;
 use map::Map;
 use removal::Removing;
 pub(crate) use saved::Layouts;
@@ -95,7 +94,6 @@ pub(crate) struct EverythingApp {
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
-    indexing: Indexing,
     list_keys: bool,
     map: Map,
     notes: Notes<Concern>,
@@ -132,7 +130,6 @@ impl EverythingApp {
             dock: Dock::new(platform.tray, start != Start::Hidden),
             draft: None,
             formatter,
-            indexing: Indexing::default(),
             saved,
             scroll: None,
             list_keys: false,
@@ -180,7 +177,7 @@ impl EverythingApp {
             let settings = self.controller.settings();
             let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
-        self.indexing.show(ui, &mut self.controller, self.clock.now());
+        indexing::show(ui, &mut self.controller);
         let map = self.saved.current().map().shown();
         if ui.add(Button::selectable(map, "Size map").frame_when_inactive(true)).clicked() {
             self.saved.current_mut().map_mut().change(MapChange::Shown(!map));
