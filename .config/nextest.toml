@@ -16,6 +16,21 @@ path = "junit.xml"
 filter = "test(=ui::tests::screenshot::the_readme_shows_the_window_with_its_size_map)"
 threads-required = "num-test-threads"
 
+# Tests that drive the shell or make real windows wait on each other inside Windows: run together,
+# each takes several times as long as alone, up to most of its time limit, while together they are
+# hardly done sooner. They run one at a time, beside the other tests.
+[test-groups]
+desktop = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = """
+test(/^system::remove::tests::/) | test(/^system::win32::(dialog|frame|question)::tests::/)
+| test(=system::win32::console::tests::without_any_console_the_text_is_shown_in_a_message_box)
+| test(=system::instance::tests::the_question_is_asked_in_a_message_box)
+| test(=ui::tests::look::the_title_bar_takes_the_stored_theme)
+"""
+test-group = "desktop"
+
 # Every test sees a user profile below a file, which no one can create, so a test that reaches the
 # user's data folders through the environment fails instead of touching them.
 [[profile.default.scripts]]
