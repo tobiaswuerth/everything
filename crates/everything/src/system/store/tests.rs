@@ -206,7 +206,8 @@ fn a_saved_layout_loads_back_and_a_missing_one_is_the_default() {
     layout.columns_mut().toggle(Column::Path);
     layout.columns_mut().set_width(Column::Name, 321.5);
     layout.columns_mut().shift(Column::Size, Side::Left);
-    layout.set_fit_columns(true);
+    layout.list_mut().set_fit_columns(true);
+    layout.list_mut().set_scroll_map_width(150.0);
     for change in
         [MapChange::Measure(Measure::Entries), MapChange::Shown(true), MapChange::Tiles(500)]
     {

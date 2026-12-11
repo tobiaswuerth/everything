@@ -35,6 +35,38 @@ fn the_map_shows_where_each_letter_begins_whether_or_not_the_bar_is_in_use() {
 }
 
 #[test]
+fn the_labels_start_right_of_the_ticks_on_one_line() {
+    let (harness, _dir) = opened(&letters(), |_| {});
+    let map = harness.get_by_label("Scroll map").rect();
+    let lefts: Vec<f32> = harness
+        .query_all_by_role(Role::Label)
+        .map(|node| node.rect())
+        .filter(|rect| map.contains_rect(*rect))
+        .map(|rect| rect.left())
+        .collect();
+    assert!(lefts.len() > 10, "{lefts:?}");
+    let first = lefts.first().copied().unwrap_or_default();
+    assert!(lefts.iter().all(|left| left.total_cmp(&first).is_eq()), "aligned: {lefts:?}");
+    assert!(first >= scroll_bar(&harness).right() + 9.0, "past the longest tick: {first}");
+}
+
+#[test]
+fn dragging_the_strip_edge_widens_the_map_and_the_width_is_kept() {
+    let (mut harness, dir) = opened(&letters(), |_| {});
+    let before = harness.get_by_label("Scroll map").rect().width();
+    let edge = harness.get_by_label("Scroll strip").rect().left_center();
+    pointer(&mut harness, edge, Some(true));
+    pointer(&mut harness, pos2(edge.x - 80.0, edge.y), None);
+    pointer(&mut harness, pos2(edge.x - 80.0, edge.y), Some(false));
+    let wider = harness.get_by_label("Scroll map").rect().width();
+    assert!((wider - before - 80.0).abs() <= 2.0, "{before} to {wider}");
+    drop(harness);
+    let reopened = super::open(dir.path());
+    let kept = reopened.get_by_label("Scroll map").rect().width();
+    assert!((kept - wider).abs() <= 1.0, "{wider} kept as {kept}");
+}
+
+#[test]
 fn a_list_that_fits_its_view_gets_no_marks_since_nothing_scrolls() {
     let (harness, _dir) = opened(&numbered(&["x", "y"], 2), |_| {});
     assert_eq!(shown(&harness, &["X", "Y"]), [false; 2]);
@@ -223,7 +255,7 @@ fn beside_the_size_map_the_strip_lies_between_the_list_and_the_map() {
     settle(&mut harness);
     let (bar, map) = (scroll_bar(&harness), harness.get_by_label("Scroll map").rect());
     let panel = harness.get_by_label("Count").rect();
-    assert!(map.right() <= bar.left() && bar.right() <= panel.left(), "{map:?} {bar:?} {panel:?}");
+    assert!(bar.right() <= map.left() && map.right() <= panel.left(), "{bar:?} {map:?} {panel:?}");
     assert!(bar.left() > 0.0 && bar.right() <= 1000.0, "in view");
 }
 

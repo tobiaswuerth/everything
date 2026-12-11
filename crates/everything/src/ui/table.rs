@@ -76,9 +76,9 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
         ui.close();
     }
     drop(ui.separator());
-    let mut always = layout.fit_columns();
+    let mut always = layout.list().fit_columns();
     if ui.checkbox(&mut always, "Fit columns to window").changed() {
-        layout.set_fit_columns(always);
+        layout.list_mut().set_fit_columns(always);
     }
     let now = ui.button("Fit columns now").clicked();
     if now {
@@ -131,7 +131,7 @@ fn follow(
         layout.columns_mut().set_width(column, width);
     }
     let dragging = ui.input(|input| input.pointer.any_down());
-    if fit_now || (layout.fit_columns() && !dragging) {
+    if fit_now || (layout.list().fit_columns() && !dragging) {
         fit(ui, layout.columns_mut(), (drawn, area.right()), refit);
     }
 }

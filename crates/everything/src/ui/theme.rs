@@ -25,6 +25,7 @@ const LIGHT: Palette = Palette {
     error: Color32::from_rgb(207, 34, 46),
     field: Color32::from_rgb(255, 255, 255),
     good: Color32::from_rgb(26, 127, 55),
+    handle: Color32::from_rgb(128, 137, 147),
     header: Color32::from_rgb(240, 243, 246),
     hover: Color32::from_rgb(234, 238, 242),
     pressed: Color32::from_rgb(221, 227, 234),
@@ -44,6 +45,7 @@ const DARK: Palette = Palette {
     error: Color32::from_rgb(248, 113, 113),
     field: Color32::from_rgb(22, 25, 30),
     good: Color32::from_rgb(63, 185, 80),
+    handle: Color32::from_rgb(110, 118, 128),
     header: Color32::from_rgb(42, 48, 56),
     hover: Color32::from_rgb(50, 57, 66),
     pressed: Color32::from_rgb(60, 68, 79),
@@ -64,6 +66,8 @@ struct Palette {
     error: Color32,
     field: Color32,
     good: Color32,
+    // The scroll bar's handle at rest, which stands out from its track by at least 3 to 1.
+    handle: Color32,
     header: Color32,
     hover: Color32,
     pressed: Color32,
@@ -86,6 +90,12 @@ pub(super) fn apply(context: &Context, theme: Theme) {
 
 pub(super) fn bar(ui: &Ui) -> Frame {
     Frame::NONE.fill(ui.visuals().faint_bg_color).inner_margin(BAR_MARGIN)
+}
+
+// The scroll bar's track, and its handle at rest and while hovered or held.
+pub(super) fn scroll(ui: &Ui) -> (Color32, Color32, Color32) {
+    let palette = if ui.visuals().dark_mode { &DARK } else { &LIGHT };
+    (palette.bar, palette.handle, palette.weak)
 }
 
 // The green of a healthy state, such as live updates.

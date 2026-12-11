@@ -2,7 +2,7 @@ use std::path::Path;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::Shape;
-use eframe::egui::{Align2, Event, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
+use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
@@ -60,11 +60,10 @@ pub(super) fn shown(harness: &Harness<'_, EverythingApp>, labels: &[&str]) -> Ve
     labels.iter().map(|label| harness.query_by_label(label).is_some()).collect()
 }
 
-// The labels in the column beside the scroll bar, from the top; the list ends far left of it.
+// The labels of the scroll map beside the scroll bar, from the top.
 pub(super) fn beside(harness: &Harness<'_, EverythingApp>) -> Vec<String> {
-    let bar = scroll_bar(harness);
-    let column =
-        Align2::RIGHT_TOP.anchor_size(bar.left_top(), vec2(140.0, bar.height())).expand(1.0);
+    let Some(map) = harness.query_by_label("Scroll map") else { return Vec::new() };
+    let column = map.rect().expand(1.0);
     harness
         .query_all_by_role(Role::Label)
         .filter(|node| column.contains_rect(node.rect()))
@@ -72,11 +71,11 @@ pub(super) fn beside(harness: &Harness<'_, EverythingApp>) -> Vec<String> {
         .collect()
 }
 #[test]
-fn the_scroll_bar_sits_at_the_window_edge_and_is_easy_to_grab() {
+fn the_strip_reaches_the_window_edge_and_its_bar_is_easy_to_grab() {
     let (harness, _dir) = opened(&letters(), |_| {});
-    let bar = scroll_bar(&harness);
-    assert!(bar.right() >= WIDE - 4.0, "at the edge, not after the last column: {bar:?}");
-    assert!(bar.width() >= 12.0, "wide enough to grab: {bar:?}");
+    let (bar, strip) = (scroll_bar(&harness), harness.get_by_label("Scroll strip").rect());
+    assert!(strip.right() >= WIDE - 4.0, "at the edge, not after the last column: {strip:?}");
+    assert!(bar.left() >= strip.left() && bar.width() >= 12.0, "wide enough to grab: {bar:?}");
     let name = harness.get_by_role_and_label(Role::ColumnHeader, "Name, sorted ascending").rect();
     assert!(name.left() >= 8.0, "the list keeps its margin on the left: {name:?}");
 }

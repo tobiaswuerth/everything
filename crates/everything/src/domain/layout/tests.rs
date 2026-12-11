@@ -1,5 +1,6 @@
 use super::{
-    ColumnLayout, Columns, Layout, MAX_TILES, MAX_WIDTH, MIN_WIDTH, MapChange, MapLayout, Side,
+    ColumnLayout, Columns, Layout, ListLayout, MAX_TILES, MAX_WIDTH, MIN_WIDTH, MapChange,
+    MapLayout, Side,
 };
 use crate::domain::footprint::Measure;
 use crate::domain::order::Column;
@@ -114,10 +115,11 @@ fn map_choices_are_kept_within_bounds() {
 #[test]
 fn a_map_read_from_disk_is_kept_within_bounds() {
     let map = MapLayout { measure: Measure::Entries, shown: true, tiles: 1, width: -5.0 };
+    let mut list = ListLayout::default();
+    list.set_fit_columns(true);
     let layout =
-        Layout { columns: Columns::default(), fit_columns: true, map, ..Layout::default() }
-            .normalized();
-    assert!(layout.fit_columns(), "kept");
+        Layout { columns: Columns::default(), list, map, ..Layout::default() }.normalized();
+    assert!(layout.list().fit_columns(), "kept");
     let read = layout.map();
     assert_eq!((read.tiles(), read.width()), (10, 160.0));
     assert_eq!((read.measure(), read.shown()), (Measure::Entries, true));
@@ -142,7 +144,18 @@ fn fitting_spreads_the_room_over_the_shown_columns_only() {
 #[test]
 fn whether_columns_fit_the_window_is_off_until_chosen() {
     let mut layout = Layout::default();
-    assert!(!layout.fit_columns());
-    layout.set_fit_columns(true);
-    assert!(layout.fit_columns());
+    assert!(!layout.list().fit_columns());
+    layout.list_mut().set_fit_columns(true);
+    assert!(layout.list().fit_columns());
+}
+
+#[test]
+fn the_scroll_map_starts_96_points_wide_and_keeps_within_its_bounds() {
+    let mut list = ListLayout::default();
+    assert!(list.scroll_map_width().total_cmp(&96.0).is_eq());
+    let widths = [30.0, 120.4, 1e9, f32::NAN, -5.0].map(|width| {
+        list.set_scroll_map_width(width);
+        list.scroll_map_width()
+    });
+    assert_eq!(widths, [60.0, 120.0, 400.0, 96.0, 60.0], "NaN as at first");
 }

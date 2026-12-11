@@ -283,7 +283,7 @@ impl eframe::App for EverythingApp {
         let layout = self.saved.current_mut();
         let shown = (self.query.as_str(), self.clock.now());
         let reveal = self.map.show(ui, layout.map_mut(), results, shown);
-        let place = strip::reserve(ui, self.controller.settings().scroll_map());
+        let place = strip::reserve(ui, self.controller.settings().scroll_map(), layout.list_mut());
         let (sort, action, body) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {
