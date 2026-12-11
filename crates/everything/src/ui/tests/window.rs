@@ -27,13 +27,7 @@ struct Shown {
 
 impl Shown {
     fn docked(dir: &Path, tray: Option<FakeTray>) -> Self {
-        prepare(dir, &[&dir.join("data")]);
-        let clock = FakeClock::default();
-        let shown = platform(RecordingDesktop::default(), tray, &clock);
-        let app = app_with(dir, inline(dir, &clock), Start::Normal, shown);
-        let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
-        settle(&mut harness);
-        Self { clock, harness }
+        Self::started(dir, tray, Start::Normal)
     }
 
     fn new(dir: &Path) -> Self {
@@ -51,6 +45,16 @@ impl Shown {
         root.maximized = Some(maximized);
         root.minimized = Some(minimized);
         self.wait(1);
+    }
+
+    fn started(dir: &Path, tray: Option<FakeTray>, start: Start) -> Self {
+        prepare(dir, &[&dir.join("data")]);
+        let clock = FakeClock::default();
+        let shown = platform(RecordingDesktop::default(), tray, &clock);
+        let app = app_with(dir, inline(dir, &clock), start, shown);
+        let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
+        settle(&mut harness);
+        Self { clock, harness }
     }
 
     fn wait(&mut self, frames: usize) {
@@ -133,6 +137,18 @@ fn a_window_hidden_in_the_tray_keeps_the_place_it_had_shown() {
     shown.report([-32_000.0, -32_000.0], [1000.0, 700.0], false, false);
     shown.wait(SETTLED);
     assert_eq!(kept(saved(dir.path())), (Some([120.0, 80.0]), [1000.0, 700.0], false));
+}
+
+#[test]
+fn a_window_started_hidden_off_screen_keeps_the_place_saved() {
+    let dir = fixture();
+    let mut layout = Layout::default();
+    layout.window_mut().follow([300.0, 200.0], [900.0, 500.0], true);
+    layouts(dir.path()).save(&layout).expect("saves");
+    let mut shown = Shown::started(dir.path(), None, Start::Hidden);
+    shown.report([-32_000.0, -32_000.0], [900.0, 500.0], false, false);
+    shown.wait(SETTLED);
+    assert_eq!(saved(dir.path()), layout.window());
 }
 
 #[test]

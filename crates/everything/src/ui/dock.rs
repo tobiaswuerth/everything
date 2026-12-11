@@ -69,6 +69,12 @@ impl Dock {
         Self { allowed, tray, visible: false, wanted: None, window: Window::Shown }
     }
 
+    // Whether the window is out of sight on purpose: hidden in the tray, or started off screen for
+    // automated checks, which it never leaves.
+    pub(super) fn out_of_sight(&self) -> bool {
+        self.hidden() || !self.allowed
+    }
+
     // A second start asks for the window; a window started hidden for automated checks stays so.
     pub(super) fn show(&mut self, ctx: &Context) {
         if self.allowed {

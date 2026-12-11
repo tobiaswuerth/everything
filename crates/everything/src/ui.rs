@@ -299,7 +299,7 @@ impl eframe::App for EverythingApp {
         let keys = self.list_keys && self.draft.is_none();
         self.removing.show(&ui.ctx().clone(), keys, self.controller.results_mut(), &mut self.notes);
         let now = self.clock.now();
-        self.saved.follow_window(&ui.ctx().clone(), now, self.dock.hidden());
+        self.saved.follow_window(&ui.ctx().clone(), now, self.dock.out_of_sight());
         if let Some(outcome) = self.saved.persist(&ui.ctx().clone(), now) {
             self.notes.set(Concern::Layout, outcome.err());
         }

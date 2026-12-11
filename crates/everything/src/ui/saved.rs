@@ -53,7 +53,7 @@ impl SavedLayout {
     }
 
     // Follows where the window is shown and how big, as Windows reports it: not while it is
-    // minimized or hidden in the tray, where it keeps the place it had shown.
+    // minimized or out of sight, in the tray or off screen, where it keeps the place it had shown.
     pub(super) fn follow_window(&mut self, context: &Context, now: Duration, hidden: bool) {
         let shown = context.input(|input| {
             let info = input.viewport();
