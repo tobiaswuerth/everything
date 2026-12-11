@@ -18,6 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner's C: drive, which holds the default temporary folder, at times stalls the flushing
+      # of a file for seconds; the tests' temporary folders go to the runner's work drive (#38).
+      - name: Temporary folder on the work drive
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
       - uses: ./.github/actions/gate-tools
       - name: Advisories in the locked versions
         run: cargo deny --locked check advisories
