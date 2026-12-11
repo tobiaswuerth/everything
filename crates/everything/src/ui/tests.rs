@@ -47,7 +47,7 @@ use crate::test_support::{
 use crate::ui::Start;
 use crate::ui::format::Formatter;
 
-const FRAME: f32 = 1.0 / 60.0;
+pub(super) const FRAME: f32 = 1.0 / 60.0;
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))

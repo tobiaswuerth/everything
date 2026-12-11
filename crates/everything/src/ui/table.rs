@@ -287,12 +287,22 @@ fn header_description(column: Column, sorted_by: Column, direction: Direction) -
 }
 
 fn header_cell(ui: &mut Ui, column: Column, sorted_by: Column, direction: Direction) {
-    let title = Label::new(RichText::new(column.label()).strong()).selectable(false).truncate();
+    let title = Label::new(RichText::new(column.label()).strong()).selectable(false);
+    // Measured for a fit of the column to its content (a sizing pass, the one frame of a
+    // double-click on its border): the whole title and its arrow side by side, as wide as they are.
+    if ui.is_sizing_pass() {
+        drop(ui.add(title.extend()));
+        if column == sorted_by {
+            sort_arrow(ui, direction);
+        }
+        return;
+    }
     drop(ui.with_layout(Flow::right_to_left(Align::Center), |inner| {
         if column == sorted_by {
             sort_arrow(inner, direction);
         }
-        drop(inner.with_layout(Flow::left_to_right(Align::Center), |rest| rest.add(title)));
+        let shown = title.truncate();
+        drop(inner.with_layout(Flow::left_to_right(Align::Center), |rest| rest.add(shown)));
     }));
 }
 
@@ -314,7 +324,12 @@ fn text_cell(row: &mut TableRow<'_, '_>, column: Column, text: &str) {
         }
     };
     drop(row.col(|cell| {
-        let label = Label::new(text).selectable(false).truncate();
-        drop(cell.with_layout(flow, |inner| inner.add(label)));
+        let label = Label::new(text).selectable(false);
+        // Measured for a fit of the column to its content: the whole text, from the left.
+        if cell.is_sizing_pass() {
+            drop(cell.add(label.extend()));
+        } else {
+            drop(cell.with_layout(flow, |inner| inner.add(label.truncate())));
+        }
     }));
 }

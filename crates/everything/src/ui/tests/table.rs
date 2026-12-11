@@ -6,10 +6,13 @@ use eframe::egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::{EverythingApp, fixture, layouts, open, prepare, row_order, settle, type_into_search};
+use super::{
+    EverythingApp, FRAME, app, fixture, layouts, open, prepare, row_order, settle, type_into_search,
+};
 use crate::domain::layout::Layout;
 use crate::domain::order::Column;
-use crate::test_support::{tree, write_file};
+use crate::test_support::{InlineSpawner, tree, write_file};
+use crate::ui::Start;
 
 const NAME: &str = "Name, sorted ascending";
 
@@ -216,4 +219,55 @@ fn fit_columns_to_window_keeps_them_as_wide_as_the_list_and_the_choice_is_kept()
     let _narrower = reopened.set_size(vec2(900.0, 600.0));
     settle(&mut reopened);
     assert!(fits(&reopened), "kept: {:?}", ends(&reopened));
+}
+
+// Double-clicks the right border of the column's header.
+fn double_click_border(harness: &mut Harness<'_, EverythingApp>, label: &str) {
+    // Half a second first, so that the clicks start a series of their own.
+    for _frame in 0..30_u32 {
+        harness.step();
+    }
+    let border = harness.get_by_role_and_label(Role::ColumnHeader, label).rect().right_center();
+    let button = |pressed: bool| Event::PointerButton {
+        pos: border,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(border));
+    harness.step();
+    for pressed in [true, false, true, false] {
+        harness.event(button(pressed));
+        harness.step();
+    }
+    settle(harness);
+}
+
+#[test]
+fn a_double_click_on_a_column_border_fits_the_column_to_its_content() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    // Frames of a sixtieth of a second, so that two clicks fall within the double-click delay.
+    let started = app(dir.path(), Box::new(InlineSpawner), Start::Normal);
+    let mut harness = Harness::builder()
+        .with_step_dt(FRAME)
+        .with_size(vec2(1200.0, 600.0))
+        .build_eframe(move |_| started);
+    settle(&mut harness);
+    let before = header_width(&harness, "Size");
+    double_click_border(&mut harness, "Size");
+    let shrunk = header_width(&harness, "Size");
+    assert!(shrunk < before, "Size from {before} to {shrunk}");
+    let root = dir.path().join("data").display().to_string();
+    let rect = harness.get_by_role_and_label(Role::ColumnHeader, NAME).rect();
+    drag(&mut harness, rect.right_center(), rect.translate(vec2(-150.0, 0.0)).right_center());
+    double_click_border(&mut harness, NAME);
+    // The root's path in full, as the Path of what it holds shows it.
+    let named = harness.query_all_by_label(&root).map(|node| node.rect().width());
+    let widest = named.fold(0.0, f32::max);
+    let grown = header_width(&harness, NAME);
+    assert!(grown >= widest && grown < widest + 30.0, "{grown} for a name {widest} wide");
+    drop(harness);
+    let reopened = open(dir.path());
+    assert!((header_width(&reopened, NAME) - grown).abs() <= 1.0, "kept over a restart");
 }
