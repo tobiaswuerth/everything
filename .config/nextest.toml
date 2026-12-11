@@ -5,6 +5,11 @@ fail-fast = false
 slow-timeout = { period = "10s", terminate-after = 1 }
 leak-timeout = { period = "1s", result = "fail" }
 
+# Each test's start and duration, for finding which tests slow each other down; written below
+# target/nextest/default/.
+[profile.default.junit]
+path = "junit.xml"
+
 # The README's screenshot is drawn by WARP, Windows' software renderer, which takes every core it
 # finds; the test runs alone so that it eats into no other test's time limit.
 [[profile.default.overrides]]

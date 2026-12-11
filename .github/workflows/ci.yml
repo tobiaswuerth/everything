@@ -26,3 +26,21 @@ jobs:
       - uses: ./.github/actions/gate-tools
       - name: Gate
         run: cargo xtask gate
+      # Shows where the runner's time goes when a test nears its limit (issue #38): the drive of the
+      # tests' temporary folders, how much the coverage profiles wrote, and the slowest tests of the
+      # last test run, the coverage run once the gate gets that far, with when each started.
+      - name: Slowest tests
+        if: always()
+        run: |
+          Write-Output "temporary folder: $([IO.Path]::GetTempPath())"
+          $profiles = @(Get-ChildItem target -Recurse -Filter *.profraw -ErrorAction SilentlyContinue)
+          $megabytes = [math]::Round(($profiles | Measure-Object Length -Sum).Sum / 1MB)
+          Write-Output "coverage profiles: $($profiles.Count) files, $megabytes MB"
+          foreach ($report in Get-ChildItem target -Recurse -Filter junit.xml -ErrorAction SilentlyContinue) {
+            Write-Output "slowest in $($report.FullName):"
+            $cases = @(([xml](Get-Content $report.FullName -Raw)).testsuites.testsuite | ForEach-Object { $_.testcase })
+            $first = ($cases | ForEach-Object { [datetimeoffset]$_.timestamp } | Measure-Object -Minimum).Minimum
+            $cases | Sort-Object { [double]$_.time } -Descending | Select-Object -First 20 |
+              ForEach-Object { [pscustomobject]@{ Start = [math]::Round(([datetimeoffset]$_.timestamp - $first).TotalSeconds, 1); Seconds = [double]$_.time; Test = $_.name } } |
+              Format-Table -AutoSize | Out-String -Width 220
+          }
