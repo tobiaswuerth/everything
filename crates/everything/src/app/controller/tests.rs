@@ -168,6 +168,23 @@ fn the_configured_roots_are_scanned_on_start() {
     assert_eq!(names(&controller).len(), 2);
 }
 
+// The shell names a path to delete only in this spelling (issue #36).
+#[test]
+fn a_folder_written_with_slashes_and_dots_is_indexed_as_windows_spells_it() {
+    let data = tree(&["files/a.txt"]);
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = format!("{}/other/../files/.", data.path().display()).replace('\\', "/");
+    let store = store_with(data.path(), &draft.parse().expect("valid"));
+    let mut controller = Controller::new(store, indexer(data.path(), InlineSpawner, NAMES_BUDGET));
+    polled(&mut controller);
+    let results = controller.results();
+    let mut paths: Vec<String> =
+        results.rows().iter().map(|&id| results.snapshot().path(id)).collect();
+    paths.sort();
+    let root = data.path().join("files");
+    assert_eq!(paths, [root.display().to_string(), root.join("a.txt").display().to_string()]);
+}
+
 #[test]
 fn applied_settings_are_saved_and_rescanned() {
     let data = tree(&["files/a.txt", "files/b.log"]);
