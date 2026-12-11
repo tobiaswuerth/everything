@@ -23,6 +23,7 @@ const TICKS_BEFORE_1970: i128 = 116_444_736_000_000_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     attributes: u32,
+    created: u64,
     modified: u64,
     name: String,
     reparse_tag: u32,
@@ -30,15 +31,19 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    pub(crate) fn created_seconds(&self) -> i64 {
+        seconds(self.created)
+    }
+
     fn found(data: &WIN32_FIND_DATAW) -> Self {
         let units = &data.cFileName;
         let length = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
         let name = String::from_utf16_lossy(units.get(..length).unwrap_or_default());
         let size = (u64::from(data.nFileSizeHigh) << 32_u32) | u64::from(data.nFileSizeLow);
-        let time = data.ftLastWriteTime;
         Self {
             attributes: data.dwFileAttributes,
-            modified: ticks(time),
+            created: ticks(data.ftCreationTime),
+            modified: ticks(data.ftLastWriteTime),
             name,
             reparse_tag: data.dwReserved0,
             size,
@@ -56,8 +61,7 @@ impl Entry {
     }
 
     pub(crate) fn modified_seconds(&self) -> i64 {
-        let since_1970 = i128::from(self.modified).saturating_sub(TICKS_BEFORE_1970);
-        i64::try_from(since_1970.div_euclid(TICKS_PER_SECOND)).unwrap_or(i64::MAX)
+        seconds(self.modified)
     }
 
     pub(crate) fn name(&self) -> &str {
@@ -154,6 +158,12 @@ fn search_pattern(folder: &Path) -> Vec<u16> {
     pattern.extend("*".encode_utf16());
     pattern.push(0);
     pattern
+}
+
+// Whole seconds since 1970 from a file time's 100 ns ticks since 1601, rounded down.
+fn seconds(ticks: u64) -> i64 {
+    let since_1970 = i128::from(ticks).saturating_sub(TICKS_BEFORE_1970);
+    i64::try_from(since_1970.div_euclid(TICKS_PER_SECOND)).unwrap_or(i64::MAX)
 }
 
 fn ticks(time: FILETIME) -> u64 {

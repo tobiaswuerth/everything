@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::domain::index::Meta;
+use crate::domain::order::extension;
 
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,7 @@ const PRECISIONS: [u128; 3] = [100, 10, 1];
 const SHOWN_DIGITS_LIMIT: u128 = 1000;
 const THOUSANDS: char = '\'';
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M";
+const YEAR_FORMAT: &str = "%Y";
 const UNITS: [&str; 6] = ["KB", "MB", "GB", "TB", "PB", "EB"];
 const UNIT_STEP: u128 = 1024;
 
@@ -21,9 +23,20 @@ pub(crate) struct Formatter {
 }
 
 impl Formatter {
+    // When an entry was made, where that is known.
+    pub(crate) fn created(&self, meta: Meta) -> String {
+        Some(meta.created())
+            .filter(|&seconds| seconds != 0)
+            .map_or_else(String::new, |seconds| self.shown(seconds, TIME_FORMAT))
+    }
+
     pub(crate) fn modified(&self, meta: Meta) -> String {
-        Timestamp::from_second(meta.modified()).ok().map_or_else(String::new, |time| {
-            time.to_zoned_datetime(self.zone.clone()).strftime(TIME_FORMAT).to_string()
+        self.shown(meta.modified(), TIME_FORMAT)
+    }
+
+    fn shown(&self, seconds: i64, format: &str) -> String {
+        Timestamp::from_second(seconds).ok().map_or_else(String::new, |time| {
+            time.to_zoned_datetime(self.zone.clone()).strftime(format).to_string()
         })
     }
 
@@ -36,10 +49,8 @@ impl Formatter {
         Self { zone: TimeZone::UTC }
     }
 
-    pub(crate) fn year(&self, meta: Meta) -> String {
-        Timestamp::from_second(meta.modified()).ok().map_or_else(String::new, |time| {
-            time.to_zoned_datetime(self.zone.clone()).strftime("%Y").to_string()
-        })
+    pub(crate) fn year(&self, seconds: i64) -> String {
+        self.shown(seconds, YEAR_FORMAT)
     }
 }
 
@@ -105,4 +116,13 @@ pub(crate) fn unit(meta: Meta) -> String {
         return "Folders".to_owned();
     }
     size(meta).rsplit(' ').next().map_or_else(String::new, ToOwned::to_owned)
+}
+
+// What kind an entry is: a folder, a file of the type its extension names, or a plain file.
+pub(crate) fn kind(name: &str, is_dir: bool) -> String {
+    match extension(name) {
+        _ if is_dir => "Folder".to_owned(),
+        Some(found) => found.to_uppercase(),
+        None => "File".to_owned(),
+    }
 }

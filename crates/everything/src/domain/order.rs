@@ -13,14 +13,19 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Column {
+    Created,
     Modified,
     Name,
     Path,
     Size,
+    Type,
 }
 
 impl Column {
-    pub(crate) const ALL: [Self; 4] = [Self::Name, Self::Path, Self::Size, Self::Modified];
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Name, Self::Path, Self::Size, Self::Modified, Self::Created, Self::Type];
+    // The columns shown until the layout says otherwise.
+    pub(crate) const SHOWN: [Self; 4] = [Self::Name, Self::Path, Self::Size, Self::Modified];
 
     pub(crate) const fn label(self) -> &'static str {
         match self {
@@ -28,6 +33,8 @@ impl Column {
             Self::Path => "Path",
             Self::Size => "Size",
             Self::Modified => "Date Modified",
+            Self::Created => "Date Created",
+            Self::Type => "Type",
         }
     }
 
@@ -37,6 +44,8 @@ impl Column {
             Self::Path => 1,
             Self::Size => 2,
             Self::Modified => 3,
+            Self::Created => 4,
+            Self::Type => 5,
         }
     }
 }
@@ -58,6 +67,7 @@ impl Direction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MetaKey {
+    Created(i64),
     Modified(i64),
     Size { file: bool, size: u64 },
     Unsorted,
@@ -78,7 +88,7 @@ pub(crate) struct Catalog {
     index: Index,
     levels: OnceLock<Vec<Vec<EntryId>>>,
     name_ranks: OnceLock<Vec<u32>>,
-    orders: [OnceLock<Vec<EntryId>>; 4],
+    orders: [OnceLock<Vec<EntryId>>; 6],
     tree: OnceLock<Tree>,
 }
 
@@ -87,9 +97,10 @@ impl Catalog {
         match column {
             Column::Name => name_order(&self.index),
             Column::Path => path_order(&self.index, self.order(Column::Name), self.ranks()),
-            Column::Size | Column::Modified => {
+            Column::Size | Column::Modified | Column::Created => {
                 keyed_order(&self.index, self.ranks(), |meta| meta_key(column, meta))
             }
+            Column::Type => type_order(&self.index, self.ranks()),
         }
     }
 
@@ -155,9 +166,10 @@ where
 
 pub(crate) const fn meta_key(column: Column, meta: Meta) -> MetaKey {
     match column {
-        Column::Name | Column::Path => MetaKey::Unsorted,
+        Column::Name | Column::Path | Column::Type => MetaKey::Unsorted,
         Column::Size => MetaKey::Size { file: !meta.is_dir(), size: meta.size() },
         Column::Modified => MetaKey::Modified(meta.modified()),
+        Column::Created => MetaKey::Created(meta.created()),
     }
 }
 
@@ -184,6 +196,30 @@ fn preorder(index: &Index, by_name: &[EntryId]) -> Vec<u32> {
         stack.extend(tree.children(id).iter().rev());
     }
     ranks_of(&sequence)
+}
+
+// Folders first, then files without an extension, then files by their extension, each by name.
+fn type_order(index: &Index, ranks: &[u32]) -> Vec<EntryId> {
+    let key = |id: EntryId| {
+        let (kind, found) = type_key(index.names().folded(id), index.meta(id).is_dir());
+        (kind, found, rank(ranks, id))
+    };
+    sorted_by_key(index.ids().collect(), key)
+}
+
+// What a sort by type compares before the name: folders first, then files without an extension,
+// then files by their extension.
+pub(crate) fn type_key(folded: &str, is_dir: bool) -> (u8, &str) {
+    match extension(folded) {
+        _ if is_dir => (0, ""),
+        None => (1, ""),
+        Some(found) => (2, found),
+    }
+}
+
+// What follows a name's last dot, as Windows reads a file's type; None where nothing does.
+pub(crate) fn extension(name: &str) -> Option<&str> {
+    name.rsplit_once('.').map(|(_, after)| after).filter(|after| !after.is_empty())
 }
 
 fn rank(ranks: &[u32], id: EntryId) -> u32 {

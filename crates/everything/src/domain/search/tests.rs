@@ -70,7 +70,7 @@ fn grafted_folders(count: u32) -> Snapshot {
         let _inner = subtree.push(Some(folder), "g", Meta::dir(0)).expect("fits");
         let _file = subtree.push(Some(folder), "x.txt", Meta::file(1, 0)).expect("fits");
     }
-    let fresh = Fresh::new("new", Meta::dir(0), Kind::New(subtree.finish()));
+    let fresh = Fresh::new("new", Meta::dir(0), Kind::New(Box::new(subtree.finish())));
     let start = snapshot_of(index_of(&[("C:", Meta::dir(0))]));
     let relisted = Relisted::new(EntryId::from_raw(0), Meta::dir(0), vec![fresh]);
     updated(&start, vec![relisted]).expect("applies")

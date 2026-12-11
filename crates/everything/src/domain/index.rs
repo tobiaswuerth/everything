@@ -46,19 +46,25 @@ impl EntryId {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// An entry's kind, size, and times in seconds since 1970; a creation time of 0 is unknown.
 pub(crate) struct Meta {
+    created: i64,
     is_dir: bool,
     modified: i64,
     size: u64,
 }
 
 impl Meta {
+    pub(crate) const fn created(self) -> i64 {
+        self.created
+    }
+
     pub(crate) const fn dir(modified: i64) -> Self {
-        Self { is_dir: true, modified, size: 0 }
+        Self { created: 0, is_dir: true, modified, size: 0 }
     }
 
     pub(crate) const fn file(size: u64, modified: i64) -> Self {
-        Self { is_dir: false, modified, size }
+        Self { created: 0, is_dir: false, modified, size }
     }
 
     pub(crate) const fn is_dir(self) -> bool {
@@ -71,6 +77,10 @@ impl Meta {
 
     pub(crate) const fn size(self) -> u64 {
         self.size
+    }
+
+    pub(crate) const fn with_created(self, created: i64) -> Self {
+        Self { created, ..self }
     }
 }
 
@@ -156,6 +166,7 @@ impl Names {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Index {
+    created: Vec<i64>,
     dirs: Vec<bool>,
     modified: Vec<i64>,
     names: Names,
@@ -183,6 +194,7 @@ impl Index {
     pub(crate) fn meta(&self, id: EntryId) -> Meta {
         let slot = id.slot();
         Meta {
+            created: self.created.get(slot).copied().unwrap_or_default(),
             is_dir: self.dirs.get(slot).copied().unwrap_or_default(),
             modified: self.modified.get(slot).copied().unwrap_or_default(),
             size: self.sizes.get(slot).copied().unwrap_or_default(),
@@ -220,6 +232,7 @@ pub(crate) struct IndexBuilder {
 impl IndexBuilder {
     pub(crate) fn finish(self) -> Index {
         let mut index = self.index;
+        index.created.shrink_to_fit();
         index.dirs.shrink_to_fit();
         index.modified.shrink_to_fit();
         index.parents.shrink_to_fit();
@@ -238,6 +251,7 @@ impl IndexBuilder {
     pub(crate) fn new(limit: u32) -> Self {
         Self {
             index: Index {
+                created: Vec::new(),
                 dirs: Vec::new(),
                 modified: Vec::new(),
                 names: Names::new(),
@@ -284,6 +298,7 @@ impl IndexBuilder {
         self.index.parents.push(parent_raw);
         self.index.sizes.push(meta.size);
         self.index.modified.push(meta.modified);
+        self.index.created.push(meta.created);
         self.index.dirs.push(meta.is_dir);
         Ok(EntryId(id))
     }
@@ -294,6 +309,7 @@ impl IndexBuilder {
         };
         let entries = total(Index::len);
         let index = &mut self.index;
+        index.created.reserve_exact(entries);
         index.dirs.reserve_exact(entries);
         index.modified.reserve_exact(entries);
         index.parents.reserve_exact(entries);

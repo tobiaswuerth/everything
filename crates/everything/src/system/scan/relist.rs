@@ -65,7 +65,7 @@ impl Lister<'_> {
             Some(_) | None => {
                 let index = self.scanned(path)?;
                 let own = index.ids().next().map_or(meta, |root| index.meta(root));
-                (Kind::New(index), own)
+                (Kind::New(Box::new(index)), own)
             }
         };
         Ok(Some(Fresh::new(entry.name(), recorded, kind)))

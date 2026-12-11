@@ -8,7 +8,7 @@ use rayon::iter::{
 use rayon::slice::ParallelSliceMut as _;
 
 use super::index::EntryId;
-use super::order::{Catalog, Column, Direction, MetaKey, NameKey, meta_key};
+use super::order::{Catalog, Column, Direction, MetaKey, NameKey, meta_key, type_key};
 use super::snapshot::Snapshot;
 
 #[cfg(test)]
@@ -45,9 +45,10 @@ impl Deref for Rows {
     }
 }
 
-// Compared field by field: the column's metadata, the folders from the root down, then the name.
+// Compared field by field: the column's metadata, the type, the folders from the root down, then
+// the name.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct SortKey<'names>(MetaKey, Vec<NameKey<'names>>, NameKey<'names>);
+struct SortKey<'names>(MetaKey, (u8, &'names str), Vec<NameKey<'names>>, NameKey<'names>);
 
 fn folder_keys(snapshot: &Snapshot, id: EntryId) -> Vec<NameKey<'_>> {
     let mut folders = Vec::new();
@@ -115,7 +116,10 @@ fn name_key(snapshot: &Snapshot, id: EntryId) -> NameKey<'_> {
 
 fn sort_key(snapshot: &Snapshot, column: Column, id: EntryId) -> SortKey<'_> {
     let folders = if column == Column::Path { folder_keys(snapshot, id) } else { Vec::new() };
-    SortKey(meta_key(column, snapshot.meta(id)), folders, name_key(snapshot, id))
+    let meta = snapshot.meta(id);
+    let kind =
+        if column == Column::Type { type_key(snapshot.folded(id), meta.is_dir()) } else { (0, "") };
+    SortKey(meta_key(column, meta), kind, folders, name_key(snapshot, id))
 }
 
 pub(crate) fn sorted(

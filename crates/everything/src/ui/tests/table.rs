@@ -2,11 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use eframe::egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::{EverythingApp, fixture, layouts, open, prepare, settle};
+use super::{EverythingApp, fixture, layouts, open, prepare, row_order, settle, type_into_search};
 use crate::domain::layout::Layout;
 use crate::domain::order::Column;
 use crate::test_support::{tree, write_file};
@@ -146,4 +146,73 @@ fn a_layout_that_cannot_be_saved_is_reported() {
     let mut harness = open(dir.path());
     header_menu(&mut harness, "Path", (Role::CheckBox, "Path"));
     assert!(harness.query_by_label_contains("could not access").is_some());
+}
+
+#[test]
+fn the_dates_made_and_the_types_show_once_their_columns_are_ticked_and_sort_by_type() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    header_menu(&mut harness, NAME, (Role::CheckBox, "Date Created"));
+    header_menu(&mut harness, NAME, (Role::CheckBox, "Type"));
+    assert_eq!(headers(&harness), [NAME, "Path", "Size", "Date Modified", "Date Created", "Type"]);
+    type_into_search(&mut harness, "o");
+    let types = |label| harness.query_all_by_label(label).count();
+    assert_eq!((types("MP3"), types("TXT")), (1, 2), "Report.txt and report-old.txt");
+    assert!(types("Folder") > 0, "docs");
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Path"));
+    harness.get_by_role_and_label(Role::ColumnHeader, "Type").click();
+    settle(&mut harness);
+    let order = row_order(&harness, &["docs", "Report.txt", "song.mp3"]);
+    assert_eq!(order, ["docs", "song.mp3", "Report.txt"], "folders, then MP3 before TXT");
+    drop(harness);
+    assert_eq!(headers(&open(dir.path())).len(), 5, "the choice is kept");
+}
+
+// Where the shown columns end, and where the list they lie in ends, left of its scroll bar.
+fn ends(harness: &Harness<'_, EverythingApp>) -> (f32, f32) {
+    let columns = harness.query_all_by_role(Role::ColumnHeader).map(|node| node.rect().max.x);
+    let list = harness.get_by_role(Role::ScrollBar).rect().min.x;
+    (columns.fold(0.0, f32::max), list)
+}
+
+fn fits(harness: &Harness<'_, EverythingApp>) -> bool {
+    let (columns, list) = ends(harness);
+    pos2(columns, 0.0).distance(pos2(list, 0.0)) <= 1.0
+}
+
+#[test]
+fn fit_columns_now_makes_the_columns_as_wide_as_the_list_once() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    assert!(ends(&harness).0 > ends(&harness).1, "the default columns run past the list");
+    header_menu(&mut harness, "Path", (Role::Button, "Fit columns now"));
+    assert!(fits(&harness), "{:?}", ends(&harness));
+    let _wider = harness.set_size(vec2(1000.0, 600.0));
+    settle(&mut harness);
+    assert!(!fits(&harness), "once only: {:?}", ends(&harness));
+}
+
+#[test]
+fn fit_columns_to_window_keeps_them_as_wide_as_the_list_and_the_choice_is_kept() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Fit columns to window"));
+    assert!(fits(&harness), "{:?}", ends(&harness));
+    harness.get_by_label("Size map").click();
+    settle(&mut harness);
+    assert!(fits(&harness), "beside the map: {:?}", ends(&harness));
+    let _wider = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!(fits(&harness), "in a wider window: {:?}", ends(&harness));
+    let rect = harness.get_by_role_and_label(Role::ColumnHeader, "Size").rect();
+    drag(&mut harness, rect.right_center(), rect.translate(vec2(80.0, 0.0)).right_center());
+    assert!(fits(&harness), "after a column is dragged: {:?}", ends(&harness));
+    drop(harness);
+    let mut reopened = open(dir.path());
+    let _narrower = reopened.set_size(vec2(900.0, 600.0));
+    settle(&mut reopened);
+    assert!(fits(&reopened), "kept: {:?}", ends(&reopened));
 }

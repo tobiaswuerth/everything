@@ -19,7 +19,10 @@ const FILE_KIND: u8 = 0;
 const MAGIC: &[u8; 16] = b"everything index";
 const NO_PARENT: u32 = u32::MAX;
 const TEXT_BYTES: u64 = 4;
-const VERSION: u32 = 1;
+// Version 2 keeps each entry's creation time; version 1, which 0.5.0 and earlier wrote, loads with
+// none known, until the next scan finds them.
+const DATELESS: u32 = 1;
+const VERSION: u32 = 2;
 
 #[derive(Debug)]
 enum Problem {
@@ -104,6 +107,7 @@ struct Reader {
     buffer: Vec<u8>,
     input: BufReader<File>,
     remaining: u64,
+    version: u32,
 }
 
 impl Reader {
@@ -142,19 +146,22 @@ impl Reader {
         let raw_parent = self.u32()?;
         let size = u64::from_le_bytes(self.array()?);
         let modified = i64::from_le_bytes(self.array()?);
-        let meta = match self.array::<1>()? {
+        let created = if self.version == DATELESS { 0 } else { i64::from_le_bytes(self.array()?) };
+        let kind = match self.array::<1>()? {
             [FILE_KIND] => Meta::file(size, modified),
             [DIR_KIND] => Meta::dir(modified),
             [_] => return Err(Problem::Damaged("an entry has an unknown kind")),
         };
-        Ok(((raw_parent != NO_PARENT).then_some(EntryId::from_raw(raw_parent)), meta))
+        let parent = (raw_parent != NO_PARENT).then_some(EntryId::from_raw(raw_parent));
+        Ok((parent, kind.with_created(created)))
     }
 
     fn made_for(&mut self, key: &str) -> Result<bool, Problem> {
         if self.array::<16>()? != *MAGIC {
             return Err(Problem::Damaged("it is not an index file"));
         }
-        Ok(self.u32()? == VERSION && self.text()? == key)
+        self.version = self.u32()?;
+        Ok([DATELESS, VERSION].contains(&self.version) && self.text()? == key)
     }
 
     fn take(&mut self, count: u64) -> Result<(), Problem> {
@@ -194,7 +201,7 @@ fn opened(path: &Path) -> Result<Option<Reader>, Problem> {
         Err(error) => return Err(error.into()),
     };
     let remaining = file.metadata()?.len();
-    Ok(Some(Reader { buffer: Vec::new(), input: BufReader::new(file), remaining }))
+    Ok(Some(Reader { buffer: Vec::new(), input: BufReader::new(file), remaining, version: 0 }))
 }
 
 const fn unbuildable(error: BuildError) -> Problem {
@@ -226,6 +233,7 @@ fn write_entry(output: &mut dyn Write, index: &Index, id: EntryId) -> io::Result
     output.write_all(&index.parent_raw(id).to_le_bytes())?;
     output.write_all(&meta.size().to_le_bytes())?;
     output.write_all(&meta.modified().to_le_bytes())?;
+    output.write_all(&meta.created().to_le_bytes())?;
     output.write_all(&[if meta.is_dir() { DIR_KIND } else { FILE_KIND }])?;
     write_text(output, index.name(id))
 }

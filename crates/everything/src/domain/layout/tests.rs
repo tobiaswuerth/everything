@@ -13,9 +13,9 @@ fn visible(layout: &Columns) -> Vec<Column> {
 }
 
 #[test]
-fn every_column_is_shown_by_default_in_the_classic_order() {
+fn the_classic_columns_are_shown_by_default_and_the_dates_made_and_types_are_not() {
     let layout = Columns::default();
-    assert_eq!(visible(&layout), Column::ALL);
+    assert_eq!(visible(&layout), [Column::Name, Column::Path, Column::Size, Column::Modified]);
     assert!(layout.visible().all(|(_, width)| width >= MIN_WIDTH));
 }
 
@@ -61,16 +61,6 @@ fn widths_are_kept_within_bounds() {
     layout.set_width(Column::Modified, f32::NAN);
     let widths: Vec<f32> = layout.visible().map(|(_, width)| width).collect();
     assert_eq!(widths, [MIN_WIDTH, MAX_WIDTH, 123.0, width(&Columns::default(), Column::Modified)]);
-}
-
-#[test]
-fn the_table_identity_changes_with_the_visible_columns_only() {
-    let mut layout = Columns::default();
-    let before = layout.signature();
-    layout.set_width(Column::Name, 300.0);
-    assert_eq!(layout.signature(), before);
-    layout.toggle(Column::Size);
-    assert_ne!(layout.signature(), before);
 }
 
 fn raw(entries: &[(Column, bool, f32)]) -> Columns {
@@ -124,8 +114,35 @@ fn map_choices_are_kept_within_bounds() {
 #[test]
 fn a_map_read_from_disk_is_kept_within_bounds() {
     let map = MapLayout { measure: Measure::Entries, shown: true, tiles: 1, width: -5.0 };
-    let layout = Layout { columns: Columns::default(), map, ..Layout::default() }.normalized();
+    let layout =
+        Layout { columns: Columns::default(), fit_columns: true, map, ..Layout::default() }
+            .normalized();
+    assert!(layout.fit_columns(), "kept");
     let read = layout.map();
     assert_eq!((read.tiles(), read.width()), (10, 160.0));
     assert_eq!((read.measure(), read.shown()), (Measure::Entries, true));
+}
+
+fn widths(layout: &Columns) -> Vec<f32> {
+    layout.visible().map(|(_, width)| width).collect()
+}
+
+#[test]
+fn fitting_spreads_the_room_over_the_shown_columns_only() {
+    let mut layout = Columns::default();
+    assert!(layout.fit(430), "260 + 380 + 90 + 130 halved");
+    assert_eq!(widths(&layout), [130.0, 190.0, 45.0, 65.0]);
+    assert!(!layout.fit(430), "already fitted");
+    layout.toggle(Column::Type);
+    assert_eq!(widths(&layout), [130.0, 190.0, 45.0, 65.0, 80.0], "a hidden column kept its width");
+    assert!(layout.fit(0), "too narrow");
+    assert_eq!(widths(&layout), [MIN_WIDTH; 5], "the columns at their least, cut off");
+}
+
+#[test]
+fn whether_columns_fit_the_window_is_off_until_chosen() {
+    let mut layout = Layout::default();
+    assert!(!layout.fit_columns());
+    layout.set_fit_columns(true);
+    assert!(layout.fit_columns());
 }

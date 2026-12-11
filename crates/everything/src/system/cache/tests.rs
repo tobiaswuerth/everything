@@ -31,8 +31,9 @@ impl Write for Failing {
 
 fn sample() -> Index {
     let mut builder = IndexBuilder::new(NAMES_BUDGET);
-    let root = builder.push(None, "C:\\Data", Meta::dir(1_700_000_000)).expect("fits");
-    let docs = builder.push(Some(root), "Dokumente", Meta::dir(-5)).expect("fits");
+    let made = Meta::dir(1_700_000_000).with_created(1_600_000_000);
+    let root = builder.push(None, "C:\\Data", made).expect("fits");
+    let docs = builder.push(Some(root), "Dokumente", Meta::dir(-5).with_created(-7)).expect("fits");
     let name = "\u{dc}n\u{ef}c\u{f6}d\u{e9} \u{62a5}\u{544a}.txt";
     let _file = builder.push(Some(docs), name, Meta::file(u64::MAX, i64::MIN)).expect("fits");
     let _bin = builder.push(Some(root), "a.bin", Meta::file(1234, i64::MAX)).expect("fits");
@@ -108,7 +109,7 @@ fn a_missing_file_another_key_or_another_version_loads_nothing() {
     assert_eq!(loaded(&missing, NAMES_BUDGET).expect("no file"), None);
     let (_dir, cache, path) = saved(&sample(), &[]);
     assert_eq!(cache.load("0\n0\n0", NAMES_BUDGET).expect("other key").map(drop), None);
-    corrupted(&path, 16, &2_u32.to_le_bytes());
+    corrupted(&path, 16, &3_u32.to_le_bytes());
     assert_eq!(loaded(&cache, NAMES_BUDGET).expect("other version"), None);
 }
 
@@ -131,9 +132,9 @@ fn corrupt_entries_are_reported_instead_of_trusted() {
     let cases: [(usize, &[u8], &str); 6] = [
         (0, b"not an index....", "it is not an index file"),
         (header.saturating_sub(4), &u32::MAX.to_le_bytes(), "it ends early"),
-        (header.saturating_add(20), &[7], "an entry has an unknown kind"),
-        (header.saturating_add(25), &[0xFF], "a name is not valid UTF-8"),
-        (header.saturating_add(26), &1_u32.to_le_bytes(), "an entry comes before its folder"),
+        (header.saturating_add(28), &[7], "an entry has an unknown kind"),
+        (header.saturating_add(33), &[0xFF], "a name is not valid UTF-8"),
+        (header.saturating_add(34), &1_u32.to_le_bytes(), "an entry comes before its folder"),
         (header.saturating_sub(8), &u32::MAX.to_le_bytes(), "it ends early"),
     ];
     for (offset, bytes, expected) in cases {
@@ -219,6 +220,29 @@ fn an_index_written_by_version_0_4_0_loads_unchanged() {
     assert_eq!(unreadable, ["F:\\System Volume Information"]);
 }
 
+#[test]
+fn an_index_written_by_version_0_5_0_loads_unchanged_with_no_creation_times() {
+    let (index, unreadable) = released(
+        include_bytes!("../store/fixtures/settings-0.5.0.toml"),
+        include_bytes!("fixtures/index-0.5.0.bin"),
+    );
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let root = "C:\\Users\\Example\\Projekte";
+    let projects = builder.push(None, root, Meta::dir(1_765_000_000)).expect("fits");
+    let pushed = builder.push(Some(projects), "Webseite \u{e9}t\u{e9}", Meta::dir(1_765_000_100));
+    let site = pushed.expect("fits");
+    let page = Meta::file(6144, 1_765_000_200);
+    let _page = builder.push(Some(site), "index.html", page).expect("fits");
+    let _plain =
+        builder.push(Some(site), "LICENSE", Meta::file(1071, 1_765_000_300)).expect("fits");
+    let drive = builder.push(None, "E:\\", Meta::dir(0)).expect("fits");
+    let movie = Meta::file(u64::MAX, -7);
+    let _movie = builder.push(Some(drive), "\u{6620}\u{753b}.mkv", movie).expect("fits");
+    assert_eq!(listing(&index), listing(&builder.finish()));
+    assert!(index.ids().all(|id| index.meta(id).created() == 0), "unknown until the next scan");
+    assert_eq!(unreadable, ["E:\\System Volume Information"]);
+}
+
 // The index and unreadable folders loaded from the files an earlier release wrote.
 fn released(settings: &[u8], index: &[u8]) -> (Index, Vec<String>) {
     let dir = tree(&[]);
@@ -261,7 +285,7 @@ fn lying(bytes: &[u8]) -> (tempfile::TempDir, Reader) {
     let path = dir.path().join("short.bin");
     write_file(&path, bytes);
     let input = BufReader::new(File::open(&path).expect("opens"));
-    (dir, Reader { buffer: Vec::new(), input, remaining: u64::MAX })
+    (dir, Reader { buffer: Vec::new(), input, remaining: u64::MAX, version: 0 })
 }
 
 #[test]

@@ -68,7 +68,7 @@ fn added_removed_and_changed_entries_read_like_indexed_ones() {
     let (docs, music) = (id(&index, "R\\docs"), id(&index, "R\\music"));
     let kept = Fresh::new("old", Meta::dir(40), Kind::Kept(id(&index, "R\\docs\\old")));
     let subtree = index_of(&[("top", Meta::dir(0)), ("top\\deep.txt", Meta::file(3, 4))]);
-    let fresh = vec![kept, Fresh::new("new", Meta::dir(41), Kind::New(subtree))];
+    let fresh = vec![kept, Fresh::new("new", Meta::dir(41), Kind::New(Box::new(subtree)))];
     let relisted = vec![Relisted::new(docs, Meta::dir(42), fresh)];
     let snapshot = updated(&snapshot_of(index.clone()), relisted).expect("applies");
     let new = locate(&snapshot, "R\\docs\\new").expect("added");
