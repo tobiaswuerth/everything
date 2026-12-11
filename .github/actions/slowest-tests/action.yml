@@ -1,8 +1,8 @@
 name: slowest tests
 description: >-
-  Print where the runner's time went when a test nears its limit (issue #38): the drive of the
-  tests' temporary folders, how much the coverage profiles wrote, and the slowest tests of the last
-  test run, the coverage run once the gate gets that far, with when each started.
+  Print where the runner's time went when a test nears its limit (issue #38): how much the coverage
+  profiles wrote, and the slowest tests of the last test run, the coverage run once the gate gets
+  that far, with when each started.
 
 runs:
   using: composite
@@ -10,7 +10,6 @@ runs:
     - name: Slowest tests
       shell: pwsh
       run: |
-        Write-Output "temporary folder: $([IO.Path]::GetTempPath())"
         $profiles = @(Get-ChildItem target -Recurse -Filter *.profraw -ErrorAction SilentlyContinue)
         $megabytes = [math]::Round(($profiles | Measure-Object Length -Sum).Sum / 1MB)
         Write-Output "coverage profiles: $($profiles.Count) files, $megabytes MB"
