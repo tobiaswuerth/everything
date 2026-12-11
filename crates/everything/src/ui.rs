@@ -13,8 +13,8 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{
-    CentralPanel, Context, Event, Memory, Panel, Popup, Response, TextEdit, Ui, ViewportCommand,
-    Visuals,
+    Button, CentralPanel, Context, Event, Memory, Panel, Popup, Response, TextEdit, Ui,
+    ViewportCommand, Visuals,
 };
 
 use crate::app::clock::Clock;
@@ -186,9 +186,9 @@ impl EverythingApp {
             let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
         self.indexing.show(ui, &mut self.controller, self.clock.now());
-        let mut map = self.layout.map().shown();
-        if ui.toggle_value(&mut map, "Size map").changed() {
-            self.layout.map_mut().change(MapChange::Shown(map));
+        let map = self.layout.map().shown();
+        if ui.add(Button::selectable(map, "Size map").frame_when_inactive(true)).clicked() {
+            self.layout.map_mut().change(MapChange::Shown(!map));
         }
         let dialog = self.draft.is_some() || self.removing.asking();
         let (response, list_keys) = search_field(ui, &mut self.query, self.list_keys, dialog);
