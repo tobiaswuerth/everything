@@ -1,4 +1,5 @@
 use alloc::sync::Arc;
+use core::time::Duration;
 use std::fs::{self, File};
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use super::{
     EverythingApp, FRAME, Platform, Start, app_with, elapse, indexer, inline, layouts, open,
     prepare, removals, settle, type_into_search, visible,
 };
+use crate::app::clock::Clock as _;
 use crate::app::indexer::Indexer;
 use crate::app::measure::Measurer;
 use crate::domain::footprint::Measure;
@@ -374,4 +376,46 @@ fn a_full_scan_shows_on_the_map_at_once() {
     held.run_all();
     settle_steps(&mut harness);
     assert!(tile(&harness, "small, 54.0 KB"));
+}
+
+// What a live change of the small folder shows on the map, once the list holds it.
+fn changed_live(
+    harness: &mut Harness<'_, EverythingApp>,
+    clock: &FakeClock,
+    dir: &Path,
+    watcher: &FakeWatcher,
+) {
+    let small = dir.join("data").join("small");
+    sized(&small, &[("new.bin", 50 * 1024)]);
+    watcher.feed().changed(&small);
+    for _frame in 0..TWO_SECONDS {
+        if visible(harness, "new.bin") {
+            break;
+        }
+        elapse(harness, clock, 1, FRAME);
+    }
+    assert!(visible(harness, "new.bin"), "the list has the change");
+}
+
+#[test]
+fn a_live_change_is_measured_as_the_pause_since_the_last_measuring_ends() {
+    let watcher = FakeWatcher::default();
+    let (dir, mut harness, clock, held) = measured(&watcher);
+    let asked = clock.now();
+    changed_live(&mut harness, &clock, dir.path(), &watcher);
+    assert_eq!(format!("{held:?}"), "HeldSpawner(0 jobs)", "within the pause");
+    clock.set(asked.saturating_add(Duration::from_secs(3)));
+    harness.step();
+    assert_eq!(format!("{held:?}"), "HeldSpawner(1 jobs)", "the frame the pause ends");
+}
+
+#[test]
+fn a_live_change_after_a_quiet_spell_is_measured_at_once() {
+    let watcher = FakeWatcher::default();
+    let (dir, mut harness, clock, held) = measured(&watcher);
+    elapse(&mut harness, &clock, TWO_SECONDS.saturating_mul(2), FRAME);
+    assert_eq!(format!("{held:?}"), "HeldSpawner(0 jobs)", "nothing changed meanwhile");
+    changed_live(&mut harness, &clock, dir.path(), &watcher);
+    elapse(&mut harness, &clock, 2, FRAME);
+    assert_eq!(format!("{held:?}"), "HeldSpawner(1 jobs)", "the last measuring is long past");
 }
