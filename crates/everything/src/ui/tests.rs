@@ -3,6 +3,7 @@ mod live;
 mod look;
 mod map;
 mod map_look;
+mod map_measure;
 mod remove;
 mod rescan;
 mod rows;
