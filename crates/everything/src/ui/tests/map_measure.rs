@@ -8,7 +8,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::map::{MEASURING, click, drive, map_shown, settle_steps, sized, tile};
+use super::map::{MEASURING, drive, map_shown, settle_steps, sized, tile};
 use super::{
     EverythingApp, FRAME, Platform, Start, app_with, elapse, indexer, inline, removals, visible,
 };
@@ -121,7 +121,9 @@ fn a_full_scan_shows_on_the_map_at_once() {
     let (dir, mut harness, _clock, held) = measured(&FakeWatcher::default());
     assert!(tile(&harness, "small, 4.00 KB"));
     sized(&dir.path().join("data").join("small"), &[("new.bin", 50 * 1024)]);
-    click(&mut harness, "Rescan");
+    harness.get_by_role_and_label(Role::Status, "Live").click();
+    settle_steps(&mut harness);
+    harness.get_by_role_and_label(Role::Button, "Rescan now").click();
     settle_steps(&mut harness);
     assert_eq!(format!("{held:?}"), "HeldSpawner(1 jobs)", "no pause, as for a live change");
     held.run_all();

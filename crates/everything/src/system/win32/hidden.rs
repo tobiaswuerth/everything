@@ -19,6 +19,32 @@ use super::console::wide;
 pub(crate) struct HiddenWindow(HWND);
 
 impl HiddenWindow {
+    // One with its top left corner at the point given, in pixels.
+    pub(crate) fn at(left: i32, top: i32) -> Self {
+        let class = wide("STATIC");
+        let none = ptr::null_mut();
+        // SAFETY: the class name is NUL-terminated and outlives the call; the window has no title,
+        // parent, menu, instance or creation data, and any corner is valid.
+        let window = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                ptr::null(),
+                WS_OVERLAPPEDWINDOW,
+                left,
+                top,
+                200,
+                100,
+                none,
+                none,
+                none,
+                ptr::null(),
+            )
+        };
+        assert!(!window.is_null(), "a hidden window");
+        Self(window)
+    }
+
     // Whether its title bar is drawn dark.
     pub(crate) fn dark(&self) -> bool {
         let mut value = -1_i32;
@@ -37,28 +63,7 @@ impl HiddenWindow {
     }
 
     pub(crate) fn new() -> Self {
-        let class = wide("STATIC");
-        let none = ptr::null_mut();
-        // SAFETY: the class name is NUL-terminated and outlives the call; the window has no title,
-        // parent, menu, instance or creation data.
-        let window = unsafe {
-            CreateWindowExW(
-                0,
-                class.as_ptr(),
-                ptr::null(),
-                WS_OVERLAPPEDWINDOW,
-                0,
-                0,
-                200,
-                100,
-                none,
-                none,
-                none,
-                ptr::null(),
-            )
-        };
-        assert!(!window.is_null(), "a hidden window");
-        Self(window)
+        Self::at(0, 0)
     }
 }
 

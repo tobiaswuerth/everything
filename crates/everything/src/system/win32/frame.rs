@@ -2,6 +2,7 @@ use core::ffi::c_void;
 use core::ptr;
 
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
 
 #[cfg(test)]
 mod tests;
@@ -19,4 +20,14 @@ pub(crate) fn dark_title_bar(window: isize, dark: bool) {
     // SAFETY: source points to an i32 of the size passed that outlives the call; the system checks
     // the window handle and fails the call for one that is no window.
     let _set = unsafe { DwmSetWindowAttribute(handle, attribute, source, size) };
+}
+
+// Whether any part of the window lies on a monitor. Windows does not bring back a window placed
+// beyond every monitor, as one restored to where an unplugged monitor was.
+pub(crate) fn on_a_monitor(window: isize) -> bool {
+    let handle = ptr::without_provenance_mut::<c_void>(window.cast_unsigned());
+    // SAFETY: the call only reads the window's rectangle, and gives null for a handle that is no
+    // window as for one beyond every monitor.
+    let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONULL) };
+    !monitor.is_null()
 }

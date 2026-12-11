@@ -2,7 +2,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use proptest::prelude::*;
 
-use super::{Catalog, Column, Direction, keyed_order};
+use super::{Catalog, Column, Direction, clicked, keyed_order};
 use crate::domain::index::{EntryId, Index, Meta, fold};
 use crate::test_support::{flat_index, index_of, random_tree};
 
@@ -215,4 +215,13 @@ fn a_sort_key_is_computed_once_per_entry() {
     assert_eq!(calls.load(Ordering::Relaxed), catalog.index().len());
     let ranks = catalog.ranks();
     assert!(ascending_by(&order, |id| (catalog.index().meta(id).size(), ranks[id.slot()])));
+}
+
+#[test]
+fn a_click_on_the_sorted_column_turns_the_order_round_and_on_another_sorts_it_ascending() {
+    let by_size = (Column::Size, Direction::Ascending);
+    assert_eq!(clicked(by_size, Column::Size), (Column::Size, Direction::Descending));
+    assert_eq!(clicked((Column::Size, Direction::Descending), Column::Size), by_size);
+    let descending = (Column::Name, Direction::Descending);
+    assert_eq!(clicked(descending, Column::Size), by_size);
 }
