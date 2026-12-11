@@ -63,11 +63,11 @@ impl Map {
             drop(ui.label(empty(snapshot, measured.footprint())));
         }
         let (mut asked, mut pointed) = (None, None);
-        for (index, &tile) in tiles.iter().enumerate() {
+        for &tile in &tiles {
             let place = placed_at(tile.tile(), rect);
             let response = paint(ui, snapshot, tile, place, layout.measure())
                 .on_hover_ui(|tip| drop(tip.label(described(snapshot, tile))));
-            pointed = pointed.or_else(|| response.hovered().then_some(index));
+            pointed = pointed.or_else(|| response.hovered().then_some(tile));
             let target = target(snapshot, tile.item());
             if response.clicked() {
                 asked = target.clone().map(Asked::List);
@@ -142,13 +142,7 @@ impl Map {
             self.drilled.clear();
             self.asked = None;
         }
-        match asked? {
-            Asked::Inside(path) => {
-                let _added: bool = self.drilled.insert(path);
-                None
-            }
-            other @ (Asked::Filter(_) | Asked::List(_)) => Some(other),
-        }
+        asked
     }
 
     // Shows the map beside the table when it is chosen, at most as wide as the room left to it,
@@ -165,13 +159,16 @@ impl Map {
             return None;
         }
         match self.panel(ui, layout, results, (query.as_str(), now, room))? {
+            Asked::Inside(path) => {
+                let _added: bool = self.drilled.insert(path);
+                None
+            }
             Asked::List(path) => reveal(results, &path),
             Asked::Filter(folder) => {
                 *query = search::inside(&folder);
                 results.set_query(query);
                 None
             }
-            Asked::Inside(_) => None,
         }
     }
 }

@@ -29,6 +29,7 @@ use crate::app::indexer::BUSY_POLL;
 use crate::app::measure::Measurer;
 use crate::app::notes::Notes;
 use crate::app::removal::Removals;
+use crate::app::results::Results;
 use crate::domain::index::EntryId;
 use crate::domain::layout::MapChange;
 use crate::domain::order;
@@ -146,32 +147,30 @@ impl EverythingApp {
     }
 
     fn perform(&mut self, context: &Context, action: RowAction) {
-        if let RowAction::Filter(id) = action {
-            filter_to(&mut self.controller, &mut self.query, id);
-            return;
-        }
-        let (snapshot, rows, selection) = self.controller.results_mut().view();
-        let lines = |part: fn(&Snapshot, EntryId) -> String| {
-            let selected = selection.ordered(rows);
-            selected.into_iter().map(|id| part(snapshot, id)).collect::<Vec<_>>().join(LINE_BREAK)
-        };
+        let results = self.controller.results_mut();
         let started = match action {
             RowAction::CopyNames => {
-                context.copy_text(lines(|entries, id| entries.name(id).to_owned()));
+                context.copy_text(selected(results, |entries, id| entries.name(id).to_owned()));
                 None
             }
             RowAction::CopyPaths => {
-                context.copy_text(lines(|entries, id| search::quoted(entries.path(id))));
+                context
+                    .copy_text(selected(results, |entries, id| search::quoted(entries.path(id))));
                 None
             }
-            RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
+            RowAction::Filter(id) => {
+                filter_to(&mut self.controller, &mut self.query, id);
+                None
+            }
+            RowAction::Open(id) => Some(self.desktop.open(Path::new(&results.snapshot().path(id)))),
             RowAction::Picked => {
                 self.list_keys = true;
                 context.memory_mut(Memory::stop_text_input);
                 None
             }
-            RowAction::Reveal(id) => Some(self.desktop.reveal(Path::new(&snapshot.path(id)))),
-            RowAction::Filter(_) => None,
+            RowAction::Reveal(id) => {
+                Some(self.desktop.reveal(Path::new(&results.snapshot().path(id))))
+            }
         };
         if let Some(outcome) = started {
             let problem = outcome.err().map(|error| format!("could not start Explorer: {error}"));
@@ -311,6 +310,13 @@ fn started(startup: Startup, ctx: &Context) -> Startup {
             Startup::Shown
         }
     }
+}
+
+// The selected rows in the order of the list, each as the part of it given, one to a line.
+fn selected(results: &mut Results, part: fn(&Snapshot, EntryId) -> String) -> String {
+    let (snapshot, rows, selection) = results.view();
+    let chosen = selection.ordered(rows);
+    chosen.into_iter().map(|id| part(snapshot, id)).collect::<Vec<_>>().join(LINE_BREAK)
 }
 
 // Searches for what lies in the folder the entry is, or lies in, as if it had been typed.

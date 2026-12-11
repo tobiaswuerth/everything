@@ -89,15 +89,13 @@ fn fill(visuals: &Visuals, tile: Placed, file: bool) -> Color32 {
 
 // Outlines the tiles that hold the one under the pointer, up to the top, so that where it lies
 // shows where hues repeat; in a style of their own, beside the stronger outline of the tile itself.
-pub(super) fn lineage(ui: &Ui, tiles: &[Placed], pointed: Option<usize>, area: Rect) {
-    let parent = |index: usize| tiles.get(index)?.parent();
+pub(super) fn lineage(ui: &Ui, tiles: &[Placed], pointed: Option<Placed>, area: Rect) {
+    let parent = |tile: &Placed| tiles.get(tile.parent()?).copied();
     let painter = ui.painter_at(area);
     let stroke = Stroke::new(LINEAGE_WIDTH, ui.visuals().strong_text_color());
-    for holder in iter::successors(pointed.and_then(parent), |&index| parent(index)) {
-        if let Some(tile) = tiles.get(holder) {
-            let rect = placed_at(tile.tile(), area).shrink(GAP);
-            let _outline = painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
-        }
+    for holder in iter::successors(pointed.as_ref().and_then(parent), parent) {
+        let rect = placed_at(holder.tile(), area).shrink(GAP);
+        let _outline = painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
     }
 }
 

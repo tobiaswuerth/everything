@@ -377,3 +377,11 @@ fn sorted_by_type_the_map_shows_the_types() {
     let files: Vec<&String> = types.iter().filter(|kind| kind.len() == 3).collect();
     assert_eq!(files, ["DOC", "MP3", "TXT"], "{types:?}");
 }
+
+#[test]
+fn sorted_by_status_the_map_marks_nothing() {
+    let (mut harness, _dir) = opened(&letters(), |_| {});
+    assert!(!beside(&harness).is_empty(), "marked while sorted by name");
+    sorted_by_shown(&mut harness, "Status");
+    assert_eq!(beside(&harness), Vec::<String>::new());
+}

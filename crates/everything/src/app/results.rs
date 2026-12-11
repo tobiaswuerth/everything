@@ -125,8 +125,8 @@ fn matching(
     (matches, rows)
 }
 
-// The rows in the order asked for; by status, the folders that cannot be read come first, or last
-// when sorted the other way, each part in the order of the names.
+// The rows in the order asked for; by status, the folders that cannot be read come first, then the
+// rest, each part by name, and sorted the other way the whole order turns round.
 fn ordered(
     snapshot: &Snapshot,
     matches: &Matches,
