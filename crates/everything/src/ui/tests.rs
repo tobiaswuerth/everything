@@ -3,6 +3,7 @@ mod live;
 mod look;
 mod map;
 mod map_look;
+mod map_measure;
 mod remove;
 mod rescan;
 mod rows;
@@ -92,7 +93,7 @@ fn layouts(dir: &Path) -> LayoutStore {
 }
 
 fn measurer() -> Measurer {
-    Measurer::new(Box::new(InlineSpawner))
+    Measurer::new(Box::new(InlineSpawner), Wake::new(|| {}))
 }
 
 fn removals() -> Removals {

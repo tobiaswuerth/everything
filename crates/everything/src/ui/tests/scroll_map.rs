@@ -215,3 +215,43 @@ fn the_handle_stands_out_from_its_track_in_both_themes() {
         assert!(stands_out(track, handle), "{theme:?}: {track:?} and {handle:?}");
     }
 }
+
+// Shows a hidden column through a header's menu, then sorts the list by it.
+fn sorted_by_shown(harness: &mut Harness<'_, EverythingApp>, column: &str) {
+    harness.get_by_role_and_label(Role::ColumnHeader, "Name, sorted ascending").click_secondary();
+    settle(harness);
+    harness.get_by_role_and_label(Role::CheckBox, column).click();
+    settle(harness);
+    harness.get_by_role_and_label(Role::ColumnHeader, column).click();
+    settle(harness);
+}
+
+#[test]
+fn sorted_by_date_created_the_map_shows_the_years_entries_were_made() {
+    let names = numbered(&["old", "new"], 24);
+    let (mut harness, _dir) = opened(&names, |many| {
+        let changed = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        for name in &names {
+            let seconds = if name.starts_with("old") { 1_560_000_000 } else { 1_718_000_000 };
+            set_times(&many.join(name), UNIX_EPOCH + Duration::from_secs(seconds), changed);
+        }
+    });
+    sorted_by_shown(&mut harness, "Date Created");
+    let years = beside(&harness);
+    let made: Vec<&String> =
+        years.iter().filter(|year| ["2019", "2024"].contains(&year.as_str())).collect();
+    assert_eq!(made, ["2019", "2024"], "{years:?}");
+}
+
+#[test]
+fn sorted_by_type_the_map_shows_the_types() {
+    let names: Vec<String> = ["doc", "mp3", "txt"]
+        .iter()
+        .flat_map(|kind| (0..18_u32).map(move |number| format!("file-{number}.{kind}")))
+        .collect();
+    let (mut harness, _dir) = opened(&names, |_| {});
+    sorted_by_shown(&mut harness, "Type");
+    let types = beside(&harness);
+    let files: Vec<&String> = types.iter().filter(|kind| kind.len() == 3).collect();
+    assert_eq!(files, ["DOC", "MP3", "TXT"], "{types:?}");
+}

@@ -281,7 +281,8 @@ impl eframe::App for EverythingApp {
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         let results = self.controller.results_mut();
         let layout = self.saved.current_mut();
-        let reveal = self.map.show(ui, layout.map_mut(), results, &self.query);
+        let shown = (self.query.as_str(), self.clock.now());
+        let reveal = self.map.show(ui, layout.map_mut(), results, shown);
         let place = strip::reserve(ui, self.controller.settings().scroll_map());
         let (sort, action, body) = CentralPanel::default()
             .frame(theme::list(ui))
