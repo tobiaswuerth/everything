@@ -1,0 +1,16 @@
+name: short names
+description: >-
+  Turn on 8.3 names on the workspace drive, where the tests keep their temporary folders (issue
+  #38): the runner's C: drive takes about 9 ms to flush a small file to disk, and up to a third of
+  a second while the coverage profiles are written beside it, where the workspace drive takes under
+  1 ms. The tests that resolve 8.3 aliases need the drive to make short names.
+
+runs:
+  using: composite
+  steps:
+    - name: Short names on the workspace drive
+      shell: pwsh
+      run: |
+        $drive = Split-Path -Qualifier $env:RUNNER_TEMP
+        fsutil 8dot3name set $drive 0
+        if ($LASTEXITCODE -ne 0) { throw "could not turn on 8.3 names on $drive" }
