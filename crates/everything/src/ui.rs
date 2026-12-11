@@ -288,7 +288,8 @@ impl eframe::App for EverythingApp {
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         let results = self.controller.results_mut();
-        let reveal = self.map.show(ui, self.layout.map_mut(), results, &self.query);
+        let shown = (self.query.as_str(), self.clock.now());
+        let reveal = self.map.show(ui, self.layout.map_mut(), results, shown);
         let (sort, action) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {

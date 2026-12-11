@@ -87,7 +87,7 @@ fn layouts(dir: &Path) -> LayoutStore {
 }
 
 fn measurer() -> Measurer {
-    Measurer::new(Box::new(InlineSpawner))
+    Measurer::new(Box::new(InlineSpawner), Wake::new(|| {}))
 }
 
 fn removals() -> Removals {

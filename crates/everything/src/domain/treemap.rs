@@ -5,7 +5,7 @@ mod tests;
 pub(crate) use plan::{Item, Placed, View, plan};
 
 // A rectangle in whole pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Tile {
     height: u32,
     left: u32,

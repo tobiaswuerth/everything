@@ -5,6 +5,7 @@ use super::jobs::Spawner;
 use crate::domain::footprint::Footprint;
 use crate::domain::index::EntryId;
 use crate::domain::snapshot::Snapshot;
+use crate::system::wake::Wake;
 
 #[cfg(test)]
 mod tests;
@@ -14,21 +15,21 @@ pub(crate) type Listing = (u64, String);
 
 type Done = (Listing, Arc<Snapshot>, Footprint);
 
-// A footprint, the snapshot its ids belong to, and whether it is of the listing asked for last.
+// A footprint, the snapshot its ids belong to, and the search it is of.
 #[derive(Clone, Debug)]
 pub(crate) struct Measured {
-    current: bool,
     footprint: Arc<Footprint>,
+    search: String,
     snapshot: Arc<Snapshot>,
 }
 
 impl Measured {
-    pub(crate) const fn current(&self) -> bool {
-        self.current
-    }
-
     pub(crate) const fn footprint(&self) -> &Arc<Footprint> {
         &self.footprint
+    }
+
+    pub(crate) const fn search(&self) -> &str {
+        self.search.as_str()
     }
 
     pub(crate) const fn snapshot(&self) -> &Arc<Snapshot> {
@@ -37,8 +38,9 @@ impl Measured {
 }
 
 // Measures the footprint of the listed rows away from the window, so that a listing of millions
-// never holds a frame. One listing is measured at a time: one asked for meanwhile waits until it is
-// done, and only the last one asked for is measured next. Until it is, the last footprint shows.
+// never holds a frame, and wakes the window when it is done. One listing is measured at a time:
+// one asked for meanwhile waits until it is done, and only the last one asked for is measured
+// next. Until it is, the last footprint shows.
 #[derive(Debug)]
 pub(crate) struct Measurer {
     done: Option<(Listing, Measured)>,
@@ -46,6 +48,7 @@ pub(crate) struct Measurer {
     receiver: Receiver<Done>,
     sender: Sender<Done>,
     spawner: Box<dyn Spawner>,
+    wake: Wake,
 }
 
 impl Measurer {
@@ -63,10 +66,11 @@ impl Measurer {
             return Ok(());
         }
         let (sender, shown, listed) = (self.sender.clone(), Arc::clone(snapshot), rows.to_vec());
-        let key = listing.clone();
+        let (key, wake) = (listing.clone(), self.wake.clone());
         let job = move || {
             let footprint = Footprint::of(&shown, &listed);
             let _sent = sender.send((key, shown, footprint));
+            wake.wake();
         };
         self.spawner
             .spawn(Box::new(job))
@@ -78,20 +82,20 @@ impl Measurer {
     // The footprint last measured, if any.
     pub(crate) fn measured(&mut self) -> Option<Measured> {
         self.receive();
-        let waiting = self.measuring.is_some();
-        self.done.as_ref().map(|(_, map)| Measured { current: !waiting, ..map.clone() })
+        self.done.as_ref().map(|(_, map)| map.clone())
     }
 
-    pub(crate) fn new(spawner: Box<dyn Spawner>) -> Self {
+    pub(crate) fn new(spawner: Box<dyn Spawner>, wake: Wake) -> Self {
         let (sender, receiver) = mpsc::channel();
-        Self { done: None, measuring: None, receiver, sender, spawner }
+        Self { done: None, measuring: None, receiver, sender, spawner, wake }
     }
 
     // One listing is measured at a time, so what comes is the footprint of the one being measured.
     fn receive(&mut self) {
         for (listing, snapshot, footprint) in self.receiver.try_iter() {
             self.measuring = None;
-            let map = Measured { current: true, footprint: Arc::new(footprint), snapshot };
+            let search = listing.1.clone();
+            let map = Measured { footprint: Arc::new(footprint), search, snapshot };
             self.done = Some((listing, map));
         }
     }
