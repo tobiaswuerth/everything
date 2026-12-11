@@ -19,16 +19,60 @@ fn rescan_disabled(harness: &Harness<'_, EverythingApp>) -> bool {
     harness.get_by_role_and_label(Role::Button, "Rescan").accesskit_node().is_disabled()
 }
 
+fn status(harness: &Harness<'_, EverythingApp>, label: &str) -> bool {
+    harness.query_by_role_and_label(Role::Status, label).is_some()
+}
+
+fn rescan_shown(harness: &Harness<'_, EverythingApp>) -> bool {
+    harness.query_by_role_and_label(Role::Button, "Rescan").is_some()
+}
+
 #[test]
-fn the_rescan_button_scans_again_and_waits_while_a_scan_runs() {
+fn with_live_updates_the_bar_says_live_and_rescans_from_its_menu() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let spawner = HeldSpawner::default();
     let mut harness = open_with(dir.path(), Box::new(spawner.clone()));
+    assert!(status(&harness, "Indexing\u{2026}"), "while the first scan runs");
+    assert!(!rescan_shown(&harness));
+    spawner.run_all();
+    settle(&mut harness);
+    assert!(status(&harness, "Live"));
+    assert!(!rescan_shown(&harness), "live updates make the button redundant");
+    for (file, secondary) in [("added.txt", true), ("also.txt", false)] {
+        write_file(&dir.path().join("data").join(file), b"");
+        let live = harness.get_by_role_and_label(Role::Status, "Live");
+        if secondary {
+            live.click_secondary();
+        } else {
+            live.click();
+        }
+        settle(&mut harness);
+        harness.get_by_role_and_label(Role::Button, "Rescan now").click();
+        settle(&mut harness);
+        assert_eq!(format!("{spawner:?}"), "HeldSpawner(1 jobs)", "secondary click: {secondary}");
+        assert!(status(&harness, "Indexing\u{2026}"));
+        spawner.run_all();
+        settle(&mut harness);
+        assert!(visible(&harness, file));
+    }
+    assert!(visible(&harness, "8 objects"));
+}
+
+#[test]
+fn where_live_updates_miss_a_folder_the_rescan_button_stays_and_waits_while_a_scan_runs() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let spawner = HeldSpawner::default();
+    let watcher = FakeWatcher::with_problem("live updates cannot follow D:\\data: access denied");
+    let clock = FakeClock::default();
+    let mut harness =
+        open_watched(dir.path(), Box::new(spawner.clone()), &watcher, &clock, QUARTER_SECOND);
     assert!(rescan_disabled(&harness), "disabled while the first scan runs");
     spawner.run_all();
     settle(&mut harness);
     assert!(!rescan_disabled(&harness));
+    assert!(!status(&harness, "Live"));
     write_file(&dir.path().join("data").join("added.txt"), b"");
     harness.get_by_role_and_label(Role::Button, "Rescan").click();
     settle(&mut harness);
@@ -37,7 +81,7 @@ fn the_rescan_button_scans_again_and_waits_while_a_scan_runs() {
     spawner.run_all();
     settle(&mut harness);
     assert!(visible(&harness, "added.txt"));
-    assert!(visible(&harness, "7 objects"));
+    assert!(harness.query_by_label_contains("7 objects").is_some(), "beside the problem");
 }
 
 #[test]

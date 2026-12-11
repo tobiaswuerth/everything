@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
+use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Shape};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -14,6 +14,7 @@ use crate::test_support::{
 };
 use crate::ui::Start;
 
+const RING_RADIUS: f32 = 7.0;
 const TWO_SECONDS: usize = 120;
 
 struct Watched {
@@ -33,6 +34,13 @@ impl Watched {
         Self::with(dir, Box::new(InlineSpawner), &RecordingDesktop::default())
     }
 
+    // Whether the last frame drew the ring around the Live dot, which marks a change just arrived.
+    fn ringed(&self) -> bool {
+        self.harness.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Circle(circle) if circle.radius.total_cmp(&RING_RADIUS).is_eq())
+        })
+    }
+
     fn two_seconds(&mut self) {
         elapse(&mut self.harness, &self.clock, TWO_SECONDS, FRAME);
     }
@@ -47,6 +55,23 @@ impl Watched {
         settle(&mut harness);
         Self { clock, harness, watcher }
     }
+}
+
+#[test]
+fn a_live_change_rings_the_live_dot_for_a_moment() {
+    let dir = fixture();
+    let mut watched = Watched::new(dir.path());
+    watched.two_seconds();
+    assert!(!watched.ringed(), "not before anything changed");
+    watched.created(dir.path(), "docs\\fresh.txt");
+    let mut rang = false;
+    for _frame in 0..TWO_SECONDS {
+        elapse(&mut watched.harness, &watched.clock, 1, FRAME);
+        rang |= watched.ringed();
+    }
+    assert!(rang, "while the change is fresh");
+    watched.two_seconds();
+    assert!(!watched.ringed(), "and no longer once it is a moment old");
 }
 
 #[test]
