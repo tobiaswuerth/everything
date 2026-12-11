@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-11
+
+### Changed
+
+- The scroll bar's handle is a slim grey bar in its track instead of a black block, and darkens while hovered or held.
+- The scroll map's ticks start at its left edge, and its labels follow them in one left-aligned column; the scroll bar stays at the strip's right edge.
+- Dragging the edge between the list and the scroll map sets the map's width, from 60 to 400 points; `layout.toml` keeps it under `[list]`, where whether the columns fit the list now sits too.
+- The size map's controls wrap onto a second line when the map is narrow.
+- The README is a third as long.
+
+### Fixed
+
+- A `layout.toml` written by 0.6.0 loads with its column fit, instead of being reported as not valid.
+- In a narrow window the list keeps at least 160 points: the strip cannot be dragged over it, and the size map waits until there is room instead of covering the scroll bar.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
@@ -140,6 +155,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.6.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.1
 [0.6.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.0
 [0.5.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.4.0
