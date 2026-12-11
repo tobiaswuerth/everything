@@ -1,4 +1,5 @@
 mod dock;
+mod edge;
 mod format;
 mod indexing;
 mod map;

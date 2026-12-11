@@ -3,11 +3,13 @@ use core::time::Duration;
 use std::collections::HashSet;
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::emath::Rangef;
 use eframe::egui::{
     Align2, Button, Color32, DragValue, FontId, Panel, Popup, Rect, Response, Sense, Spinner,
     Stroke, StrokeKind, Ui, Visuals, WidgetInfo, pos2, vec2,
 };
 
+use super::edge;
 use super::format::{bytes, count};
 use crate::app::measure::{Listing, Measured, Measurer};
 use crate::app::results::Results;
@@ -151,10 +153,8 @@ impl Map {
         let problem = self.measurer.measure(listing, results.snapshot(), results.rows()).err();
         // A footprint of another search no longer fits the list: the map waits for its own.
         let measured = self.measurer.measured().filter(|map| map.search() == query);
-        let panel = Panel::right("map")
-            .resizable(true)
-            .default_size(layout.width())
-            .size_range(MIN_MAP_WIDTH..=MAX_WIDTH.min(room));
+        let most = MAX_WIDTH.min(room);
+        let panel = Panel::right("map").resizable(false).exact_size(layout.width().min(most));
         let shown = panel.show(ui, |inside| {
             let reload = controls(inside, layout, problem.as_deref());
             let asked = match (&problem, measured.as_ref()) {
@@ -164,7 +164,10 @@ impl Map {
             };
             (reload, asked)
         });
-        layout.change(MapChange::Width(shown.response.rect.width()));
+        let bounds = Rangef::new(MIN_MAP_WIDTH, most);
+        if let Some(width) = edge::dragged(ui, &shown.response, bounds) {
+            layout.change(MapChange::Width(width));
+        }
         let (reload, asked) = shown.inner;
         if reload {
             self.drilled.clear();

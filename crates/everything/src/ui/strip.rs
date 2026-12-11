@@ -15,6 +15,7 @@ use crate::domain::landmarks::{Mark, marks, row_seen, seen_row};
 use crate::domain::layout::{ListLayout, MAX_SCROLL_MAP_WIDTH, MIN_SCROLL_MAP_WIDTH};
 use crate::domain::lens::Lens;
 use crate::domain::pixels::{points, whole};
+use crate::ui::edge;
 use crate::ui::theme;
 
 // Wide enough to grab, with a handle long enough to grab even in a list of millions of rows.
@@ -32,6 +33,8 @@ const GAP: i8 = 4;
 const LABELS_FROM: f32 = 12.0;
 // The room the list keeps however narrow the window: the size map and the strip yield first.
 const LIST_ROOM: f32 = 160.0;
+// The widths the scroll map may take.
+const MAP_WIDTHS: Rangef = Rangef { min: MIN_SCROLL_MAP_WIDTH, max: MAX_SCROLL_MAP_WIDTH };
 // How far a drag must move the list before the bar asks for it: less is already where it is.
 const MOVED: f32 = 0.5;
 const LABEL_HEIGHT: u32 = 16;
@@ -89,31 +92,30 @@ impl<'label> Scale<'label> {
 }
 
 // Reserves the strip right of the list, before the list takes the rest: the bar alone, or the bar
-// and the map, as wide as the layout keeps it, which a drag on the strip's edge changes. A gap on
-// the left keeps that edge clear of the bar.
+// and the map, as wide as the layout keeps it and the list's room allows; a drag on the strip's
+// edge changes the width kept. A gap on the left keeps that edge clear of the map.
 pub(super) fn reserve(ui: &mut Ui, mapped: bool, list: &mut ListLayout) -> Rect {
     let frame = Frame::NONE.inner_margin(Margin { left: GAP, ..Margin::ZERO });
-    let panel = Panel::right("scroll strip").show_separator_line(false).frame(frame);
-    let sized = if mapped {
-        let bounds = MIN_SCROLL_MAP_WIDTH..=MAX_SCROLL_MAP_WIDTH;
-        let width = remap(list.scroll_map_width(), bounds, STRIP_MIN..=STRIP_MAX);
-        let most = Rangef::new(LIST_ROOM, ui.available_width()).span().clamp(STRIP_MIN, STRIP_MAX);
-        panel.resizable(true).default_size(width).size_range(STRIP_MIN..=most)
+    let most = Rangef::new(LIST_ROOM, ui.available_width()).span().clamp(STRIP_MIN, STRIP_MAX);
+    let widths = (MAP_WIDTHS, Rangef::new(STRIP_MIN, STRIP_MAX));
+    let width = if mapped {
+        remap(list.scroll_map_width(), widths.0, widths.1).min(most)
     } else {
-        panel.resizable(false).exact_size(BAR_STRIP)
+        BAR_STRIP
     };
+    let panel = Panel::right("scroll strip").show_separator_line(false).frame(frame);
     // The strip is drawn once the list is, outside the panel, so the panel holds its room here.
-    let shown = sized.show(ui, |strip| {
+    let shown = panel.resizable(false).exact_size(width).show(ui, |strip| {
         let room = strip.max_rect();
         strip.expand_to_include_rect(room);
         room
     });
     shown.response.widget_info(|| WidgetInfo::labeled(Role::Group, true, "Scroll strip"));
-    let place = shown.inner;
-    if mapped {
-        list.set_scroll_map_width(Rangef::new(BAR_WIDTH, place.width()).span());
+    let asked = edge::dragged(ui, &shown.response, Rangef::new(STRIP_MIN, most));
+    if let Some(strip) = asked.filter(|_| mapped) {
+        list.set_scroll_map_width(remap(strip, widths.1, widths.0));
     }
-    place
+    shown.inner
 }
 
 // How wide the size map may be: what is left beside the strip at its least and the list's room.
