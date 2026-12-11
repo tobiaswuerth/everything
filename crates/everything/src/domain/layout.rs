@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use super::fit;
 use super::footprint::Measure;
 use super::order::Column;
+use super::pixels::{points, whole};
 
 #[cfg(test)]
 mod tests;
@@ -42,12 +44,18 @@ pub(crate) struct Columns {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Layout {
     columns: Columns,
+    // Whether the shown columns are kept as wide as the list, as the window or the map changes it.
+    fit_columns: bool,
     map: MapLayout,
 }
 
 impl Layout {
     pub(crate) const fn columns_mut(&mut self) -> &mut Columns {
         &mut self.columns
+    }
+
+    pub(crate) const fn fit_columns(&self) -> bool {
+        self.fit_columns
     }
 
     pub(crate) const fn map(&self) -> &MapLayout {
@@ -59,7 +67,11 @@ impl Layout {
     }
 
     pub(crate) fn normalized(self) -> Self {
-        Self { columns: self.columns.normalized(), map: self.map.normalized() }
+        Self { columns: self.columns.normalized(), map: self.map.normalized(), ..self }
+    }
+
+    pub(crate) const fn set_fit_columns(&mut self, fit: bool) {
+        self.fit_columns = fit;
     }
 }
 
@@ -148,7 +160,7 @@ impl Default for Columns {
     fn default() -> Self {
         let columns = Column::ALL.map(|column| ColumnLayout {
             column,
-            visible: true,
+            visible: Column::SHOWN.contains(&column),
             width: default_width(column),
         });
         Self { columns: columns.to_vec() }
@@ -164,6 +176,19 @@ impl Columns {
         neighbour(&self.columns, column, side).is_some()
     }
 
+    // Spreads the room over the shown columns in proportion to their widths; whether any changed.
+    pub(crate) fn fit(&mut self, room: u32) -> bool {
+        let shown = self.columns.iter().filter(|entry| entry.visible);
+        let widths: Vec<u32> = shown.map(|entry| whole(entry.width)).collect();
+        let fitted = fit::fitted(&widths, room, (whole(MIN_WIDTH), whole(MAX_WIDTH)));
+        let changed = fitted != widths;
+        let resized = self.columns.iter_mut().filter(|entry| entry.visible);
+        for (entry, width) in resized.zip(fitted) {
+            entry.width = points(width);
+        }
+        changed
+    }
+
     pub(crate) fn is_visible(&self, column: Column) -> bool {
         self.columns.iter().any(|entry| entry.column == column && entry.visible)
     }
@@ -177,7 +202,8 @@ impl Columns {
         }
         for column in Column::ALL {
             if !columns.iter().any(|kept| kept.column == column) {
-                columns.push(ColumnLayout { column, visible: true, width: default_width(column) });
+                let visible = Column::SHOWN.contains(&column);
+                columns.push(ColumnLayout { column, visible, width: default_width(column) });
             }
         }
         let none_visible = !columns.iter().any(|entry| entry.visible);
@@ -197,10 +223,6 @@ impl Columns {
         if let Some((from, to)) = neighbour(&self.columns, column, side) {
             self.columns.swap(from, to);
         }
-    }
-
-    pub(crate) fn signature(&self) -> String {
-        self.visible().map(|(column, _)| column.label()).collect::<Vec<_>>().join("|")
     }
 
     pub(crate) fn toggle(&mut self, column: Column) {
@@ -224,7 +246,8 @@ const fn default_width(column: Column) -> f32 {
         Column::Name => 260.0,
         Column::Path => 380.0,
         Column::Size => 90.0,
-        Column::Modified => 130.0,
+        Column::Modified | Column::Created => 130.0,
+        Column::Type => 80.0,
     }
 }
 

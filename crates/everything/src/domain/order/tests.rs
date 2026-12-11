@@ -112,7 +112,7 @@ fn orders_are_computed_once() {
 #[test]
 fn columns_have_labels_and_directions_flip() {
     let labels: Vec<&str> = Column::ALL.iter().map(|column| column.label()).collect();
-    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified"]);
+    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified", "Date Created", "Type"]);
     assert_eq!(Direction::Ascending.reversed(), Direction::Descending);
     assert_eq!(Direction::Descending.reversed(), Direction::Ascending);
 }
@@ -215,4 +215,45 @@ fn a_sort_key_is_computed_once_per_entry() {
     assert_eq!(calls.load(Ordering::Relaxed), catalog.index().len());
     let ranks = catalog.ranks();
     assert!(ascending_by(&order, |id| (catalog.index().meta(id).size(), ranks[id.slot()])));
+}
+
+#[test]
+fn type_order_puts_folders_first_then_files_without_a_type_then_types_each_by_name() {
+    let catalog = Catalog::new(index_of(&[
+        ("D:", Meta::dir(0)),
+        ("D:\\b.TXT", Meta::file(1, 0)),
+        ("D:\\notes", Meta::file(1, 0)),
+        ("D:\\a.txt", Meta::file(1, 0)),
+        ("D:\\pack.tar.gz", Meta::file(1, 0)),
+        ("D:\\photos.d", Meta::dir(0)),
+        ("D:\\trailing.", Meta::file(1, 0)),
+        ("D:\\c.doc", Meta::file(1, 0)),
+    ]));
+    assert_eq!(
+        paths(&catalog, Column::Type),
+        [
+            "D:",
+            "D:\\photos.d",
+            "D:\\notes",
+            "D:\\trailing.",
+            "D:\\c.doc",
+            "D:\\pack.tar.gz",
+            "D:\\a.txt",
+            "D:\\b.TXT",
+        ]
+    );
+}
+
+#[test]
+fn created_order_is_oldest_first_with_unknown_times_as_oldest() {
+    let catalog = Catalog::new(index_of(&[
+        ("D:", Meta::dir(9).with_created(5)),
+        ("D:\\new.txt", Meta::file(1, 1).with_created(8)),
+        ("D:\\old.txt", Meta::file(1, 2).with_created(-3)),
+        ("D:\\unknown.txt", Meta::file(1, 3)),
+    ]));
+    assert_eq!(
+        paths(&catalog, Column::Created),
+        ["D:\\old.txt", "D:\\unknown.txt", "D:", "D:\\new.txt"]
+    );
 }

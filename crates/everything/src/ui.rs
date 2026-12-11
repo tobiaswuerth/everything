@@ -295,7 +295,7 @@ impl eframe::App for EverythingApp {
                 table::show(
                     central,
                     self.controller.results_mut(),
-                    self.layout.columns_mut(),
+                    &mut self.layout,
                     &self.formatter,
                     reveal,
                 )

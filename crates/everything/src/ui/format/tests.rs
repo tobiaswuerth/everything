@@ -1,4 +1,4 @@
-use super::{Formatter, count, size};
+use super::{Formatter, count, kind, size};
 use crate::domain::index::Meta;
 
 #[test]
@@ -57,4 +57,24 @@ fn out_of_range_times_show_nothing() {
 fn the_system_zone_formats_like_utc_up_to_its_offset() {
     let text = Formatter::system().modified(Meta::file(0, 1_700_000_000));
     assert!(text.starts_with("2023-11-1"), "{text}");
+}
+
+#[test]
+fn the_time_made_shows_where_it_is_known() {
+    let formatter = Formatter::utc();
+    assert_eq!(formatter.created(Meta::file(0, 5).with_created(1_700_000_000)), "2023-11-14 22:13");
+    assert_eq!(formatter.created(Meta::file(0, 5).with_created(-86_400)), "1969-12-31 00:00");
+    assert_eq!(formatter.created(Meta::file(0, 5)), "", "unknown, as in an index of 0.5.0");
+    assert_eq!(formatter.year(1_700_000_000), "2023");
+}
+
+#[test]
+fn the_type_is_the_extension_in_capitals_or_says_folder_or_file() {
+    assert_eq!(kind("Report.txt", false), "TXT");
+    assert_eq!(kind("pack.tar.gz", false), "GZ");
+    assert_eq!(kind("\u{dc}n\u{ef}c\u{f6}d\u{e9}.Stra\u{df}e", false), "STRASSE");
+    assert_eq!(kind("notes", false), "File");
+    assert_eq!(kind("trailing.", false), "File");
+    assert_eq!(kind(".gitignore", false), "GITIGNORE");
+    assert_eq!(kind("photos.d", true), "Folder");
 }

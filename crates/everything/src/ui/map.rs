@@ -17,6 +17,7 @@ use crate::domain::index::EntryId;
 use crate::domain::layout::{
     MAX_BOXES, MAX_LEVELS, MAX_WIDTH, MIN_BOXES, MIN_MAP_WIDTH, MapChange, MapLayout,
 };
+use crate::domain::pixels::{points, whole};
 use crate::domain::snapshot::{Locator, Snapshot};
 use crate::domain::treemap::{Item, Placed, Tile, View, plan};
 
@@ -292,10 +293,6 @@ fn placed_at(tile: Tile, area: Rect) -> Rect {
     Rect::from_min_size(at, size).translate(area.min.to_vec2())
 }
 
-fn points(whole: u32) -> f32 {
-    u16::try_from(whole).map_or_else(|_| f32::from(u16::MAX), f32::from)
-}
-
 // Selects the row a clicked tile leads to and gives its position.
 fn reveal(results: &mut Results, path: &str) -> Option<usize> {
     let (snapshot, rows, selection) = results.view();
@@ -333,19 +330,4 @@ fn title(snapshot: &Snapshot, item: Item) -> String {
         Item::Entry(id) => snapshot.name(id).to_owned(),
         Item::Rest(_) => "Other".to_owned(),
     }
-}
-
-// The whole points in a length, found by halving: a float becomes an integer only through `as`,
-// which the lints forbid.
-fn whole(length: f32) -> u32 {
-    let (mut low, mut high) = (0_u16, u16::MAX);
-    while low < high {
-        let middle = high.saturating_sub(high.saturating_sub(low).div_euclid(2));
-        if f32::from(middle) <= length {
-            low = middle;
-        } else {
-            high = middle.saturating_sub(1);
-        }
-    }
-    u32::from(low)
 }
