@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Align2, Event, Modifiers, PointerButton, Pos2, Shape, vec2};
+use eframe::egui::{Align2, Event, Modifiers, PointerButton, Pos2, Rect, Shape, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -66,7 +66,7 @@ fn beside_the_map_the_whole_scroll_bar_scrolls_the_list_and_the_map_keeps_its_wi
 }
 
 #[test]
-fn hovering_a_box_tells_its_path_size_and_entries() {
+fn hovering_a_tile_tells_its_path_size_and_entries() {
     let dir = drive();
     let folders: Vec<String> =
         (0..30_u32).map(|number| format!("many-{number:02}/f.txt")).collect();
@@ -74,14 +74,17 @@ fn hovering_a_box_tells_its_path_size_and_entries() {
         &dir.path().join("data"),
         &folders.iter().map(|name| (name.as_str(), 1024)).collect::<Vec<_>>(),
     );
-    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Boxes(11)));
+    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Tiles(11)));
     let data = dir.path().join("data");
     let tips = [
-        ("big, 70.0 KB", format!("{}\n70.0 KB in 5 entries", data.join("big").display())),
-        ("Other, 22.1 KB", format!("Other entries in {}\n22.1 KB in 46 entries", data.display())),
+        (
+            "a.bin, 40.0 KB",
+            format!("{}\n40.0 KB in 1 entry", data.join("big").join("a.bin").display()),
+        ),
+        ("Other, 30.1 KB", format!("Other entries in {}\n30.1 KB in 62 entries", data.display())),
     ];
-    for (box_label, tip) in tips {
-        hover_for_tip(&mut harness, box_label);
+    for (tile_label, tip) in tips {
+        hover_for_tip(&mut harness, tile_label);
         assert!(harness.query_by_label(&tip).is_some(), "{tip}");
     }
 }
@@ -113,30 +116,42 @@ fn files_are_painted_paler_than_the_folders_beside_them() {
     );
 }
 
+// The text painted on a tile's first and second line.
+fn label_lines(harness: &Harness<'_, EverythingApp>, label: &str) -> Vec<String> {
+    let first = harness.get_by_role_and_label(Role::Button, label).rect().shrink2(vec2(3.0, 1.0));
+    let second = first.translate(vec2(0.0, 14.0));
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            let Shape::Text(text) = &clipped.shape else { return None };
+            [first.left_top(), second.left_top()]
+                .contains(&text.pos)
+                .then(|| text.galley.text().to_owned())
+        })
+        .collect()
+}
+
 #[test]
-fn boxes_are_labelled_as_far_as_they_have_room() {
+fn tiles_are_labelled_as_far_as_they_have_room() {
     let dir = drive();
     let harness = with_map(dir.path(), |_| {});
-    let lines = |label: &str| -> Vec<String> {
-        let first =
-            harness.get_by_role_and_label(Role::Button, label).rect().shrink2(vec2(3.0, 1.0));
-        let second = first.translate(vec2(0.0, 14.0));
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                let Shape::Text(text) = &clipped.shape else { return None };
-                [first.left_top(), second.left_top()]
-                    .contains(&text.pos)
-                    .then(|| text.galley.text().to_owned())
-            })
-            .collect()
-    };
+    let lines = |label: &str| label_lines(&harness, label);
     assert_eq!(lines("big, 70.0 KB"), ["big  70.0 KB"], "a folder showing what it holds: one line");
     assert_eq!(lines("a.bin, 40.0 KB"), ["a.bin", "40.0 KB"], "room for name and size");
     assert_eq!(lines("tiny, 100 B"), Vec::<String>::new(), "too narrow for a name");
     assert_eq!(lines("d.txt, 4.00 KB"), Vec::<String>::new(), "too short for a name");
+}
+
+#[test]
+fn a_file_tile_with_room_for_one_line_shows_its_name_only() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let data = dir.path().join("data");
+    sized(&data, &[("main.bin", 200 * 1024), ("thin.bin", 10 * 1024)]);
+    prepare(dir.path(), &[&data]);
+    let harness = with_map(dir.path(), |_| {});
+    assert_eq!(label_lines(&harness, "thin.bin, 10.0 KB"), ["thin.bin"], "its size shows on hover");
 }
 
 #[test]
@@ -148,7 +163,7 @@ fn the_rest_of_several_indexed_folders_tells_what_it_holds_and_leads_nowhere() {
     let roots: Vec<PathBuf> =
         (0..12_u32).map(|number| dir.path().join(format!("root-{number:02}"))).collect();
     prepare(dir.path(), &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>());
-    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Boxes(10)));
+    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Tiles(10)));
     let rest = "Other, 3.00 KB";
     hover_for_tip(&mut harness, rest);
     assert!(harness.query_by_label("Other entries\n3.00 KB in 6 entries").is_some());
@@ -156,4 +171,24 @@ fn the_rest_of_several_indexed_folders_tells_what_it_holds_and_leads_nowhere() {
     let app = harness.state_mut();
     let (_, rows, selection) = app.controller.results_mut().view();
     assert!(selection.ordered(rows).is_empty(), "the rest of the top has no row to lead to");
+}
+
+// The outlines drawn two points wide: the one of the tile under the pointer.
+fn hover_outlines(harness: &Harness<'_, EverythingApp>) -> Vec<Rect> {
+    let shapes = harness.output().shapes.iter().map(|clipped| &clipped.shape);
+    let rects =
+        shapes.filter_map(|shape| if let Shape::Rect(rect) = shape { Some(rect) } else { None });
+    rects.filter(|rect| rect.stroke.width.total_cmp(&2.0).is_eq()).map(|rect| rect.rect).collect()
+}
+
+#[test]
+fn the_tile_under_the_pointer_and_only_it_gets_a_stronger_outline() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |_| {});
+    assert_eq!(hover_outlines(&harness), Vec::<Rect>::new());
+    let file = harness.get_by_role_and_label(Role::Button, "c.bin, 10.0 KB");
+    let place = file.rect();
+    file.hover();
+    harness.step();
+    assert_eq!(hover_outlines(&harness), [place], "c.bin, not inner that holds it");
 }

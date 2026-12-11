@@ -1,0 +1,26 @@
+[[columns]]
+column = "name"
+visible = true
+width = 300.0
+
+[[columns]]
+column = "modified"
+visible = true
+width = 130.0
+
+[[columns]]
+column = "size"
+visible = false
+width = 90.0
+
+[[columns]]
+column = "path"
+visible = true
+width = 380.0
+
+[map]
+boxes = 450
+levels = 5
+measure = "entries"
+shown = true
+width = 520.0

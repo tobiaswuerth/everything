@@ -10,12 +10,10 @@ use super::placement::Placement;
 mod tests;
 
 // The most tiles the map draws, so that a frame stays quick however many entries are listed.
-pub(crate) const MAX_BOXES: u16 = 2000;
-// The most levels the map shows at once; a folder opened further shows more.
-pub(crate) const MAX_LEVELS: u8 = 8;
+pub(crate) const MAX_TILES: u16 = 2000;
 pub(crate) const MAX_WIDTH: f32 = 4000.0;
 const DEFAULT_MAP_WIDTH: f32 = 360.0;
-pub(crate) const MIN_BOXES: u16 = 10;
+pub(crate) const MIN_TILES: u16 = 10;
 pub(crate) const MIN_MAP_WIDTH: f32 = 160.0;
 pub(crate) const MIN_WIDTH: f32 = 40.0;
 
@@ -117,55 +115,65 @@ impl Layout {
 // A change to the map's choices, which it keeps within bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum MapChange {
-    Boxes(u16),
-    Levels(u8),
     Measure(Measure),
     Shown(bool),
+    Tiles(u16),
     Width(f32),
 }
 
-// The map beside the table: whether it is shown, how wide, how many levels and tiles at most, and
-// whether its tiles weigh sizes or entries.
+// The map beside the table: whether it is shown, how wide, how many tiles at most, and whether
+// its tiles weigh sizes or entries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "MapFile")]
 pub(crate) struct MapLayout {
-    boxes: u16,
-    levels: u8,
     measure: Measure,
     shown: bool,
+    tiles: u16,
     width: f32,
+}
+
+// The map as its file part reads: 0.5.0 called tiles boxes, and wrote how many levels to show,
+// which the map no longer limits.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct MapFile {
+    levels: Option<u8>,
+    measure: Measure,
+    shown: bool,
+    #[serde(alias = "boxes")]
+    tiles: u16,
+    width: f32,
+}
+
+impl Default for MapFile {
+    fn default() -> Self {
+        let MapLayout { measure, shown, tiles, width } = MapLayout::default();
+        Self { levels: None, measure, shown, tiles, width }
+    }
+}
+
+impl From<MapFile> for MapLayout {
+    fn from(file: MapFile) -> Self {
+        let MapFile { levels: _, measure, shown, tiles, width } = file;
+        Self { measure, shown, tiles, width }.normalized()
+    }
 }
 
 impl Default for MapLayout {
     fn default() -> Self {
-        Self {
-            boxes: 300,
-            levels: 3,
-            measure: Measure::Bytes,
-            shown: false,
-            width: DEFAULT_MAP_WIDTH,
-        }
+        Self { measure: Measure::Bytes, shown: false, tiles: 300, width: DEFAULT_MAP_WIDTH }
     }
 }
 
 impl MapLayout {
-    pub(crate) const fn boxes(&self) -> u16 {
-        self.boxes
-    }
-
     pub(crate) fn change(&mut self, change: MapChange) {
         match change {
-            MapChange::Boxes(boxes) => self.boxes = boxes,
-            MapChange::Levels(levels) => self.levels = levels,
             MapChange::Measure(measure) => self.measure = measure,
             MapChange::Shown(shown) => self.shown = shown,
+            MapChange::Tiles(tiles) => self.tiles = tiles,
             MapChange::Width(width) => self.width = width,
         }
         *self = self.clone().normalized();
-    }
-
-    pub(crate) const fn levels(&self) -> u8 {
-        self.levels
     }
 
     pub(crate) const fn measure(&self) -> Measure {
@@ -178,16 +186,15 @@ impl MapLayout {
         } else {
             self.width.clamp(MIN_MAP_WIDTH, MAX_WIDTH).round()
         };
-        Self {
-            boxes: self.boxes.clamp(MIN_BOXES, MAX_BOXES),
-            levels: self.levels.clamp(1, MAX_LEVELS),
-            width,
-            ..self
-        }
+        Self { tiles: self.tiles.clamp(MIN_TILES, MAX_TILES), width, ..self }
     }
 
     pub(crate) const fn shown(&self) -> bool {
         self.shown
+    }
+
+    pub(crate) const fn tiles(&self) -> u16 {
+        self.tiles
     }
 
     pub(crate) const fn width(&self) -> f32 {

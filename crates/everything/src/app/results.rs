@@ -22,6 +22,9 @@ pub(crate) enum Change<'moved> {
 pub(crate) struct Results {
     column: Column,
     direction: Direction,
+    // The generation of the last snapshot that replaced the index as a whole, after a scan or a
+    // load, as opposed to live changes.
+    fresh: u64,
     generation: u64,
     matches: Matches,
     query: Query,
@@ -31,6 +34,10 @@ pub(crate) struct Results {
 }
 
 impl Results {
+    pub(crate) const fn fresh(&self) -> u64 {
+        self.fresh
+    }
+
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
     }
@@ -40,6 +47,7 @@ impl Results {
         Self {
             column: Column::Name,
             direction: Direction::Ascending,
+            fresh: 0,
             generation: 0,
             matches: Matches::default(),
             query: Query::parse(""),
@@ -49,20 +57,18 @@ impl Results {
         }
     }
 
-    fn refresh_matches(&mut self) {
-        self.matches = self.query.matching(&self.snapshot);
-        self.rows = sorted(&self.snapshot, &self.matches, self.column, self.direction);
-    }
-
     pub(crate) fn replace(&mut self, snapshot: Arc<Snapshot>, change: Change<'_>) {
+        self.snapshot = snapshot;
+        self.generation = self.generation.saturating_add(1);
         match change {
-            Change::Fresh => self.selection = Selection::default(),
+            Change::Fresh => {
+                self.selection = Selection::default();
+                self.fresh = self.generation;
+            }
             Change::Live => {}
             Change::Renumbered(moved) => self.selection.renumber(moved),
         }
-        self.snapshot = snapshot;
-        self.generation = self.generation.saturating_add(1);
-        self.refresh_matches();
+        (self.matches, self.rows) = matching(&self.snapshot, &self.query, self.sort());
     }
 
     pub(crate) fn rows(&self) -> &[EntryId] {
@@ -71,7 +77,7 @@ impl Results {
 
     pub(crate) fn set_query(&mut self, text: &str) {
         self.query = Query::parse(text);
-        self.refresh_matches();
+        (self.matches, self.rows) = matching(&self.snapshot, &self.query, self.sort());
     }
 
     pub(crate) const fn snapshot(&self) -> &Arc<Snapshot> {
@@ -91,4 +97,15 @@ impl Results {
     pub(crate) fn view(&mut self) -> (&Snapshot, &[EntryId], &mut Selection) {
         (&self.snapshot, &self.rows, &mut self.selection)
     }
+}
+
+// What the query matches in the snapshot, and its rows in the order asked for.
+fn matching(
+    snapshot: &Snapshot,
+    query: &Query,
+    (column, direction): (Column, Direction),
+) -> (Matches, Rows) {
+    let matches = query.matching(snapshot);
+    let rows = sorted(snapshot, &matches, column, direction);
+    (matches, rows)
 }
