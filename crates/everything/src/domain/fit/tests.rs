@@ -20,6 +20,12 @@ fn no_width_falls_below_the_least_and_the_others_share_what_is_left() {
     assert_eq!(fitted(&[0, 0], 500, BOUNDS), [250, 250], "no widths to go by: even shares");
 }
 
+#[test]
+fn a_share_just_above_the_most_is_held_at_it_and_the_rest_goes_elsewhere() {
+    // 2/3 of 5 is 3.33: rounded down it would take the point left over and pass the most.
+    assert_eq!(fitted(&[2, 1], 5, (1, 3)), [3, 2]);
+}
+
 proptest! {
     #[test]
     fn fitted_widths_fill_the_room_within_bounds_and_keep_their_order(
