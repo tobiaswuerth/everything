@@ -222,8 +222,13 @@ fn controls(ui: &mut Ui, layout: &mut MapLayout, problem: Option<&str>) -> bool 
     // Wrapped, so that the controls never make the map wider than the room it was given.
     ui.horizontal_wrapped(|row| {
         let mut measure = layout.measure();
-        drop(row.selectable_value(&mut measure, Measure::Bytes, "Size"));
-        drop(row.selectable_value(&mut measure, Measure::Entries, "Count"));
+        for (choice, label) in [(Measure::Bytes, "Size"), (Measure::Entries, "Count")] {
+            // Framed while not chosen too, like the Size map button, so that both read as buttons.
+            let button = Button::selectable(measure == choice, label).frame_when_inactive(true);
+            if row.add(button).clicked() {
+                measure = choice;
+            }
+        }
         let mut tiles = layout.tiles();
         let tiles_label = row.label("Tiles");
         let tiles_value =
