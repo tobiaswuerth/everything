@@ -13,7 +13,7 @@ use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
 
-use crate::domain::columns::{Columns, MIN_WIDTH, Side};
+use crate::domain::columns::{Columns, MIN_WIDTH, Mark, Side};
 use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
 use crate::domain::layout::Layout;
@@ -66,10 +66,10 @@ fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Format
 fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
     let columns = layout.columns_mut();
     for column in Column::ALL {
-        let mut shown = columns.is_visible(column);
+        let mut shown = columns.is(column, Mark::Shown);
         let toggle = Checkbox::new(&mut shown, column.label());
         if ui.add_enabled(columns.can_hide(column), toggle).changed() {
-            columns.toggle(column);
+            columns.toggle(column, Mark::Shown);
         }
     }
     drop(ui.separator());
@@ -84,6 +84,11 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
         ui.close();
     }
     drop(ui.separator());
+    let mut locked = columns.is(clicked, Mark::Locked);
+    let lock = ui.checkbox(&mut locked, "Lock width");
+    if lock.on_hover_text("Fitting the columns leaves this one as wide as it is").changed() {
+        columns.toggle(clicked, Mark::Locked);
+    }
     let mut always = layout.list().fit_columns();
     if ui.checkbox(&mut always, "Fit columns to window").changed() {
         layout.list_mut().set_fit_columns(always);

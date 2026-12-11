@@ -308,3 +308,17 @@ fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last() {
     settle(&mut harness);
     assert!((header_width(&harness, "Date Modified") - modified).abs() <= 1.0, "back as chosen");
 }
+
+#[test]
+fn a_column_locked_in_its_menu_keeps_its_width_when_the_columns_are_fitted() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Lock width"));
+    let (path, size) = (header_width(&harness, "Path"), header_width(&harness, "Size"));
+    header_menu(&mut harness, NAME, (Role::Button, "Fit columns now"));
+    assert!(fits(&harness), "{:?}", ends(&harness));
+    assert_eq!((header_width(&harness, "Path"), header_width(&harness, "Size")), (path, size));
+}

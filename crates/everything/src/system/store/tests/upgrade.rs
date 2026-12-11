@@ -1,12 +1,21 @@
 use core::time::Duration;
 
 use super::super::{LayoutStore, SettingsStore};
-use crate::domain::columns::Side;
+use crate::domain::columns::{Mark, Side};
 use crate::domain::footprint::Measure;
 use crate::domain::layout::{Layout, MapChange};
 use crate::domain::order::{Column, Direction};
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::test_support::{tree, write_file};
+
+// The default layout with the widths that files of earlier releases hold for the sizes and dates:
+// the defaults when they were written.
+fn as_written() -> Layout {
+    let mut layout = Layout::default();
+    layout.columns_mut().set_width(Column::Size, 90.0);
+    layout.columns_mut().set_width(Column::Modified, 130.0);
+    layout
+}
 
 // The settings and the layout loaded from the files an earlier release wrote.
 fn released(settings: &[u8], layout: &[u8]) -> (Settings, Layout) {
@@ -47,8 +56,8 @@ fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
     *draft.close_to_tray_mut() = false;
     *draft.theme_mut() = Theme::Dark;
     assert_eq!(settings, draft.parse().expect("valid"));
-    let mut layout = Layout::default();
-    layout.columns_mut().toggle(Column::Path);
+    let mut layout = as_written();
+    layout.columns_mut().toggle(Column::Path, Mark::Shown);
     layout.columns_mut().set_width(Column::Name, 322.0);
     // The width 0.2.0 gave the Path column, which the file holds.
     layout.columns_mut().set_width(Column::Path, 380.0);
@@ -69,8 +78,8 @@ fn settings_and_layout_files_written_by_version_0_4_0_load_with_the_map_hidden()
     *draft.rescan_minutes_mut() = 90;
     *draft.theme_mut() = Theme::Light;
     assert_eq!(settings, draft.parse().expect("valid"));
-    let mut layout = Layout::default();
-    layout.columns_mut().toggle(Column::Modified);
+    let mut layout = as_written();
+    layout.columns_mut().toggle(Column::Modified, Mark::Shown);
     layout.columns_mut().set_width(Column::Path, 512.0);
     layout.columns_mut().shift(Column::Name, Side::Right);
     assert_eq!(loaded, layout);
@@ -91,8 +100,8 @@ fn settings_and_layout_files_written_by_version_0_5_0_load_with_their_boxes_as_t
     *draft.close_to_tray_mut() = false;
     *draft.theme_mut() = Theme::Dark;
     assert_eq!(settings, draft.parse().expect("valid"));
-    let mut layout = Layout::default();
-    layout.columns_mut().toggle(Column::Size);
+    let mut layout = as_written();
+    layout.columns_mut().toggle(Column::Size, Mark::Shown);
     layout.columns_mut().set_width(Column::Name, 300.0);
     // The width 0.5.0 gave the Path column, which the file holds.
     layout.columns_mut().set_width(Column::Path, 380.0);
@@ -114,8 +123,9 @@ fn a_layout_file_written_by_version_0_6_0_loads_with_its_fit_under_the_list() {
     let dir = tree(&[]);
     write_file(&dir.path().join("layout.toml"), include_bytes!("../fixtures/layout-0.6.0.toml"));
     let loaded = LayoutStore::in_dir(dir.path()).load().expect("layout loads");
-    let mut layout = Layout::default();
-    layout.columns_mut().toggle(Column::Created);
+    let mut layout = as_written();
+    layout.columns_mut().set_width(Column::Created, 130.0);
+    layout.columns_mut().toggle(Column::Created, Mark::Shown);
     layout.columns_mut().set_width(Column::Name, 280.0);
     layout.list_mut().set_fit_columns(true);
     layout.sort_as((Column::Size, Direction::Descending));
