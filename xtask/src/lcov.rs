@@ -5,7 +5,8 @@ use std::path::Path;
 mod tests;
 
 // Checks that an LCOV report took every side of every branch; otherwise names each line with a
-// side never taken, relative to the root, in the report's order.
+// side never taken, relative to the root, in the report's order. A report without any branch was
+// not measured: the app has branches.
 pub(crate) fn every_branch_taken(report: &str, root: &Path) -> Result<(), String> {
     let mut file: Option<String> = None;
     let (mut sides, mut untaken) = (0_usize, 0_usize);
@@ -32,6 +33,11 @@ pub(crate) fn every_branch_taken(report: &str, root: &Path) -> Result<(), String
             }
             Some(_) | None => {}
         }
+    }
+    if sides == 0 {
+        return Err(
+            "the branch report holds no branch; was it made with branch coverage?".to_owned()
+        );
     }
     if missed.is_empty() {
         return Ok(());

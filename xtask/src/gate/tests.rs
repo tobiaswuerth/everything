@@ -33,6 +33,7 @@ fn workspace() -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("temporary folder");
     for (path, text) in [
         ("crates/everything/src/main.rs", "fn main() {}\n"),
+        ("crates/everything/build.rs", "fn main() {}\n"),
         ("crates/icon/src/lib.rs", "pub mod drawing;\n"),
         ("xtask/src/main.rs", "fn main() {}\n"),
     ] {

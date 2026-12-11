@@ -220,11 +220,16 @@ fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
     write_file(&root.path().join("crates/everything/src/notes.txt"), b"not rust");
     write_file(&root.path().join("xtask/src/main.rs"), b"fn main() {}\n");
     write_file(&root.path().join("crates/icon/src/lib.rs"), b"pub mod drawing;\n");
+    let script = b"fn main() {\n    unsafe { f() }\n}\n";
+    write_file(&root.path().join("crates/everything/build.rs"), script);
     let found: Vec<String> =
         check(root.path()).expect("reads").iter().map(ToString::to_string).collect();
     assert_eq!(
         found,
-        ["crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs"]
+        [
+            "crates/everything/build.rs:2: unsafe code belongs in crates/everything/src/system/win32",
+            "crates/everything/src/domain/a.rs:1: the domain layer does no I/O, but uses std::fs"
+        ]
     );
     let drawing = root.path().join("crates/icon/src/drawing.rs");
     write_file(&drawing, b"fn (");
@@ -241,6 +246,7 @@ fn the_workspace_is_read_recursively_and_bad_files_are_errors() {
 fn problems_in_nested_folders_and_unreadable_files_are_errors() {
     let root = tempfile::tempdir().expect("temporary folder");
     write_file(&root.path().join("crates/everything/src/main.rs"), b"fn main() {}\n");
+    write_file(&root.path().join("crates/everything/build.rs"), b"fn main() {}\n");
     write_file(&root.path().join("crates/icon/src/lib.rs"), b"pub mod drawing;\n");
     write_file(&root.path().join("xtask/src/main.rs"), b"fn main() {}\n");
     let nested = root.path().join("xtask/src/deep/deeper/broken.rs");

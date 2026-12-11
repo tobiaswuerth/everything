@@ -21,7 +21,17 @@ fn a_report_with_every_side_taken_passes() {
         "end_of_record",
     ]);
     assert_eq!(every_branch_taken(&taken, Path::new(ROOT)), Ok(()));
-    assert_eq!(every_branch_taken("", Path::new(ROOT)), Ok(()), "no branches at all");
+}
+
+// A build without branch counting, or a report cut short, holds no branch to check.
+#[test]
+fn a_report_without_any_branch_fails() {
+    let unmeasured = report(&["SF:D:\\repo\\src\\a.rs", "DA:3,1", "end_of_record"]);
+    for text in ["", unmeasured.as_str()] {
+        let outcome = every_branch_taken(text, Path::new(ROOT));
+        let expected = "the branch report holds no branch; was it made with branch coverage?";
+        assert_eq!(outcome, Err(expected.to_owned()), "{text:?}");
+    }
 }
 
 #[test]
