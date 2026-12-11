@@ -1,0 +1,19 @@
+[[columns]]
+column = "path"
+visible = true
+width = 512.0
+
+[[columns]]
+column = "name"
+visible = true
+width = 260.0
+
+[[columns]]
+column = "size"
+visible = true
+width = 90.0
+
+[[columns]]
+column = "modified"
+visible = false
+width = 130.0

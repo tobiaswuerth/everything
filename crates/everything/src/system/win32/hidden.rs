@@ -11,6 +11,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
 };
 
+use super::console::wide;
+
 // A window of the system's STATIC class with a title bar, never shown, for tests of what the app
 // does to its window.
 #[derive(Debug)]
@@ -35,7 +37,7 @@ impl HiddenWindow {
     }
 
     pub(crate) fn new() -> Self {
-        let class: Vec<u16> = "STATIC".encode_utf16().chain([0]).collect();
+        let class = wide("STATIC");
         let none = ptr::null_mut();
         // SAFETY: the class name is NUL-terminated and outlives the call; the window has no title,
         // parent, menu, instance or creation data.

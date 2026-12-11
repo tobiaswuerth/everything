@@ -178,6 +178,7 @@ pub(crate) fn smoke_ready() -> FakeShell {
         .output("smoke: --help", "Usage: everything [--help | --version]\n")
         .failing("smoke: unknown argument")
         .failing("smoke: no APPDATA")
+        .output("branch coverage", "SF:src.rs\nBRDA:3,0,0,1\nBRDA:3,0,1,2\nend_of_record\n")
         .window(2, Some(0_i32), None);
     second_start(shell, Some(0_i32))
 }

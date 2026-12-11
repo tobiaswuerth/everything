@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use proc_macro2::Span;
 
-use crate::config::SOURCE_ROOTS;
+use crate::config::{SOURCE_FILES, SOURCE_ROOTS};
 
 #[cfg(test)]
 mod tests;
@@ -59,6 +59,9 @@ pub(crate) fn check(root: &Path) -> Result<Vec<Finding>, String> {
     for source_root in SOURCE_ROOTS {
         collect(root, &root.join(source_root), &mut sources)?;
     }
+    for file in SOURCE_FILES {
+        sources.push(read(root, &root.join(file))?);
+    }
     Ok(check_sources(&sources))
 }
 
@@ -93,9 +96,13 @@ fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), Str
     for file in
         paths.iter().filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
     {
-        let text = fs::read_to_string(file).map_err(failure(file))?;
-        let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
-        sources.push(Source::parse(&relative, &text)?);
+        sources.push(read(root, file)?);
     }
     Ok(())
+}
+
+fn read(root: &Path, file: &Path) -> Result<Source, String> {
+    let text = fs::read_to_string(file).map_err(failure(file))?;
+    let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+    Source::parse(&relative, &text)
 }

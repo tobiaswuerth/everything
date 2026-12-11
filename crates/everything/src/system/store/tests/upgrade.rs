@@ -1,0 +1,74 @@
+use core::time::Duration;
+
+use super::super::{LayoutStore, SettingsStore};
+use crate::domain::layout::{Layout, Side};
+use crate::domain::order::Column;
+use crate::domain::settings::{Settings, SettingsDraft, Theme};
+use crate::test_support::{tree, write_file};
+
+// The settings and the layout loaded from the files an earlier release wrote.
+fn released(settings: &[u8], layout: &[u8]) -> (Settings, Layout) {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), settings);
+    write_file(&dir.path().join("layout.toml"), layout);
+    let loaded = SettingsStore::in_dir(dir.path()).load().expect("settings load");
+    (loaded, LayoutStore::in_dir(dir.path()).load().expect("layout loads"))
+}
+
+#[test]
+fn a_settings_file_written_by_version_0_1_0_loads_with_the_new_defaults() {
+    let dir = tree(&[]);
+    write_file(
+        &dir.path().join("settings.toml"),
+        include_bytes!("../fixtures/settings-0.1.0.toml"),
+    );
+    let loaded = SettingsStore::in_dir(dir.path()).load().expect("loads");
+    assert_eq!(loaded.roots(), ["D:\\Projects", "E:\\"]);
+    assert_eq!(loaded.theme(), Theme::Dark);
+    assert!(loaded.rules().expect("valid").excludes_path("C:\\Windows"));
+    assert_eq!(loaded.rescan_interval(), Some(Duration::from_mins(10)));
+    assert!(loaded.close_to_tray());
+}
+
+#[test]
+fn settings_and_layout_files_written_by_version_0_2_0_load_unchanged() {
+    let (settings, loaded) = released(
+        include_bytes!("../fixtures/settings-0.2.0.toml"),
+        include_bytes!("../fixtures/layout-0.2.0.toml"),
+    );
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "D:\\Data\nE:\\Archive".to_owned();
+    *draft.exclude_names_mut() = ".venv\n*.tmp".to_owned();
+    *draft.exclude_paths_mut() = "D:\\Data\\cache\n**\\.git".to_owned();
+    *draft.rescan_mut() = false;
+    *draft.rescan_minutes_mut() = 45;
+    *draft.close_to_tray_mut() = false;
+    *draft.theme_mut() = Theme::Dark;
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut layout = Layout::default();
+    layout.columns_mut().toggle(Column::Path);
+    layout.columns_mut().set_width(Column::Name, 322.0);
+    layout.columns_mut().shift(Column::Size, Side::Left);
+    assert_eq!(loaded, layout);
+}
+
+#[test]
+fn settings_and_layout_files_written_by_version_0_4_0_load_with_the_map_hidden() {
+    let (settings, loaded) = released(
+        include_bytes!("../fixtures/settings-0.4.0.toml"),
+        include_bytes!("../fixtures/layout-0.4.0.toml"),
+    );
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "C:\\Users\\Example\\\u{dc}bersicht\nF:\\".to_owned();
+    *draft.exclude_names_mut() = "node_modules\n[old]".to_owned();
+    *draft.exclude_paths_mut() = "F:\\{GUID}\n**\\target".to_owned();
+    *draft.rescan_minutes_mut() = 90;
+    *draft.theme_mut() = Theme::Light;
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut layout = Layout::default();
+    layout.columns_mut().toggle(Column::Modified);
+    layout.columns_mut().set_width(Column::Path, 512.0);
+    layout.columns_mut().shift(Column::Name, Side::Right);
+    assert_eq!(loaded, layout);
+    assert!(!loaded.map().shown(), "the map stays closed until it is opened");
+}

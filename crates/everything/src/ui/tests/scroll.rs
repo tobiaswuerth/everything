@@ -5,9 +5,9 @@ use std::time::UNIX_EPOCH;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::Shape;
-use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{Align2, Event, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::{EverythingApp, app, prepare, settle};
 use crate::test_support::{InlineSpawner, set_times, tree};
@@ -72,6 +72,17 @@ fn shown(harness: &Harness<'_, EverythingApp>, labels: &[&str]) -> Vec<bool> {
     labels.iter().map(|label| harness.query_by_label(label).is_some()).collect()
 }
 
+// The labels in the column beside the scroll bar, from the top; the list ends far left of it.
+fn beside(harness: &Harness<'_, EverythingApp>) -> Vec<String> {
+    let bar = scroll_bar(harness);
+    let column =
+        Align2::RIGHT_TOP.anchor_size(bar.left_top(), vec2(140.0, bar.height())).expand(1.0);
+    harness
+        .query_all_by_role(Role::Label)
+        .filter(|node| column.contains_rect(node.rect()))
+        .map(|node| node.accesskit_node().value().unwrap_or_default())
+        .collect()
+}
 #[test]
 fn the_scroll_bar_sits_at_the_window_edge_and_is_easy_to_grab() {
     let (harness, _dir) = opened(&letters(), |_| {});
@@ -157,7 +168,7 @@ fn sorted_by_date_the_scroll_bar_shows_years() {
     harness.get_by_role_and_label(Role::ColumnHeader, "Date Modified").click();
     settle(&mut harness);
     use_scroll_bar(&mut harness);
-    assert_eq!(shown(&harness, &["2019", "2024"]), [true; 2], "and none for a year too far");
+    assert_eq!(beside(&harness), ["2019", "2024"], "and none for a year too far");
 }
 
 #[test]

@@ -32,6 +32,7 @@ use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
+use crate::system::wake::Wake;
 use crate::test_support::{
     FakeClock, FakeSummons, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
     RecordingRemover, tree,
@@ -90,7 +91,7 @@ fn measurer() -> Measurer {
 }
 
 fn removals() -> Removals {
-    Removals::new(Arc::new(RecordingRemover::default()), Box::new(InlineSpawner))
+    Removals::new(Arc::new(RecordingRemover::default()), Box::new(InlineSpawner), Wake::new(|| {}))
 }
 
 fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock) -> Platform {
@@ -157,7 +158,8 @@ fn startup_commands(start: Start) -> Vec<ViewportCommand> {
     commands
 }
 
-// Hovers a node until egui shows its tooltip, half a second later: 36 frames at 60 a second.
+// Hovers a node until egui shows its tooltip, half a second later: 36 frames last that long even at
+// 60 a second, the shortest step a test window takes.
 fn hover_for_tip(harness: &mut Harness<'_, EverythingApp>, node: &str) {
     harness.get_by_label(node).hover();
     harness.run_steps(36);

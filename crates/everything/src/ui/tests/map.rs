@@ -2,8 +2,8 @@ use alloc::sync::Arc;
 use std::fs::{self, File};
 use std::path::Path;
 
-use eframe::egui::Key;
 use eframe::egui::accesskit::Role;
+use eframe::egui::{Event, Key, Modifiers};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
@@ -172,6 +172,22 @@ fn levels_are_chosen_in_the_panel() {
     assert!(!tile(&harness, "a.bin, 40.0 KB"), "one level");
     step_value(&mut harness, "Levels", Key::ArrowUp);
     assert!(tile(&harness, "a.bin, 40.0 KB"), "two levels show what big holds");
+    assert_eq!(saved(dir.path()).map().levels(), 2);
+}
+
+#[test]
+fn a_number_typed_into_the_panel_after_a_row_was_clicked_stays_there() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |layout| layout.map_mut().change(MapChange::Levels(1)));
+    harness.get_by_label("d.txt").click();
+    settle(&mut harness);
+    harness.get_by_role_and_label(Role::SpinButton, "Levels").click();
+    settle(&mut harness);
+    harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    harness.event(Event::Text("2".to_owned()));
+    harness.key_press(Key::Enter);
+    settle(&mut harness);
+    assert_eq!(harness.get_by_role(Role::TextInput).value().as_deref(), Some(""));
     assert_eq!(saved(dir.path()).map().levels(), 2);
 }
 

@@ -57,7 +57,8 @@ fn a_folder_deleted_for_good_takes_what_it_holds_along_and_nothing_else() {
 #[test]
 fn what_could_not_be_deleted_is_counted_in_the_error() {
     let dir = tree(&["data/open.txt", "data/closed.txt"]);
-    let (open, closed) = (dir.path().join("data/open.txt"), dir.path().join("data/closed.txt"));
+    let data = dir.path().join("data");
+    let (open, closed) = (data.join("open.txt"), data.join("closed.txt"));
     let held = OpenOptions::new().read(true).share_mode(0).open(&open).expect("held open");
     let outcome = ShellRemover.remove(&[closed.clone(), open.clone()], Removal::Permanent);
     let message = outcome.expect_err("the open file stays").to_string();
@@ -84,10 +85,19 @@ fn a_file_moved_to_the_recycle_bin_arrives_there_and_only_it_is_taken_out_again(
 // `dot`; it expands wildcards, and it completes a path without a root from the current folder.
 #[test]
 fn a_path_the_shell_would_read_as_another_is_left_alone_and_counted() {
-    let dir = tree(&["data/dot", "data/space", "data/a.txt", "data/b.txt"]);
+    let dir = tree(&[
+        "data/dot",
+        "data/space",
+        "data/a.txt",
+        "data/b.txt",
+        "data/c.txt",
+        "data/d.txt",
+        "data/e.txt",
+    ]);
     let data = dir.path().join("data");
     write_file(&verbatim(&data.join("dot.")), b"dotted");
     write_file(&verbatim(&data.join("space ")), b"spaced");
+    let folder = data.display();
     let asked = [
         data.join("a.txt"),
         data.join("dot."),
@@ -95,16 +105,19 @@ fn a_path_the_shell_would_read_as_another_is_left_alone_and_counted() {
         data.join("*.txt"),
         PathBuf::from("no-such-entry.txt"),
         PathBuf::from("C:no-such-entry.txt"),
+        PathBuf::from(format!(r"{folder}\sub\..\c.txt")),
+        PathBuf::from(format!(r"{folder}\.\d.txt")),
+        PathBuf::from(format!("{folder}/e.txt")),
     ];
     let outcome = ShellRemover.remove(&asked, Removal::Permanent);
-    let message = outcome.expect_err("five are left alone").to_string();
-    assert!(message.starts_with("5 of 6 items were not deleted"), "{message}");
-    assert!(message.contains("5 could not be named to the shell exactly"), "{message}");
+    let message = outcome.expect_err("eight are left alone").to_string();
+    assert!(message.starts_with("8 of 9 items were not deleted"), "{message}");
+    assert!(message.contains("8 could not be named to the shell exactly"), "{message}");
     let mut left: Vec<String> = fs::read_dir(&data)
         .expect("listed")
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     left.sort();
-    assert_eq!(left, ["b.txt", "dot", "dot.", "space", "space "]);
+    assert_eq!(left, ["b.txt", "c.txt", "d.txt", "dot", "dot.", "e.txt", "space", "space "]);
 }

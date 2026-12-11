@@ -3,15 +3,13 @@ use std::path::PathBuf;
 use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, QueryDosDeviceW};
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 
+use super::console::wide;
+
 #[cfg(test)]
 mod tests;
 
 // A device name is a few dozen units long; this holds any.
 const DEVICE_CAPACITY: usize = 1024;
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
 
 fn device_of(letter: char) -> Vec<u16> {
     let drive = wide(&format!("{letter}:"));

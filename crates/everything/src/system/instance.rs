@@ -25,7 +25,7 @@ const UNREACHABLE: &str = "everything already runs for this data folder, but thi
 
 // Asks the user a question with the answers Yes and No.
 pub(crate) trait Ask: fmt::Debug {
-    fn ask(&self, question: &str) -> bool;
+    fn ask(&self, question: &str) -> io::Result<bool>;
 }
 
 pub(crate) trait Summons: fmt::Debug {
@@ -70,7 +70,7 @@ struct Running {
 }
 
 impl Ask for Dialog {
-    fn ask(&self, question: &str) -> bool {
+    fn ask(&self, question: &str) -> io::Result<bool> {
         win32::ask(TITLE, question)
     }
 }
@@ -168,6 +168,11 @@ const fn answered(yes: bool) -> Next {
     if yes { Next::Run(None) } else { Next::Leave }
 }
 
+fn asked(ask: &dyn Ask, question: &str) -> Result<bool, String> {
+    ask.ask(question)
+        .map_err(|error| format!("could not ask whether to start a second everything: {error}"))
+}
+
 // What a start does about its claim; nothing yet when the app that runs does not answer.
 fn decided(
     claimed: Claim,
@@ -180,9 +185,12 @@ fn decided(
         Claim::Held(held) => Some(Ok(Next::Run(Some(held)))),
         Claim::Running(_) | Claim::Unreachable if unanswered => Some(Err(SILENT.to_owned())),
         Claim::Running(_) | Claim::Unreachable if !summon => Some(Ok(Next::Leave)),
-        Claim::Unreachable => Some(Ok(answered(ask.ask(UNREACHABLE)))),
-        Claim::Running(_) if ask.ask(RUNNING) => Some(Ok(Next::Run(None))),
-        Claim::Running(running) => running.summon(patience).then_some(Ok(Next::Leave)),
+        Claim::Unreachable => Some(asked(ask, UNREACHABLE).map(answered)),
+        Claim::Running(running) => match asked(ask, RUNNING) {
+            Ok(true) => Some(Ok(Next::Run(None))),
+            Ok(false) => running.summon(patience).then_some(Ok(Next::Leave)),
+            Err(error) => Some(Err(error)),
+        },
     }
 }
 

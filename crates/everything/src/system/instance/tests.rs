@@ -2,6 +2,7 @@ use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::process;
 use std::sync::mpsc;
@@ -17,10 +18,11 @@ use crate::system::win32::{Event, Press, press};
 const SOON: Duration = Duration::from_millis(100);
 const LONG: Duration = Duration::from_secs(5);
 
-// Answers every question alike and remembers them.
+// Answers every question alike, or cannot show any, and remembers them.
 #[derive(Debug)]
 struct Answers {
     asked: RefCell<Vec<String>>,
+    shown: bool,
     yes: bool,
 }
 
@@ -30,14 +32,18 @@ impl Answers {
     }
 
     const fn new(yes: bool) -> Self {
-        Self { asked: RefCell::new(Vec::new()), yes }
+        Self { asked: RefCell::new(Vec::new()), shown: true, yes }
+    }
+
+    const fn unshown() -> Self {
+        Self { asked: RefCell::new(Vec::new()), shown: false, yes: false }
     }
 }
 
 impl Ask for Answers {
-    fn ask(&self, question: &str) -> bool {
+    fn ask(&self, question: &str) -> io::Result<bool> {
         self.asked.borrow_mut().push(question.to_owned());
-        self.yes
+        if self.shown { Ok(self.yes) } else { Err(io::Error::other("no desktop")) }
     }
 }
 
@@ -54,6 +60,18 @@ fn holding(next: Next) -> Option<Instance> {
 
 fn first(name: &str) -> Instance {
     holding(settle(name, true, &Answers::new(false), SOON).expect("checked")).expect("the first")
+}
+
+#[test]
+fn a_second_start_that_cannot_ask_ends_with_why() {
+    let name = unique("unshown");
+    let held = first(&name);
+    let unshown = Answers::unshown();
+    let outcome = settle(&name, true, &unshown, SOON).map(drop);
+    let why = "could not ask whether to start a second everything: no desktop";
+    assert_eq!(outcome, Err(why.to_owned()));
+    assert_eq!(unshown.asked(), [RUNNING]);
+    drop(held);
 }
 
 #[test]
@@ -150,7 +168,7 @@ fn the_question_is_asked_in_a_message_box() {
     let asking = thread::spawn(|| Dialog.ask(RUNNING));
     let shown = press(TITLE, Press::Yes, LONG).map(|(text, _)| text);
     assert_eq!(shown.as_deref(), Some(RUNNING.trim_end()));
-    assert!(asking.join().expect("answered"));
+    assert!(asking.join().expect("answered").expect("shown"));
 }
 
 #[test]

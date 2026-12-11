@@ -14,6 +14,8 @@ pub(crate) const REDISTRIBUTABLE_DLLS: [&str; 5] =
 
 pub(crate) const SOURCE_ROOTS: [&str; 3] =
     ["crates/everything/src", "crates/icon/src", "xtask/src"];
+// Sources outside those folders: a build script.
+pub(crate) const SOURCE_FILES: [&str; 1] = ["crates/everything/build.rs"];
 pub(crate) const LAYERED_ROOT: &str = "crates/everything/src";
 
 pub(crate) const LAYERS: [(&str, &[&str]); 5] = [

@@ -180,11 +180,10 @@ fn an_index_saved_after_its_data_folder_was_deleted_makes_the_folder_again_with_
 
 #[test]
 fn an_index_written_by_version_0_2_0_loads_unchanged() {
-    let dir = tree(&[]);
-    let settings = include_bytes!("../store/fixtures/settings-0.2.0.toml");
-    write_file(&dir.path().join("settings.toml"), settings);
-    write_file(&dir.path().join("index.bin"), include_bytes!("fixtures/index-0.2.0.bin"));
-    let key = SettingsStore::in_dir(dir.path()).load().expect("loads").scan_key();
+    let (index, unreadable) = released(
+        include_bytes!("../store/fixtures/settings-0.2.0.toml"),
+        include_bytes!("fixtures/index-0.2.0.bin"),
+    );
     let mut builder = IndexBuilder::new(NAMES_BUDGET);
     let data = builder.push(None, "D:\\Data", Meta::dir(1_700_000_000)).expect("fits");
     let docs = builder.push(Some(data), "docs", Meta::dir(1_700_000_100)).expect("fits");
@@ -195,10 +194,39 @@ fn an_index_written_by_version_0_2_0_loads_unchanged() {
     let archive = builder.push(None, "E:\\Archive", Meta::dir(1_600_000_000)).expect("fits");
     let _zip =
         builder.push(Some(archive), "old.zip", Meta::file(u64::MAX, i64::MAX)).expect("fits");
-    let report = IndexCache::in_dir(dir.path()).load(&key, NAMES_BUDGET).expect("loads");
-    let (index, unreadable) = report.expect("made for these settings").into_parts();
     assert_eq!(listing(&index), listing(&builder.finish()));
     assert_eq!(unreadable, ["D:\\Data\\locked"]);
+}
+
+#[test]
+fn an_index_written_by_version_0_4_0_loads_unchanged() {
+    let (index, unreadable) = released(
+        include_bytes!("../store/fixtures/settings-0.4.0.toml"),
+        include_bytes!("fixtures/index-0.4.0.bin"),
+    );
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let root = "C:\\Users\\Example\\\u{dc}bersicht";
+    let users = builder.push(None, root, Meta::dir(1_760_000_000)).expect("fits");
+    let photos = builder.push(Some(users), "Fotos 2026", Meta::dir(1_760_000_100)).expect("fits");
+    let photo = Meta::file(0x0040_0000, 1_760_000_200);
+    let _jpg = builder.push(Some(photos), "\u{65e5}\u{672c}.jpg", photo).expect("fits");
+    let _dot =
+        builder.push(Some(photos), "trailing dot.", Meta::file(1, 1_760_000_300)).expect("fits");
+    let drive = builder.push(None, "F:\\", Meta::dir(0)).expect("fits");
+    let _image =
+        builder.push(Some(drive), "disk.img", Meta::file(u64::MAX, i64::MIN)).expect("fits");
+    assert_eq!(listing(&index), listing(&builder.finish()));
+    assert_eq!(unreadable, ["F:\\System Volume Information"]);
+}
+
+// The index and unreadable folders loaded from the files an earlier release wrote.
+fn released(settings: &[u8], index: &[u8]) -> (Index, Vec<String>) {
+    let dir = tree(&[]);
+    write_file(&dir.path().join("settings.toml"), settings);
+    write_file(&dir.path().join("index.bin"), index);
+    let key = SettingsStore::in_dir(dir.path()).load().expect("settings load").scan_key();
+    let report = IndexCache::in_dir(dir.path()).load(&key, NAMES_BUDGET).expect("index loads");
+    report.expect("made for these settings").into_parts()
 }
 
 #[test]

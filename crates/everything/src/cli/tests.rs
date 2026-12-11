@@ -18,8 +18,8 @@ const SOON: Duration = Duration::from_millis(100);
 struct No;
 
 impl Ask for No {
-    fn ask(&self, _question: &str) -> bool {
-        false
+    fn ask(&self, _question: &str) -> io::Result<bool> {
+        Ok(false)
     }
 }
 
