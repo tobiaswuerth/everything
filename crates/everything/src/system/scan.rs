@@ -61,6 +61,33 @@ impl Progress {
     }
 }
 
+// Where a full scan finds what the indexed folders hold: the disk, or a made-up tree in tests.
+pub(crate) trait Scanner: fmt::Debug + Send + Sync {
+    fn scan(
+        &self,
+        roots: &[PathBuf],
+        rules: &ExcludeRules,
+        progress: &Progress,
+        limit: u32,
+    ) -> Result<ScanReport, ScanError>;
+}
+
+// Reads the indexed folders from the disk.
+#[derive(Debug)]
+pub(crate) struct DiskScanner;
+
+impl Scanner for DiskScanner {
+    fn scan(
+        &self,
+        roots: &[PathBuf],
+        rules: &ExcludeRules,
+        progress: &Progress,
+        limit: u32,
+    ) -> Result<ScanReport, ScanError> {
+        scan(roots, rules, progress, limit)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct ScanReport {
     index: Index,

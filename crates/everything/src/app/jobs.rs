@@ -18,7 +18,7 @@ use crate::domain::merge::{self, Renumbering};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
 use crate::system::cache::IndexCache;
-use crate::system::scan::{self, Progress};
+use crate::system::scan::{self, Progress, Scanner};
 
 #[cfg(test)]
 mod tests;
@@ -203,9 +203,14 @@ fn relisted(relisting: &Relisting, progress: &Progress) -> Result<Relisted, Stri
     Ok((next, renumbering, unreadable))
 }
 
-pub(crate) fn scan(plan: Plan, progress: Arc<Progress>, sender: Sender<Update>) -> Job {
+pub(crate) fn scan(
+    plan: Plan,
+    scanner: Arc<dyn Scanner>,
+    progress: Arc<Progress>,
+    sender: Sender<Update>,
+) -> Job {
     Box::new(move || {
-        let found = scan::scan(&plan.roots, &plan.rules, &progress, plan.limit);
+        let found = scanner.scan(&plan.roots, &plan.rules, &progress, plan.limit);
         let (index, unreadable) = match found {
             Ok(report) => report.into_parts(),
             Err(error) => return send(&sender, Update::Problem(Topic::Scan, error.to_string())),

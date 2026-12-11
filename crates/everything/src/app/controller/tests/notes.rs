@@ -6,6 +6,7 @@ use super::{
 use crate::app::indexer::Indexer;
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
+use crate::system::scan::DiskScanner;
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
 use crate::test_support::{FakeClock, FakeWatcher, HeldSpawner, InlineSpawner, tree, write_file};
@@ -39,7 +40,13 @@ fn every_root_that_cannot_be_watched_and_a_damaged_saved_index_are_reported_toge
     let watcher = Box::new(NotifyWatcher::new(Wake::new(|| {})));
     let clock = Arc::new(FakeClock::default());
     let jobs = Box::new(held.clone());
-    let indexer = Indexer::new(cache(data.path()), jobs, watcher, clock, NAMES_BUDGET);
+    let indexer = Indexer::new(
+        (cache(data.path()), Arc::new(DiskScanner)),
+        jobs,
+        watcher,
+        clock,
+        NAMES_BUDGET,
+    );
     let mut controller = Controller::new(store, indexer);
     held.run(0);
     polled(&mut controller);

@@ -38,6 +38,7 @@ use crate::domain::index::NAMES_BUDGET;
 use crate::domain::placement::Placement;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
+use crate::system::scan::DiskScanner;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::system::wake::Wake;
@@ -87,7 +88,13 @@ fn indexer(
 ) -> Indexer {
     let cache = IndexCache::in_dir(&dir.join("appdata"));
     let shared = Arc::new(clock.clone());
-    Indexer::new(cache, spawner, Box::new(watcher.clone()), shared, NAMES_BUDGET)
+    Indexer::new(
+        (cache, Arc::new(DiskScanner)),
+        spawner,
+        Box::new(watcher.clone()),
+        shared,
+        NAMES_BUDGET,
+    )
 }
 
 fn layouts(dir: &Path) -> LayoutStore {

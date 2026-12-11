@@ -23,6 +23,7 @@ use crate::system::desktop::Explorer;
 use crate::system::fonts;
 use crate::system::instance::{Instance, Listener};
 use crate::system::remove::ShellRemover;
+use crate::system::scan::DiskScanner;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::{SystemTray, Tray};
 use crate::system::wake::Wake;
@@ -66,7 +67,9 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
                 tray: tray.ok().map(boxed),
             };
             let watcher = Box::new(NotifyWatcher::new(wake));
-            let indexer = Indexer::new(cache, Box::new(spawner), watcher, clock, NAMES_BUDGET);
+            let scanner = Arc::new(DiskScanner);
+            let indexer =
+                Indexer::new((cache, scanner), Box::new(spawner), watcher, clock, NAMES_BUDGET);
             let controller = Controller::new(store, indexer);
             title_bar(creation, controller.settings().theme());
             let formatter = Formatter::system();

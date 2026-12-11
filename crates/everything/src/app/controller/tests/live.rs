@@ -9,6 +9,7 @@ use crate::app::indexer::Indexer;
 use crate::app::jobs::{Spawner, ThreadSpawner};
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{SettingsDraft, Theme};
+use crate::system::scan::DiskScanner;
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
 use crate::test_support::{
@@ -249,7 +250,8 @@ fn really_watched(data: &Path) -> (Controller, Receiver<()>) {
     let watcher = Box::new(NotifyWatcher::new(wake));
     let spawner = Box::new(ThreadSpawner::new().expect("threads"));
     let clock = Arc::new(FakeClock::default());
-    let indexer = Indexer::new(cache(data), spawner, watcher, clock, NAMES_BUDGET);
+    let indexer =
+        Indexer::new((cache(data), Arc::new(DiskScanner)), spawner, watcher, clock, NAMES_BUDGET);
     (Controller::new(store, indexer), woken)
 }
 
