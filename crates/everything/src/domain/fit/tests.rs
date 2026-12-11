@@ -34,6 +34,12 @@ fn a_room_just_wide_enough_for_the_least_holds_every_column_at_it() {
     assert_eq!(fitted(&[1649, 0], 18, (9, 10)), [9, 9]);
 }
 
+#[test]
+fn a_point_left_over_goes_to_a_column_that_can_still_grow() {
+    // The first column is held at the most, so the point rounding leaves over goes to the next.
+    assert_eq!(fitted(&[100, 1, 1], 8, (1, 5)), [5, 2, 1]);
+}
+
 proptest! {
     #[test]
     fn fitted_widths_fill_the_room_within_bounds_and_keep_their_order(
