@@ -12,6 +12,7 @@ pub(crate) mod order;
 pub(crate) mod outermost;
 pub(crate) mod paths;
 pub(crate) mod pixels;
+pub(crate) mod placement;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod settings;

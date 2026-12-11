@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use super::fit;
 use super::footprint::Measure;
-use super::order::Column;
+use super::order::{Column, Direction};
 use super::pixels::{points, whole};
+use super::placement::Placement;
 
 #[cfg(test)]
 mod tests;
@@ -39,7 +40,8 @@ pub(crate) struct Columns {
     columns: Vec<ColumnLayout>,
 }
 
-// What the window keeps between runs: the table's columns and the map beside them.
+// What the window keeps between runs: the table's columns and order, the map beside them, and
+// where the window was.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Layout {
@@ -47,6 +49,22 @@ pub(crate) struct Layout {
     // Whether the shown columns are kept as wide as the list, as the window or the map changes it.
     fit_columns: bool,
     map: MapLayout,
+    sort: Sorting,
+    window: Placement,
+}
+
+// The list's order: the column it is sorted by, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Sorting {
+    column: Column,
+    direction: Direction,
+}
+
+impl Default for Sorting {
+    fn default() -> Self {
+        Self { column: Column::Name, direction: Direction::Ascending }
+    }
 }
 
 impl Layout {
@@ -67,11 +85,32 @@ impl Layout {
     }
 
     pub(crate) fn normalized(self) -> Self {
-        Self { columns: self.columns.normalized(), map: self.map.normalized(), ..self }
+        Self {
+            columns: self.columns.normalized(),
+            map: self.map.normalized(),
+            window: self.window.normalized(),
+            ..self
+        }
     }
 
     pub(crate) const fn set_fit_columns(&mut self, fit: bool) {
         self.fit_columns = fit;
+    }
+
+    pub(crate) const fn sort(&self) -> (Column, Direction) {
+        (self.sort.column, self.sort.direction)
+    }
+
+    pub(crate) const fn sort_as(&mut self, (column, direction): (Column, Direction)) {
+        self.sort = Sorting { column, direction };
+    }
+
+    pub(crate) const fn window(&self) -> Placement {
+        self.window
+    }
+
+    pub(crate) const fn window_mut(&mut self) -> &mut Placement {
+        &mut self.window
     }
 }
 

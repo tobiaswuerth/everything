@@ -50,7 +50,7 @@ impl Column {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Direction {
     Ascending,
     Descending,
@@ -144,6 +144,16 @@ impl Catalog {
     pub(crate) fn tree(&self) -> &Tree {
         self.tree.get_or_init(|| Tree::new(&self.index))
     }
+}
+
+// The order a click on a column's header asks for: the other way round when the list is sorted by
+// that column already, ascending otherwise.
+pub(crate) fn clicked(
+    (sorted_by, direction): (Column, Direction),
+    column: Column,
+) -> (Column, Direction) {
+    let next = if column == sorted_by { direction.reversed() } else { Direction::Ascending };
+    (column, next)
 }
 
 fn keyed_order<K, F>(index: &Index, ranks: &[u32], key: F) -> Vec<EntryId>

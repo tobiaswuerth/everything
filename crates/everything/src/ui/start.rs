@@ -1,14 +1,14 @@
 use alloc::sync::Arc;
 use std::path::Path;
 
-use eframe::egui::{self, Context};
+use eframe::egui::{self, Context, ViewportCommand, pos2};
 use eframe::egui_wgpu::wgpu::Backends;
 use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use everything_icon::drawing;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::format::Formatter;
-use super::{APP_NAME, EverythingApp, OFF_SCREEN, Platform, Start, theme};
+use super::{APP_NAME, EverythingApp, Layouts, OFF_SCREEN, Platform, Start, theme};
 use crate::app::clock::{Clock, MonotonicClock};
 use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
@@ -16,6 +16,7 @@ use crate::app::jobs::ThreadSpawner;
 use crate::app::measure::Measurer;
 use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
+use crate::domain::placement::Placement;
 use crate::domain::settings::Theme;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::Explorer;
@@ -28,18 +29,22 @@ use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
 use crate::system::win32;
 
+// Where a window lost beyond every monitor comes back, in points from the main monitor's corner.
+const COMEBACK: [f32; 2] = [64.0, 64.0];
+
 fn boxed(tray: SystemTray) -> Box<dyn Tray> {
     Box::new(tray)
 }
 
 pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> eframe::Result {
     let store = SettingsStore::in_dir(dir);
-    let layout_store = LayoutStore::in_dir(dir);
+    let layouts = Layouts::load(LayoutStore::in_dir(dir));
     let cache = IndexCache::in_dir(dir);
     eframe::run_native(
         APP_NAME,
-        options(start),
+        options(start, layouts.window()),
         Box::new(move |creation| {
+            keep_on_screen(creation, &creation.egui_ctx, start);
             let (files, font_problem) = fonts::windows_fonts().into_parts();
             theme::install_fonts(&creation.egui_ctx, files);
             let wake = waker(creation.egui_ctx.clone());
@@ -65,25 +70,23 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
             let controller = Controller::new(store, indexer);
             title_bar(creation, controller.settings().theme());
             let formatter = Formatter::system();
-            let app = EverythingApp::new(controller, layout_store, formatter, start, platform);
+            let app = EverythingApp::new(controller, layouts, formatter, start, platform);
             Ok(Box::new(app.with_problems(font_problem, tray_problem)))
         }),
     )
 }
 
-// The window: titled, sized and with its icon, and placed for the start.
-pub(super) fn options(start: Start) -> eframe::NativeOptions {
-    let viewport = placed(
-        egui::ViewportBuilder::default()
-            .with_title(APP_NAME)
-            .with_inner_size([960.0, 600.0])
-            .with_icon(Arc::new(egui::IconData {
-                rgba: drawing::rgba(),
-                width: drawing::SIDE,
-                height: drawing::SIDE,
-            })),
-        start,
-    );
+// The window: titled, with its icon, sized and placed as it was left, and placed for the start.
+pub(super) fn options(start: Start, placement: Placement) -> eframe::NativeOptions {
+    let titled = egui::ViewportBuilder::default()
+        .with_title(APP_NAME)
+        .with_inner_size(placement.size())
+        .with_icon(Arc::new(egui::IconData {
+            rgba: drawing::rgba(),
+            width: drawing::SIDE,
+            height: drawing::SIDE,
+        }));
+    let viewport = placed(titled, start, placement);
     eframe::NativeOptions { viewport, wgpu_options: renderer(), ..eframe::NativeOptions::default() }
 }
 
@@ -96,11 +99,38 @@ fn renderer() -> WgpuConfiguration {
     WgpuConfiguration { wgpu_setup: WgpuSetup::CreateNew(setup), ..WgpuConfiguration::default() }
 }
 
-fn placed(viewport: egui::ViewportBuilder, start: Start) -> egui::ViewportBuilder {
+fn placed(
+    viewport: egui::ViewportBuilder,
+    start: Start,
+    placement: Placement,
+) -> egui::ViewportBuilder {
     match start {
-        Start::Normal => viewport,
-        Start::Minimized => viewport.with_active(false),
-        Start::Hidden => viewport.with_active(false).with_taskbar(false).with_position(OFF_SCREEN),
+        Start::Normal => restored(viewport, placement),
+        Start::Minimized => restored(viewport, placement).with_active(false),
+        Start::Hidden => viewport
+            .with_active(false)
+            .with_taskbar(false)
+            .with_position(OFF_SCREEN)
+            .with_maximized(false),
+    }
+}
+
+// Where the window was left, maximized or not; one never moved goes where Windows puts it.
+fn restored(viewport: egui::ViewportBuilder, placement: Placement) -> egui::ViewportBuilder {
+    let placed = match placement.corner() {
+        Some(corner) => viewport.with_position(corner),
+        None => viewport,
+    };
+    placed.with_maximized(placement.maximized())
+}
+
+// A window shown at the place it was left, where no monitor is any more, comes back near the top
+// left of the main one. A hidden start stays off screen on purpose.
+pub(super) fn keep_on_screen(window: &dyn HasWindowHandle, context: &Context, start: Start) {
+    let handle = window.window_handle().map(|found| found.as_raw());
+    let lost = matches!(handle, Ok(RawWindowHandle::Win32(found)) if !win32::on_a_monitor(found.hwnd.get()));
+    if lost && start != Start::Hidden {
+        context.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(COMEBACK[0], COMEBACK[1])));
     }
 }
 
