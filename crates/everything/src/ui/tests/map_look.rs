@@ -116,30 +116,42 @@ fn files_are_painted_paler_than_the_folders_beside_them() {
     );
 }
 
+// The text painted on a tile's first and second line.
+fn label_lines(harness: &Harness<'_, EverythingApp>, label: &str) -> Vec<String> {
+    let first = harness.get_by_role_and_label(Role::Button, label).rect().shrink2(vec2(3.0, 1.0));
+    let second = first.translate(vec2(0.0, 14.0));
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|clipped| {
+            let Shape::Text(text) = &clipped.shape else { return None };
+            [first.left_top(), second.left_top()]
+                .contains(&text.pos)
+                .then(|| text.galley.text().to_owned())
+        })
+        .collect()
+}
+
 #[test]
 fn tiles_are_labelled_as_far_as_they_have_room() {
     let dir = drive();
     let harness = with_map(dir.path(), |_| {});
-    let lines = |label: &str| -> Vec<String> {
-        let first =
-            harness.get_by_role_and_label(Role::Button, label).rect().shrink2(vec2(3.0, 1.0));
-        let second = first.translate(vec2(0.0, 14.0));
-        harness
-            .output()
-            .shapes
-            .iter()
-            .filter_map(|clipped| {
-                let Shape::Text(text) = &clipped.shape else { return None };
-                [first.left_top(), second.left_top()]
-                    .contains(&text.pos)
-                    .then(|| text.galley.text().to_owned())
-            })
-            .collect()
-    };
+    let lines = |label: &str| label_lines(&harness, label);
     assert_eq!(lines("big, 70.0 KB"), ["big  70.0 KB"], "a folder showing what it holds: one line");
     assert_eq!(lines("a.bin, 40.0 KB"), ["a.bin", "40.0 KB"], "room for name and size");
     assert_eq!(lines("tiny, 100 B"), Vec::<String>::new(), "too narrow for a name");
     assert_eq!(lines("d.txt, 4.00 KB"), Vec::<String>::new(), "too short for a name");
+}
+
+#[test]
+fn a_file_tile_with_room_for_one_line_shows_its_name_only() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let data = dir.path().join("data");
+    sized(&data, &[("main.bin", 200 * 1024), ("thin.bin", 10 * 1024)]);
+    prepare(dir.path(), &[&data]);
+    let harness = with_map(dir.path(), |_| {});
+    assert_eq!(label_lines(&harness, "thin.bin, 10.0 KB"), ["thin.bin"], "its size shows on hover");
 }
 
 #[test]
