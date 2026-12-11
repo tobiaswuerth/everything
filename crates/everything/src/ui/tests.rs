@@ -14,6 +14,7 @@ mod settings;
 mod strip;
 mod table;
 mod tray;
+mod unreadable;
 mod window;
 
 use alloc::sync::Arc;
@@ -278,7 +279,8 @@ fn unreadable_locations_are_counted_in_the_status_bar() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let harness = open(dir.path());
-    assert!(harness.query_by_label("6 objects | 1 not readable").is_some());
+    assert!(harness.query_by_label("6 objects").is_some());
+    assert!(harness.query_by_role_and_label(Role::Link, "1 not readable").is_some());
 }
 
 #[test]
@@ -327,7 +329,7 @@ fn hovering_the_unreadable_count_lists_the_locations() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let mut harness = open(dir.path());
-    hover_for_tip(&mut harness, "6 objects | 1 not readable");
+    hover_for_tip(&mut harness, "1 not readable");
     assert!(harness.query_by_label(&missing.display().to_string()).is_some());
 }
 

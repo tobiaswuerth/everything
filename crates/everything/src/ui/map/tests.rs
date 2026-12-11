@@ -2,6 +2,7 @@ use alloc::sync::Arc;
 
 use super::reveal;
 use crate::app::results::{Change, Results};
+use crate::domain::bits::Bits;
 use crate::domain::index::{Meta, NAMES_BUDGET};
 use crate::domain::order::Catalog;
 use crate::domain::snapshot::Snapshot;
@@ -16,7 +17,7 @@ fn listed(query: &str) -> Results {
     ]);
     let snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
     let mut results = Results::new();
-    results.replace(Arc::new(snapshot), Change::Fresh);
+    results.replace(Arc::new(snapshot), (Change::Fresh, Bits::default()));
     results.set_query(query);
     results
 }

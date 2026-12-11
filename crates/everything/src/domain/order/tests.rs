@@ -112,7 +112,7 @@ fn orders_are_computed_once() {
 #[test]
 fn columns_have_labels_and_directions_flip() {
     let labels: Vec<&str> = Column::ALL.iter().map(|column| column.label()).collect();
-    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified", "Date Created", "Type"]);
+    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified", "Date Created", "Type", "Status"]);
     assert_eq!(Direction::Ascending.reversed(), Direction::Descending);
     assert_eq!(Direction::Descending.reversed(), Direction::Ascending);
 }

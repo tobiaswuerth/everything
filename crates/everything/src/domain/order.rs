@@ -23,12 +23,22 @@ pub(crate) enum Column {
     Name,
     Path,
     Size,
+    // Whether a folder could be read: those that could not are listed first. The catalog sorts it as
+    // Name; the results put the folders the scan could not read first.
+    Status,
     Type,
 }
 
 impl Column {
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Name, Self::Path, Self::Size, Self::Modified, Self::Created, Self::Type];
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Name,
+        Self::Path,
+        Self::Size,
+        Self::Modified,
+        Self::Created,
+        Self::Type,
+        Self::Status,
+    ];
     // The columns shown until the layout says otherwise.
     pub(crate) const SHOWN: [Self; 4] = [Self::Name, Self::Path, Self::Size, Self::Modified];
 
@@ -40,12 +50,13 @@ impl Column {
             Self::Modified => "Date Modified",
             Self::Created => "Date Created",
             Self::Type => "Type",
+            Self::Status => "Status",
         }
     }
 
     const fn slot(self) -> usize {
         match self {
-            Self::Name => 0,
+            Self::Name | Self::Status => 0,
             Self::Path => 1,
             Self::Size => 2,
             Self::Modified => 3,
@@ -120,7 +131,7 @@ pub(crate) struct Catalog {
 impl Catalog {
     fn compute(&self, column: Column) -> Vec<EntryId> {
         match column {
-            Column::Name => name_order(&self.index),
+            Column::Name | Column::Status => name_order(&self.index),
             Column::Path => path_order(&self.index, self.order(Column::Name), self.ranks()),
             Column::Size | Column::Modified | Column::Created => {
                 keyed_order(&self.index, self.ranks(), |meta| meta_key(column, meta))
@@ -198,7 +209,7 @@ pub(crate) const fn dated(seconds: i64) -> bool {
 
 pub(crate) const fn meta_key(column: Column, meta: Meta) -> MetaKey {
     match column {
-        Column::Name | Column::Path | Column::Type => MetaKey::Unsorted,
+        Column::Name | Column::Path | Column::Status | Column::Type => MetaKey::Unsorted,
         Column::Size => MetaKey::Size { file: !meta.is_dir(), size: meta.size() },
         Column::Modified => MetaKey::Modified(When::of(meta.modified())),
         Column::Created => MetaKey::Created(When::of(meta.created())),

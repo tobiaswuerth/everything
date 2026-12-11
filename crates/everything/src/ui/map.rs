@@ -16,7 +16,7 @@ use crate::domain::index::EntryId;
 use crate::domain::layout::{MAX_TILES, MIN_MAP_WIDTH, MIN_TILES, MapChange, MapLayout};
 use crate::domain::pixels::whole;
 use crate::domain::search;
-use crate::domain::snapshot::{Locator, Snapshot, named};
+use crate::domain::snapshot::{self, Locator, Snapshot, named};
 use crate::domain::treemap::{Item, Placed, Tile, View, plan};
 
 #[cfg(test)]
@@ -85,9 +85,10 @@ impl Map {
     // The listing to measure: the one shown now, except that one changed only by live updates
     // waits until the pause after the last one asked for has passed.
     fn listing(&mut self, ui: &Ui, results: &Results, query: &str, now: Duration) -> Listing {
-        let current = (results.generation(), query.to_owned());
+        let (generation, fresh_now) = results.generations();
+        let current = (generation, query.to_owned());
         let held = self.asked.as_ref().and_then(|(asked, fresh, at)| {
-            let live = asked.1 == query && *fresh == results.fresh();
+            let live = asked.1 == query && *fresh == fresh_now;
             let wait = at.saturating_add(LIVE_PAUSE).checked_sub(now).filter(|_| live);
             match wait {
                 _ if *asked == current => Some((asked.clone(), None)),
@@ -101,7 +102,7 @@ impl Map {
             }
             return asked;
         }
-        self.asked = Some((current.clone(), results.fresh(), now));
+        self.asked = Some((current.clone(), fresh_now, now));
         current
     }
 
@@ -177,11 +178,7 @@ impl Map {
 
 // The folders asked to be shown inside that are still where their paths say.
 fn located(snapshot: &Snapshot, paths: &BTreeSet<String>) -> HashSet<EntryId> {
-    let mut locator = Locator::new(snapshot);
-    paths
-        .iter()
-        .filter_map(|path| locator.locate(path).filter(|&id| snapshot.path(id) == *path))
-        .collect()
+    snapshot::located(snapshot, paths).into_iter().collect()
 }
 
 // The measure, the most tiles, and Reload, which shows the map as at first again; gives whether

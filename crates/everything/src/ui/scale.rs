@@ -36,7 +36,7 @@ pub(super) const fn levels(column: Column) -> u8 {
     match column {
         Column::Name | Column::Path | Column::Modified | Column::Created => 3,
         Column::Size => 2,
-        Column::Type => 1,
+        Column::Type | Column::Status => 1,
     }
 }
 
@@ -55,6 +55,8 @@ pub(super) fn label(
         Column::Modified => formatter.date(meta.modified(), level),
         Column::Created => formatter.date(meta.created(), level),
         Column::Type => kind(snapshot.name(id), meta.is_dir()),
+        // The few folders that cannot be read lead the list; the map marks nothing.
+        Column::Status => String::new(),
     }
 }
 

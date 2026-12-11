@@ -5,7 +5,9 @@ use super::indexer::{BUSY_POLL, Indexer};
 use super::jobs::{Listed, Update};
 use super::notes::{Notes, Topic};
 use super::results::{Change, Results};
+use crate::domain::bits::Bits;
 use crate::domain::settings::Settings;
+use crate::domain::snapshot::{self, Snapshot};
 use crate::system::store::{SettingsStore, StoreError};
 
 #[cfg(test)]
@@ -115,6 +117,15 @@ fn unusable(error: &StoreError) -> String {
     format!("{error}; nothing is indexed until it loads; then click Rescan")
 }
 
+// The folders of the snapshot the scan could not read, by slot.
+fn marked(snapshot: &Snapshot, paths: &[String]) -> Bits {
+    let mut found = Bits::default();
+    for id in snapshot::located(snapshot, paths) {
+        found.insert(id.slot());
+    }
+    found
+}
+
 fn shown(
     update: Update,
     results: &mut Results,
@@ -124,11 +135,13 @@ fn shown(
     match update {
         Update::Changed { snapshot, renumbering, unreadable: now_unreadable, took: _ } => {
             let change = renumbering.as_ref().map_or(Change::Live, Change::Renumbered);
-            results.replace(snapshot, change);
+            let marked = marked(&snapshot, &now_unreadable);
+            results.replace(snapshot, (change, marked));
             *unreadable = now_unreadable.into();
         }
         Update::Found { snapshot, fresh: _, unreadable: now_unreadable } => {
-            results.replace(snapshot, Change::Fresh);
+            let marked = marked(&snapshot, &now_unreadable);
+            results.replace(snapshot, (Change::Fresh, marked));
             *unreadable = now_unreadable.into();
             notes.clear(Topic::Load);
             notes.clear(Topic::Save);

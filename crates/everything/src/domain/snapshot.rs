@@ -161,3 +161,15 @@ fn root_of<'path>(snapshot: &Snapshot, path: &'path str) -> Option<(EntryId, &'p
         })
         .min_by_key(|(_, rest)| rest.len())
 }
+
+// The entries at the paths given that are still where their paths say.
+pub(crate) fn located<'paths, I>(snapshot: &Snapshot, paths: I) -> Vec<EntryId>
+where
+    I: IntoIterator<Item = &'paths String>,
+{
+    let mut locator = Locator::new(snapshot);
+    let found = paths
+        .into_iter()
+        .filter_map(|path| locator.locate(path).filter(|&id| snapshot.path(id) == *path));
+    found.collect()
+}

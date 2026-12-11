@@ -155,7 +155,7 @@ const fn clamped(width: f32, column: Column) -> f32 {
 // never wider than they need to be, so that the names, paths and types share the room.
 const fn locked_by_default(column: Column) -> bool {
     match column {
-        Column::Size | Column::Modified | Column::Created => true,
+        Column::Size | Column::Modified | Column::Created | Column::Status => true,
         Column::Name | Column::Path | Column::Type => false,
     }
 }
@@ -168,6 +168,7 @@ const fn default_width(column: Column) -> f32 {
         Column::Size => 60.0,
         Column::Modified | Column::Created => 104.0,
         Column::Type => 80.0,
+        Column::Status => 90.0,
     }
 }
 

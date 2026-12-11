@@ -2,6 +2,7 @@ use alloc::sync::Arc;
 use core::mem;
 
 use super::selection::Selection;
+use crate::domain::bits::Bits;
 use crate::domain::index::{EntryId, Index, NAMES_BUDGET};
 use crate::domain::merge::Renumbering;
 use crate::domain::order::{Catalog, Column, Direction};
@@ -32,15 +33,15 @@ pub(crate) struct Results {
     rows: Rows,
     selection: Selection,
     snapshot: Arc<Snapshot>,
+    // The folders the scan could not read, by slot.
+    unreadable: Arc<Bits>,
 }
 
 impl Results {
-    pub(crate) const fn fresh(&self) -> u64 {
-        self.fresh
-    }
-
-    pub(crate) const fn generation(&self) -> u64 {
-        self.generation
+    // How many snapshots have been shown, and the generation of the last that replaced the index
+    // as a whole.
+    pub(crate) const fn generations(&self) -> (u64, u64) {
+        (self.generation, self.fresh)
     }
 
     pub(crate) fn new() -> Self {
@@ -55,10 +56,17 @@ impl Results {
             rows: Rows::Listed(Vec::new()),
             selection: Selection::default(),
             snapshot: Arc::new(Snapshot::new(empty, NAMES_BUDGET)),
+            unreadable: Arc::new(Bits::default()),
         }
     }
 
-    pub(crate) fn replace(&mut self, snapshot: Arc<Snapshot>, change: Change<'_>) {
+    // Shows a new snapshot, and the folders of it the scan could not read.
+    pub(crate) fn replace(
+        &mut self,
+        snapshot: Arc<Snapshot>,
+        (change, unreadable): (Change<'_>, Bits),
+    ) {
+        self.unreadable = Arc::new(unreadable);
         let old = mem::replace(&mut self.snapshot, snapshot);
         self.generation = self.generation.saturating_add(1);
         match change {
@@ -69,7 +77,8 @@ impl Results {
             Change::Live => {}
             Change::Renumbered(moved) => self.selection.renumber(moved),
         }
-        (self.matches, self.rows) = matching(&self.snapshot, &self.query, self.sort());
+        (self.matches, self.rows) =
+            matching(&self.snapshot, (&self.query, &self.unreadable), self.sort());
     }
 
     pub(crate) fn rows(&self) -> &[EntryId] {
@@ -78,7 +87,8 @@ impl Results {
 
     pub(crate) fn set_query(&mut self, text: &str) {
         self.query = Query::parse(text);
-        (self.matches, self.rows) = matching(&self.snapshot, &self.query, self.sort());
+        (self.matches, self.rows) =
+            matching(&self.snapshot, (&self.query, &self.unreadable), self.sort());
     }
 
     pub(crate) const fn snapshot(&self) -> &Arc<Snapshot> {
@@ -92,7 +102,11 @@ impl Results {
     pub(crate) fn sort_as(&mut self, (column, direction): (Column, Direction)) {
         self.column = column;
         self.direction = direction;
-        self.rows = sorted(&self.snapshot, &self.matches, self.column, self.direction);
+        self.rows = ordered(&self.snapshot, &self.matches, self.sort(), &self.unreadable);
+    }
+
+    pub(crate) const fn unreadable(&self) -> &Arc<Bits> {
+        &self.unreadable
     }
 
     pub(crate) fn view(&mut self) -> (&Snapshot, &[EntryId], &mut Selection) {
@@ -103,10 +117,31 @@ impl Results {
 // What the query matches in the snapshot, and its rows in the order asked for.
 fn matching(
     snapshot: &Snapshot,
-    query: &Query,
-    (column, direction): (Column, Direction),
+    (query, unreadable): (&Query, &Bits),
+    sort: (Column, Direction),
 ) -> (Matches, Rows) {
     let matches = query.matching(snapshot);
-    let rows = sorted(snapshot, &matches, column, direction);
+    let rows = ordered(snapshot, &matches, sort, unreadable);
     (matches, rows)
+}
+
+// The rows in the order asked for; by status, the folders that cannot be read come first, or last
+// when sorted the other way, each part in the order of the names.
+fn ordered(
+    snapshot: &Snapshot,
+    matches: &Matches,
+    (column, direction): (Column, Direction),
+    unreadable: &Bits,
+) -> Rows {
+    let rows = sorted(snapshot, matches, column, direction);
+    if column != Column::Status {
+        return rows;
+    }
+    let (marked, rest): (Vec<EntryId>, Vec<EntryId>) =
+        rows.iter().partition(|id| unreadable.contains(id.slot()));
+    let (first, then) =
+        if direction == Direction::Ascending { (marked, rest) } else { (rest, marked) };
+    let mut listed = first;
+    listed.extend(then);
+    Rows::Listed(listed)
 }

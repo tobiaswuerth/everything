@@ -4,7 +4,8 @@ use eframe::egui::{
     TextEdit, Ui, Vec2, vec2,
 };
 
-use super::{clipped, theme};
+use super::status::clipped;
+use super::theme;
 use crate::app::controller::Controller;
 use crate::domain::settings::{RESCAN_MINUTES, Settings, SettingsDraft, Theme};
 use crate::system::store::StoreError;

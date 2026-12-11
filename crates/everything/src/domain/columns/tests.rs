@@ -110,10 +110,11 @@ fn size_and_the_dates_are_locked_by_default_and_a_lock_can_be_lifted() {
     let locked = |columns: &Columns| -> Vec<Column> {
         Column::ALL.into_iter().filter(|&column| columns.is(column, Mark::Locked)).collect()
     };
-    assert_eq!(locked(&layout), [Column::Size, Column::Modified, Column::Created]);
+    let by_default = [Column::Size, Column::Modified, Column::Created, Column::Status];
+    assert_eq!(locked(&layout), by_default);
     layout.toggle(Column::Size, Mark::Locked);
     layout.toggle(Column::Name, Mark::Locked);
-    assert_eq!(locked(&layout), [Column::Name, Column::Modified, Column::Created]);
+    assert_eq!(locked(&layout), [Column::Name, Column::Modified, Column::Created, Column::Status]);
 }
 
 #[test]

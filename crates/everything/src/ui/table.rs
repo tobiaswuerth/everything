@@ -1,18 +1,21 @@
+use alloc::sync::Arc;
+
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::emath::Rangef;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
-    Align, Button, Checkbox, Id, Label, Layout as Flow, Rect, Response, RichText, Sense, Shape,
-    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Button, Checkbox, Id, Layout as Flow, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
+use super::cells::{header_cell, text_cell};
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
 
+use crate::domain::bits::Bits;
 use crate::domain::columns::{Columns, MIN_WIDTH, Mark, Side};
 use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
@@ -24,11 +27,12 @@ use crate::domain::snapshot::{self, Snapshot};
 #[cfg(test)]
 mod tests;
 
-const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
 const HEADER_HEIGHT: f32 = 22.0;
 // A column drawn this much wider or narrower than it was shown at was resized by hand.
 const MOVED: f32 = 0.5;
 const ROW_HEIGHT: f32 = 18.0;
+// What the Status column says of a folder the scan could not read.
+const UNREADABLE: &str = "Unreadable";
 
 // A shown column and its width.
 type Shown = (Column, f32);
@@ -50,6 +54,8 @@ struct RowContext<'view> {
     formatter: &'view Formatter,
     rows: &'view [EntryId],
     snapshot: &'view Snapshot,
+    // The folders the scan could not read, by slot.
+    unreadable: &'view Bits,
 }
 
 fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Formatter) -> String {
@@ -61,6 +67,7 @@ fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Format
         Column::Modified => formatter.modified(meta),
         Column::Created => formatter.created(meta),
         Column::Type => kind(entries.name(id), meta.is_dir()),
+        Column::Status => String::new(),
     }
 }
 
@@ -214,8 +221,13 @@ fn row_cells(
     action: &mut Option<RowAction>,
 ) {
     row.set_selected(selection.contains(id));
+    let unreadable = context.unreadable.contains(id.slot());
     for &(column, _) in context.columns {
-        text_cell(row, column, &cell_text(context.snapshot, id, column, context.formatter));
+        let text = match (column, unreadable) {
+            (Column::Status, true) => UNREADABLE.to_owned(),
+            _ => cell_text(context.snapshot, id, column, context.formatter),
+        };
+        text_cell(row, column, (&text, unreadable && column == Column::Name));
     }
     let response = row.response();
     let opened = response.double_clicked() && selection.picked() == Some(id);
@@ -268,6 +280,7 @@ pub(super) fn show(
     asked: (Option<usize>, Option<Scroll>),
 ) -> (Option<Column>, Option<RowAction>, Body) {
     let (sorted_by, direction) = results.sort();
+    let unreadable = Arc::clone(results.unreadable());
     let (snapshot, rows, selection) = results.view();
     let refit = ui.scope_id().with("fit columns");
     // The widths chosen, cut down to the room the list had last frame: a narrow window shows the
@@ -276,7 +289,8 @@ pub(super) fn show(
     let columns = shown(layout.columns_mut(), room);
     let area = ui.available_rect_before_wrap();
     let builder = table(ui, &columns, asked, refit);
-    let context = RowContext { columns: &columns, formatter, rows, snapshot };
+    let context =
+        RowContext { columns: &columns, formatter, rows, snapshot, unreadable: &unreadable };
     let mut sort = None;
     let mut action = None;
     let mut fit_now = false;
@@ -326,52 +340,4 @@ fn header_description(column: Column, sorted_by: Column, direction: Direction) -
         Direction::Descending => "descending",
     };
     format!("{}, sorted {order}", column.label())
-}
-
-fn header_cell(ui: &mut Ui, column: Column, sorted_by: Column, direction: Direction) {
-    let title = Label::new(RichText::new(column.label()).strong()).selectable(false);
-    // Measured for a fit of the column to its content (a sizing pass, the one frame of a
-    // double-click on its border): the whole title and its arrow side by side, as wide as they are.
-    if ui.is_sizing_pass() {
-        drop(ui.add(title.extend()));
-        if column == sorted_by {
-            sort_arrow(ui, direction);
-        }
-        return;
-    }
-    drop(ui.with_layout(Flow::right_to_left(Align::Center), |inner| {
-        if column == sorted_by {
-            sort_arrow(inner, direction);
-        }
-        let shown = title.truncate();
-        drop(inner.with_layout(Flow::left_to_right(Align::Center), |rest| rest.add(shown)));
-    }));
-}
-
-fn sort_arrow(ui: &mut Ui, direction: Direction) {
-    let (rect, _) = ui.allocate_exact_size(ARROW_SIZE, Sense::hover());
-    let points = match direction {
-        Direction::Ascending => vec![rect.center_top(), rect.left_bottom(), rect.right_bottom()],
-        Direction::Descending => vec![rect.left_top(), rect.right_top(), rect.center_bottom()],
-    };
-    let color = ui.visuals().strong_text_color();
-    let _shape = ui.painter().add(Shape::convex_polygon(points, color, Stroke::NONE));
-}
-
-fn text_cell(row: &mut TableRow<'_, '_>, column: Column, text: &str) {
-    let flow = match column {
-        Column::Size => Flow::right_to_left(Align::Center),
-        Column::Name | Column::Path | Column::Modified | Column::Created | Column::Type => {
-            Flow::left_to_right(Align::Center)
-        }
-    };
-    drop(row.col(|cell| {
-        let label = Label::new(text).selectable(false);
-        // Measured for a fit of the column to its content: the whole text, from the left.
-        if cell.is_sizing_pass() {
-            drop(cell.add(label.extend()));
-        } else {
-            drop(cell.with_layout(flow, |inner| inner.add(label.truncate())));
-        }
-    }));
 }

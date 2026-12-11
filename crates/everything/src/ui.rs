@@ -1,3 +1,4 @@
+mod cells;
 mod dock;
 mod edge;
 mod format;
@@ -8,6 +9,7 @@ mod saved;
 mod scale;
 mod settings;
 mod start;
+mod status;
 mod strip;
 mod table;
 mod theme;
@@ -36,7 +38,7 @@ use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
 use crate::system::tray::Tray;
 use dock::Dock;
-use format::{Formatter, count};
+use format::Formatter;
 use map::Map;
 use removal::Removing;
 pub(crate) use saved::Layouts;
@@ -52,8 +54,6 @@ pub(crate) use start::launch;
 
 const APP_NAME: &str = "everything";
 const LINE_BREAK: &str = "\r\n";
-const MAX_LISTED_UNREADABLE: usize = 20;
-const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,32 +205,6 @@ impl EverythingApp {
         }
     }
 
-    fn status_bar(&self, ui: &mut Ui) {
-        let results = self.controller.results();
-        let shown = format!("{} objects", count(results.rows().len()));
-        let mut parts = match (self.controller.indexer().scanned(), results.generation()) {
-            (None, _) => vec![shown],
-            (Some(entries), 0) => {
-                vec![format!("Indexing\u{2026} {} entries so far", count(entries))]
-            }
-            (Some(entries), _) => {
-                vec![shown, format!("updating the index\u{2026} {} entries so far", count(entries))]
-            }
-        };
-        let unreadable = self.controller.unreadable();
-        if !unreadable.is_empty() {
-            parts.push(format!("{} not readable", count(unreadable.len())));
-        }
-        parts.extend(self.controller.notes().map(clipped));
-        parts.extend(self.notes.lines().map(clipped));
-        let listed: Vec<&str> =
-            unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
-        let label = ui.label(parts.join(" | "));
-        if !listed.is_empty() {
-            drop(label.on_hover_text(listed.join("\n")));
-        }
-    }
-
     fn with_problems(mut self, fonts: Option<String>, tray: Option<String>) -> Self {
         self.notes.set(Concern::Fonts, fonts);
         self.notes.set(Concern::Tray, tray);
@@ -283,7 +257,7 @@ impl eframe::App for EverythingApp {
                 .frame(bar)
                 .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
         );
-        drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
+        status::show(ui, bar, (&mut self.controller, &self.notes, self.saved.current_mut()));
         let mapped = self.controller.settings().scroll_map();
         let layout = self.saved.current_mut();
         let shown = (&mut self.query, self.clock.now(), strip::room_for_map(ui, mapped));
@@ -337,15 +311,6 @@ fn started(startup: Startup, ctx: &Context) -> Startup {
             Startup::Shown
         }
     }
-}
-
-fn clipped(text: &str) -> String {
-    let mut characters = text.chars();
-    let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
-    if characters.next().is_some() {
-        shown.push('\u{2026}');
-    }
-    shown
 }
 
 // Searches for what lies in the folder the entry is, or lies in, as if it had been typed.
