@@ -106,3 +106,37 @@ fn dragging_the_size_maps_edge_widens_it_and_the_width_is_kept() {
     let kept = layouts(dir.path()).load().expect("loads").map().width();
     assert!((kept - map).abs() <= 1.0, "{map} kept as {kept}");
 }
+
+#[test]
+fn a_click_on_a_panels_edge_leaves_its_width() {
+    let (mut harness, dir) = opened_at(&letters(), |_| {}, vec2(1000.0, 600.0));
+    harness.get_by_label("Size map").click();
+    settle(&mut harness);
+    let before = widths(&harness, 1000.0);
+    let edge = strip(&harness);
+    for at in [pos2(edge.left() + 3.0, 300.0), pos2(edge.right() + 3.0, 300.0)] {
+        pointer(&mut harness, at, Some(true));
+        pointer(&mut harness, at, Some(false));
+    }
+    assert_eq!(widths(&harness, 1000.0), before, "as before the clicks");
+    drop(harness);
+    let kept = layouts(dir.path()).load().expect("loads");
+    assert_eq!((kept.list().scroll_map_width(), kept.map().width()), (96.0, 360.0));
+}
+
+#[test]
+fn a_drag_wider_than_a_narrow_window_allows_keeps_the_width_chosen() {
+    let (mut harness, _dir) = opened_at(&letters(), |_| {}, vec2(1400.0, 600.0));
+    harness.get_by_label("Size map").click();
+    settle(&mut harness);
+    let chosen = strip(&harness).width();
+    let _narrow = harness.set_size(vec2(500.0, 600.0));
+    settle(&mut harness);
+    let edge = strip(&harness).left_center();
+    pointer(&mut harness, edge, Some(true));
+    pointer(&mut harness, pos2(edge.x - 30.0, edge.y), None);
+    pointer(&mut harness, pos2(edge.x - 30.0, edge.y), Some(false));
+    let _wide = harness.set_size(vec2(1400.0, 600.0));
+    settle(&mut harness);
+    assert!(strip(&harness).width().total_cmp(&chosen).is_eq(), "{chosen} kept");
+}
