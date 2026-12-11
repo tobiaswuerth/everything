@@ -1,0 +1,7 @@
+close_to_tray = true
+exclude_names = ["node_modules", "[old]"]
+exclude_paths = ['F:\{GUID}', '**\target']
+rescan = true
+rescan_minutes = 90
+roots = ['C:\Users\Example\Übersicht', 'F:\']
+theme = "light"
