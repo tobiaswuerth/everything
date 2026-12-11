@@ -24,19 +24,31 @@ fn no_width_falls_below_the_least_and_the_others_share_what_is_left() {
 fn a_share_just_above_the_most_is_held_at_it_and_the_rest_goes_elsewhere() {
     // 2/3 of 5 is 3.33: rounded down it would take the point left over and pass the most.
     assert_eq!(fitted(&[2, 1], 5, (1, 3)), [3, 2]);
+    assert_eq!(fitted(&[10, 1], 10, (1, 5)), [5, 5], "far above the most");
+    assert_eq!(fitted(&[1, 1], 10, (1, 5)), [5, 5], "exactly the most");
+}
+
+#[test]
+fn a_room_just_wide_enough_for_the_least_holds_every_column_at_it() {
+    // Holding the wide column at its most first would leave the other less than its least.
+    assert_eq!(fitted(&[1649, 0], 18, (9, 10)), [9, 9]);
 }
 
 proptest! {
     #[test]
     fn fitted_widths_fill_the_room_within_bounds_and_keep_their_order(
-        widths in prop::collection::vec(40_u32..=4000, 1..8),
-        spare in 0_u32..=1000,
+        widths in prop::collection::vec(0_u32..=4000, 1..8),
+        least in 1_u32..60,
+        span in 0_u32..400,
+        share in 0_u32..=1000,
     ) {
+        let most = least.saturating_add(span);
         let count = u32::try_from(widths.len()).unwrap_or(u32::MAX);
-        let room = count.saturating_mul(40).saturating_add(spare.saturating_mul(count));
-        let found = fitted(&widths, room, BOUNDS);
-        prop_assert_eq!(found.iter().sum::<u32>(), room);
-        prop_assert!(found.iter().all(|&width| (40..=4000).contains(&width)));
+        let spare = most.saturating_sub(least).saturating_mul(count).saturating_mul(share).div_euclid(1000);
+        let room = least.saturating_mul(count).saturating_add(spare);
+        let found = fitted(&widths, room, (least, most));
+        prop_assert_eq!(found.iter().sum::<u32>(), room, "{:?} {:?}", widths, found);
+        prop_assert!(found.iter().all(|&width| (least..=most).contains(&width)), "{found:?}");
         for (left, right) in widths.iter().zip(&found).flat_map(|first| widths.iter().zip(&found).map(move |second| (first, second))) {
             if left.0 < right.0 {
                 prop_assert!(*left.1 <= right.1.saturating_add(1), "{widths:?} {found:?}");
