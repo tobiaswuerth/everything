@@ -4,9 +4,10 @@ mod indexing;
 mod map;
 mod removal;
 mod saved;
-mod scrubber;
+mod scale;
 mod settings;
 mod start;
+mod strip;
 mod table;
 mod theme;
 
@@ -39,6 +40,7 @@ use removal::Removing;
 pub(crate) use saved::Layouts;
 use saved::SavedLayout;
 use settings::Draft;
+use strip::Scroll;
 use table::RowAction;
 
 #[cfg(test)]
@@ -99,6 +101,8 @@ pub(crate) struct EverythingApp {
     query: String,
     removing: Removing,
     saved: SavedLayout,
+    // What the strip beside the list asked it to do on the next frame.
+    scroll: Option<Scroll>,
     startup: Startup,
     styled: bool,
     summons: Box<dyn Summons>,
@@ -129,6 +133,7 @@ impl EverythingApp {
             formatter,
             indexing: Indexing::default(),
             saved,
+            scroll: None,
             list_keys: false,
             map: Map::new(platform.measurer),
             notes,
@@ -278,7 +283,8 @@ impl eframe::App for EverythingApp {
         let layout = self.saved.current_mut();
         let shown = (self.query.as_str(), self.clock.now());
         let reveal = self.map.show(ui, layout.map_mut(), results, shown);
-        let (sort, action) = CentralPanel::default()
+        let place = strip::reserve(ui, self.controller.settings().scroll_map());
+        let (sort, action, body) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {
                 table::show(
@@ -286,10 +292,14 @@ impl eframe::App for EverythingApp {
                     self.controller.results_mut(),
                     self.saved.current_mut(),
                     &self.formatter,
-                    reveal,
+                    (reveal, self.scroll.take()),
                 )
             })
             .inner;
+        self.scroll = scale::strip(ui, (place, &body), self.controller.results(), &self.formatter);
+        if self.scroll.is_some() {
+            ui.ctx().request_repaint();
+        }
         if let Some(column) = sort {
             let next = order::clicked(self.controller.results().sort(), column);
             self.controller.results_mut().sort_as(next);

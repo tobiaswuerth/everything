@@ -130,11 +130,11 @@ fn widths(layout: &Columns) -> Vec<f32> {
 #[test]
 fn fitting_spreads_the_room_over_the_shown_columns_only() {
     let mut layout = Columns::default();
-    assert!(layout.fit(430), "260 + 380 + 90 + 130 halved");
-    assert_eq!(widths(&layout), [130.0, 190.0, 45.0, 65.0]);
-    assert!(!layout.fit(430), "already fitted");
+    assert!(layout.fit(405), "260 + 330 + 90 + 130 halved");
+    assert_eq!(widths(&layout), [130.0, 165.0, 45.0, 65.0]);
+    assert!(!layout.fit(405), "already fitted");
     layout.toggle(Column::Type);
-    assert_eq!(widths(&layout), [130.0, 190.0, 45.0, 65.0, 80.0], "a hidden column kept its width");
+    assert_eq!(widths(&layout), [130.0, 165.0, 45.0, 65.0, 80.0], "a hidden column kept its width");
     assert!(layout.fit(0), "too narrow");
     assert_eq!(widths(&layout), [MIN_WIDTH; 5], "the columns at their least, cut off");
 }

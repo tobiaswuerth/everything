@@ -1,17 +1,16 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::scroll_area::ScrollBarVisibility;
-use eframe::egui::style::ScrollStyle;
 use eframe::egui::{
-    Align, Align2, Button, Checkbox, Id, Label, Layout as Flow, Rect, Response, RichText, Sense,
-    Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Button, Checkbox, Id, Label, Layout as Flow, Rect, Response, RichText, Sense, Shape,
+    Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
-use crate::ui::format::{Formatter, kind, size, unit};
-use crate::ui::scrubber;
+use crate::ui::format::{Formatter, kind, size};
+use crate::ui::strip::{Body, Scroll};
 
 use crate::domain::index::EntryId;
 use crate::domain::layout::{Columns, Layout, MIN_WIDTH, Side};
@@ -23,9 +22,6 @@ use crate::domain::snapshot::{self, Snapshot};
 mod tests;
 
 const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
-// Wide enough to grab, and a handle long enough to grab even in a list of millions of rows.
-const BAR_WIDTH: f32 = 14.0;
-const HANDLE_MIN_LENGTH: f32 = 48.0;
 const HEADER_HEIGHT: f32 = 22.0;
 const ROW_HEIGHT: f32 = 18.0;
 
@@ -91,24 +87,28 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
     now
 }
 
-// The table of the shown columns; it forgets the widths it kept once the columns were fitted.
+// The table of the shown columns, scrolled as asked: it forgets the widths it kept once the
+// columns were fitted, and leaves its scroll bar to the strip beside it.
 fn table<'ui>(
     ui: &'ui mut Ui,
     columns: &[(Column, f32)],
-    reveal: Option<usize>,
+    (reveal, scroll): (Option<usize>, Option<Scroll>),
     refit: Id,
 ) -> TableBuilder<'ui> {
     let refitted = ui.data_mut(|data| data.remove_temp::<bool>(refit)).is_some();
     let mut builder = TableBuilder::new(ui)
         .id_salt(signature(columns))
         .auto_shrink([false, false])
-        .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
         .striped(true)
         .sense(Sense::click())
         .cell_layout(Flow::left_to_right(Align::Center));
-    if let Some(row) = reveal {
-        builder = builder.scroll_to_row(row, Some(Align::Center));
-    }
+    builder = match (reveal, scroll) {
+        (Some(row), _) => builder.scroll_to_row(row, Some(Align::Center)),
+        (None, Some(Scroll::Row(row))) => builder.scroll_to_row(row, Some(Align::Min)),
+        (None, Some(Scroll::Offset(offset))) => builder.vertical_scroll_offset(offset),
+        (None, None) => builder,
+    };
     if refitted {
         builder.reset();
     }
@@ -132,8 +132,7 @@ fn follow(
     }
     let dragging = ui.input(|input| input.pointer.any_down());
     if fit_now || (layout.fit_columns() && !dragging) {
-        let list = Align2::RIGHT_TOP.anchor_size(area.right_top(), vec2(BAR_WIDTH, 0.0)).left();
-        fit(ui, layout.columns_mut(), (drawn, list), refit);
+        fit(ui, layout.columns_mut(), (drawn, area.right()), refit);
     }
 }
 
@@ -227,18 +226,19 @@ pub(super) fn show(
     results: &mut Results,
     layout: &mut Layout,
     formatter: &Formatter,
-    reveal: Option<usize>,
-) -> (Option<Column>, Option<RowAction>) {
+    asked: (Option<usize>, Option<Scroll>),
+) -> (Option<Column>, Option<RowAction>, Body) {
     let (sorted_by, direction) = results.sort();
     let (snapshot, rows, selection) = results.view();
     let columns: Vec<(Column, f32)> = layout.columns_mut().visible().collect();
     let refit = ui.scope_id().with("fit columns");
-    let area = scroll_bar(ui);
-    let builder = table(ui, &columns, reveal, refit);
+    let area = ui.available_rect_before_wrap();
+    let builder = table(ui, &columns, asked, refit);
     let context = RowContext { columns: &columns, formatter, rows, snapshot };
     let mut sort = None;
     let mut action = None;
     let mut fit_now = false;
+    let mut shown: Option<(usize, usize)> = None;
     let mut drawn = area.left();
     let mut measured = Vec::with_capacity(columns.len());
     let scrolled: ScrollAreaOutput<()> = builder
@@ -263,79 +263,20 @@ pub(super) fn show(
         })
         .body(|body| {
             body.rows(ROW_HEIGHT, rows.len(), |mut row| {
+                let index = row.index();
+                shown =
+                    Some(shown.map_or((index, index), |(first, last)| {
+                        (first.min(index), last.max(index))
+                    }));
                 body_row(&mut row, &context, selection, &mut action);
             });
         });
     follow(ui, layout, measured, (drawn, fit_now), (area, refit));
-    scroll_map(ui, area, &scrolled, &context, sorted_by);
-    (sort, action)
-}
-
-// Labels the scroll bar, which spans the list's body at the right edge of its space. A list that
-// fits its view does not scroll, so there is nothing to map.
-fn scroll_map(
-    ui: &Ui,
-    area: Rect,
-    scrolled: &ScrollAreaOutput<()>,
-    context: &RowContext<'_>,
-    sorted_by: Column,
-) {
-    let body = scrolled.inner_rect;
-    if scrolled.content_size.y <= body.height() {
-        return;
-    }
-    let edge = pos2(area.right(), body.top());
-    let track = Align2::RIGHT_TOP.anchor_size(edge, vec2(BAR_WIDTH, body.height()));
-    let named = |row: usize| {
-        context.rows.get(row).map_or_else(String::new, |&id| {
-            landmark(sorted_by, context.snapshot, id, context.formatter)
-        })
-    };
-    scrubber::show(ui, track, context.rows.len(), &named);
-}
-
-// A solid scroll bar at the right edge of the space the list takes, which it returns.
-fn scroll_bar(ui: &mut Ui) -> Rect {
-    ui.spacing_mut().scroll = ScrollStyle {
-        bar_width: BAR_WIDTH,
-        handle_min_length: HANDLE_MIN_LENGTH,
-        ..ScrollStyle::solid()
-    };
-    ui.available_rect_before_wrap()
-}
-
-// What the scroll bar labels for a row of a list sorted by the column.
-fn landmark(column: Column, snapshot: &Snapshot, id: EntryId, formatter: &Formatter) -> String {
-    match column {
-        Column::Name => initial(snapshot.name(id)),
-        Column::Path => top_folder(snapshot, id),
-        Column::Size => unit(snapshot.meta(id)),
-        Column::Modified => formatter.year(snapshot.meta(id).modified()),
-        Column::Created => formatter.year(snapshot.meta(id).created()),
-        Column::Type => kind(snapshot.name(id), snapshot.meta(id).is_dir()),
-    }
+    (sort, action, Body::new(&scrolled, shown.unwrap_or_default()))
 }
 
 // The folder directly below the indexed folder that holds the entry. The list sorted by path runs
 // through them in turn, after the indexed folder's own entries, which carry its name.
-fn top_folder(snapshot: &Snapshot, id: EntryId) -> String {
-    let mut folder = snapshot.parent(id).unwrap_or(id);
-    while let Some(parent) = snapshot.parent(folder) {
-        if snapshot.parent(parent).is_none() {
-            break;
-        }
-        folder = parent;
-    }
-    snapshot.name(folder).to_owned()
-}
-
-fn initial(name: &str) -> String {
-    name.chars()
-        .next()
-        .filter(|first| first.is_alphabetic())
-        .map_or_else(|| "#".to_owned(), |first| first.to_uppercase().collect())
-}
-
 fn header_description(column: Column, sorted_by: Column, direction: Direction) -> String {
     let order = match direction {
         _ if column != sorted_by => return column.label().to_owned(),
