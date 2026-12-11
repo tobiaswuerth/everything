@@ -2,6 +2,8 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{self, Context, ViewportCommand, pos2};
+use eframe::egui_wgpu::wgpu::Backends;
+use eframe::egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew};
 use everything_icon::drawing;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -85,7 +87,16 @@ pub(super) fn options(start: Start, placement: Placement) -> eframe::NativeOptio
             height: drawing::SIDE,
         }));
     let viewport = placed(titled, start, placement);
-    eframe::NativeOptions { viewport, ..eframe::NativeOptions::default() }
+    eframe::NativeOptions { viewport, wgpu_options: renderer(), ..eframe::NativeOptions::default() }
+}
+
+// Direct3D 12 draws the window on every Windows machine, through Windows' own software renderer
+// (WARP) where no graphics card offers it. Left to choose, wgpu may take Vulkan or OpenGL, whose
+// drivers for integrated graphics made the whole window flash.
+fn renderer() -> WgpuConfiguration {
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    setup.instance_descriptor.backends = Backends::DX12;
+    WgpuConfiguration { wgpu_setup: WgpuSetup::CreateNew(setup), ..WgpuConfiguration::default() }
 }
 
 fn placed(

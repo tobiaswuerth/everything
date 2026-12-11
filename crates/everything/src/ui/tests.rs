@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{self, ViewportCommand, ViewportId};
+use eframe::egui_wgpu::WgpuSetup;
+use eframe::egui_wgpu::wgpu::Backends;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -365,4 +367,11 @@ fn the_window_has_its_title_size_and_icon_and_hidden_and_minimized_ones_open_wit
     assert_eq!(hidden.active, Some(false));
     assert_eq!(hidden.taskbar, Some(false));
     assert_eq!(hidden.position, Some(egui::pos2(-32_000.0, -32_000.0)));
+}
+
+#[test]
+fn the_window_is_drawn_through_direct3d_12_whatever_the_graphics_card() {
+    let setup = super::start::options(Start::Normal, Placement::default()).wgpu_options.wgpu_setup;
+    let WgpuSetup::CreateNew(created) = setup else { panic!("the window creates its own device") };
+    assert_eq!(created.instance_descriptor.backends, Backends::DX12);
 }
