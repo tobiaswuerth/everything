@@ -122,8 +122,8 @@ fn below(point: Pos2, distance: f32) -> Pos2 {
 }
 
 // The bar: a track the height of the list's body and a handle as long as the share of the rows
-// shown, which a drag moves and a press beside it brings under the pointer. Whether the bar is in
-// use, and the offset it asks for.
+// shown, which a drag moves and a press beside it brings under the pointer. Whether the bar is
+// held, wherever the pointer has moved since, and the offset it asks for.
 fn scroll_bar(ui: &Ui, track: Rect, body: &Body, id: Id) -> (bool, Option<Scroll>) {
     let response = ui.interact(track, id.with("bar"), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::labeled(Role::ScrollBar, true, "Scroll bar"));
@@ -155,7 +155,7 @@ fn scroll_bar(ui: &Ui, track: Rect, body: &Body, id: Id) -> (bool, Option<Scroll
         let moved = Rangef::new(offset, body.offset).span().abs() >= MOVED;
         moved.then_some(Scroll::Offset(offset))
     });
-    (response.is_pointer_button_down_on() || response.hovered(), asked)
+    (response.is_pointer_button_down_on(), asked)
 }
 
 // How far below the handle's top the pointer holds it: where the press on the handle was, or its

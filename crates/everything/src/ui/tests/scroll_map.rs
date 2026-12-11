@@ -119,6 +119,27 @@ fn hovering_the_map_brings_finer_marks_around_the_pointer() {
 }
 
 #[test]
+fn while_the_handle_is_dragged_the_map_stays_magnified_beside_the_pointer() {
+    let names: Vec<String> = ('a'..='e')
+        .flat_map(|first| ('a'..='z').map(move |second| format!("{first}{second}-0.txt")))
+        .collect();
+    let (mut harness, _dir) = opened(&names, |_| {});
+    let fine = |shown_now: &Harness<'_, EverythingApp>| {
+        beside(shown_now).iter().filter(|mark| mark.len() == 2 && mark.starts_with('A')).count()
+    };
+    let before = fine(&harness);
+    let grip = handle(&harness).center();
+    pointer(&mut harness, grip, Some(true));
+    pointer(&mut harness, pos2(grip.x - 400.0, grip.y), None);
+    assert!(
+        fine(&harness) > before,
+        "{} after {before}, the pointer over the list",
+        fine(&harness)
+    );
+    pointer(&mut harness, pos2(grip.x - 400.0, grip.y), Some(false));
+}
+
+#[test]
 fn a_click_on_a_mark_scrolls_the_list_to_where_it_begins() {
     let (mut harness, _dir) = opened(&numbered(&["a", "m", "w"], 30), |_| {});
     assert!(harness.query_by_label("w-0.txt").is_none(), "not in view yet");
