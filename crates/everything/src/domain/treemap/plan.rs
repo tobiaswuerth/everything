@@ -339,11 +339,12 @@ fn opened(mut placed: Vec<Placed>) -> Vec<Placed> {
     placed
 }
 
-// Splits the map into regions of even area for the hues, whatever their depth: from the top
-// tiles on, the largest region that shows two entries or more inside is replaced by them while
-// the hues suffice. The regions take the hues largest first, and each entry the hue of the region
-// it lies in, paler the deeper it lies, alternating with the one beside it. Tiles are placed after
-// the folder they lie in, so one pass passes the hues down.
+// Splits what the map shows into regions for the hues, whatever their depth: from the top tiles
+// on, the largest region that shows two entries or more inside is replaced by them until there
+// are regions for every hue. The largest regions take the hues, largest first; smaller ones stay
+// neutral. Each entry takes the hue of the region it lies in, paler the deeper it lies,
+// alternating with the one beside it. Tiles are placed after the folder they lie in, so one pass
+// passes the hues down.
 fn coloured(mut placed: Vec<Placed>) -> Vec<Placed> {
     let area = |index: usize| placed.get(index).map_or(0, |tile| tile.tile.area());
     let entries = |parent: Option<usize>| -> Vec<usize> {
@@ -354,13 +355,12 @@ fn coloured(mut placed: Vec<Placed>) -> Vec<Placed> {
             .collect()
     };
     let mut regions = entries(None);
-    loop {
-        let fit = HUES.saturating_add(1).saturating_sub(regions.len());
+    while regions.len() < HUES {
         let split = regions
             .iter()
             .enumerate()
             .map(|(position, &region)| (position, region, entries(Some(region))))
-            .filter(|(_, _, inside)| inside.len() >= 2 && inside.len() <= fit)
+            .filter(|(_, _, inside)| inside.len() >= 2)
             .max_by_key(|&(_, region, _)| (area(region), Reverse(region)));
         let Some((position, _, inside)) = split else { break };
         let _split = regions.remove(position);

@@ -243,7 +243,7 @@ fn hues_go_to_regions_of_even_area_whatever_their_depth_largest_first() {
 }
 
 #[test]
-fn a_region_too_many_to_split_keeps_one_hue_and_neighbours_in_it_differ_in_shade() {
+fn a_region_with_more_entries_than_hues_gives_its_largest_a_hue_each_and_the_rest_none() {
     let mut entries = vec![("P:", Meta::dir(0))];
     let names: Vec<String> = (0..9_u8).map(|number| format!("P:\\{number}.bin")).collect();
     entries.extend(names.iter().map(|name| (name.as_str(), Meta::file(100, 0))));
@@ -256,12 +256,30 @@ fn a_region_too_many_to_split_keeps_one_hue_and_neighbours_in_it_differ_in_shade
     let inside: Vec<Placed> =
         found.iter().copied().filter(|&tile| depth(&found, tile) == 1).collect();
     assert_eq!(inside.len(), 9);
-    assert!(inside.iter().all(|tile| tile.group() == Some(0)), "ten regions would be too many");
-    let neighbours = inside.iter().zip(inside.iter().skip(1));
-    assert!(
-        neighbours.into_iter().all(|(left, right)| left.shade() != right.shade()),
-        "{inside:?}"
-    );
+    let mut hues: Vec<usize> = inside.iter().filter_map(|tile| tile.group()).collect();
+    hues.sort_unstable();
+    assert_eq!(hues, (0..8).collect::<Vec<_>>(), "eight of the nine, each its own: {inside:?}");
+}
+
+#[test]
+fn the_folders_of_the_largest_drive_take_the_hues_before_a_small_drive_does() {
+    let mut entries = vec![("C:", Meta::dir(0))];
+    let small: Vec<String> = (0..3_u8).map(|number| format!("C:\\{number}.bin")).collect();
+    entries.extend(small.iter().map(|name| (name.as_str(), Meta::file(10, 0))));
+    entries.push(("D:", Meta::dir(0)));
+    let large: Vec<String> = (0..12_u8).map(|number| format!("D:\\{number}.bin")).collect();
+    entries.extend(large.iter().map(|name| (name.as_str(), Meta::file(100, 0))));
+    let snapshot = snapshot(&entries);
+    let listed: Vec<EntryId> = (1..=3).chain(5..=16).map(id).collect();
+    let footprint = Footprint::of(&snapshot, &listed);
+    let none = HashSet::new();
+    let found = plan(&snapshot, &footprint, &View::new(Measure::Bytes, 100, &none), AREA);
+    let hue_of = |raw: u32| {
+        found.iter().find(|tile| tile.item() == Item::Entry(id(raw))).and_then(|tile| tile.group())
+    };
+    let on_d = (5..=16).filter(|&raw| hue_of(raw).is_some()).count();
+    assert_eq!(on_d, 8, "D:'s folders take every hue");
+    assert!((1..=3).all(|raw| hue_of(raw).is_none()), "C:'s files none");
 }
 
 #[test]
