@@ -24,7 +24,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/gate-tools
+      - uses: ./.github/actions/short-names
       - name: Gate
         run: cargo xtask gate
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - uses: ./.github/actions/slowest-tests
         if: always()
