@@ -158,12 +158,12 @@ fn scroll_bar(ui: &Ui, track: Rect, body: &Body, id: Id) -> (bool, Option<Scroll
     (response.is_pointer_button_down_on() || response.hovered(), asked)
 }
 
-// How far below the handle's top the pointer holds it: where a drag on the handle began, or its
+// How far below the handle's top the pointer holds it: where the press on the handle was, or its
 // middle for a press beside it. Kept from the press until the drag ends.
 fn grabbed(ui: &Ui, response: &Response, handle: Rect, id: Id) -> Option<f32> {
     let key = id.with("grab");
     if response.drag_started() || response.clicked() {
-        let pointer = response.interact_pointer_pos()?;
+        let pointer = ui.input(|input| input.pointer.press_origin())?;
         let held = if handle.contains(pointer) { pointer.y } else { handle.center().y };
         let grab = Rangef::new(handle.top(), held).span();
         let _stored = ui.data_mut(|data| data.insert_temp(key, grab));

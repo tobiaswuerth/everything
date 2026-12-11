@@ -144,6 +144,46 @@ fn dragging_the_handle_scrolls_the_list() {
     assert!(harness.query_by_label("a-0.txt").is_none());
 }
 
+// The handle: the smallest rectangle painted within the bar.
+fn handle(harness: &Harness<'_, EverythingApp>) -> Rect {
+    let bar = scroll_bar(harness);
+    harness
+        .output()
+        .shapes
+        .iter()
+        .filter_map(
+            |clipped| {
+                if let Shape::Rect(rect) = &clipped.shape { Some(rect.rect) } else { None }
+            },
+        )
+        .filter(|rect| bar.contains_rect(*rect))
+        .min_by(|left, right| left.height().total_cmp(&right.height()))
+        .expect("a handle")
+}
+
+#[test]
+fn a_dragged_handle_stays_held_where_it_was_grabbed() {
+    let (mut harness, _dir) = opened(&numbered(&["a", "z"], 40), |_| {});
+    let before = handle(&harness);
+    let grip = pos2(before.center().x, before.top() + 4.0);
+    pointer(&mut harness, grip, Some(true));
+    pointer(&mut harness, pos2(grip.x, grip.y + 60.0), None);
+    let after = handle(&harness);
+    pointer(&mut harness, pos2(grip.x, grip.y + 60.0), Some(false));
+    let moved = after.top() - before.top();
+    assert!((moved - 60.0).abs() <= 2.0, "moved {moved} with the pointer, not to its middle");
+}
+
+#[test]
+fn a_click_on_the_map_between_marks_scrolls_to_the_row_seen_there() {
+    let (mut harness, _dir) = opened(&numbered(&["a", "z"], 40), |_| {});
+    let map = harness.get_by_label("Scroll map").rect();
+    let low = pos2(map.left() + 4.0, map.bottom() - 4.0);
+    pointer(&mut harness, low, Some(true));
+    pointer(&mut harness, low, Some(false));
+    assert!(harness.query_by_label("z-39.txt").is_some(), "the end of the list in view");
+}
+
 #[test]
 fn a_press_on_the_track_beside_the_handle_brings_the_handle_there() {
     let (mut harness, _dir) = opened(&numbered(&["a", "z"], 40), |_| {});
