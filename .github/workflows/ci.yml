@@ -26,3 +26,5 @@ jobs:
       - uses: ./.github/actions/gate-tools
       - name: Gate
         run: cargo xtask gate
+      - uses: ./.github/actions/slowest-tests
+        if: always()
