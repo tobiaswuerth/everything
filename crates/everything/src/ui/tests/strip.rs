@@ -140,3 +140,17 @@ fn a_drag_wider_than_a_narrow_window_allows_keeps_the_width_chosen() {
     settle(&mut harness);
     assert!(strip(&harness).width().total_cmp(&chosen).is_eq(), "{chosen} kept");
 }
+
+#[test]
+fn two_drags_of_an_edge_each_move_it_as_far_as_the_pointer() {
+    let (mut harness, _dir) = opened_at(&letters(), |_| {}, vec2(1000.0, 600.0));
+    let before = strip(&harness).width();
+    for into in [1.0, 3.0] {
+        let edge = pos2(strip(&harness).left() + into, 300.0);
+        pointer(&mut harness, edge, Some(true));
+        pointer(&mut harness, pos2(edge.x - 40.0, edge.y), None);
+        pointer(&mut harness, pos2(edge.x - 40.0, edge.y), Some(false));
+    }
+    let after = strip(&harness).width();
+    assert!((after - before - 80.0).abs() < 0.5, "{before} to {after}");
+}
