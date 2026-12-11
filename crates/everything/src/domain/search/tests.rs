@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use proptest::prelude::*;
 
-use super::{Query, added_levels, within};
+use super::{Query, added_levels, quoted, terms, within};
 use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, fold};
 use crate::domain::merge::{Fresh, Kind, Relisted, updated};
 use crate::domain::order::{Catalog, Column, Direction};
@@ -220,4 +220,29 @@ fn the_filter_of_an_entry_lists_what_lies_in_its_folder() {
     assert_eq!(found(&index, &folder), inside);
     assert_eq!(within(&snapshot, EntryId::from_raw(2)), folder, "a file: the folder it lies in");
     assert_eq!(within(&snapshot, EntryId::from_raw(0)), "C:\\", "no quotes without a space");
+}
+
+#[test]
+fn a_folder_named_with_a_space_of_another_kind_filters_as_one_term() {
+    for space in ['\u{a0}', '\u{3000}'] {
+        let folder = format!("C:\\a{space}b");
+        let file = format!("{folder}\\f.txt");
+        let index = index_of(&[
+            ("C:", Meta::dir(0)),
+            (&folder, Meta::dir(0)),
+            (&file, Meta::file(1, 0)),
+            ("C:\\a", Meta::dir(0)),
+            ("C:\\a\\b", Meta::dir(0)),
+            ("C:\\a\\b\\g.txt", Meta::file(1, 0)),
+        ]);
+        let filter = within(&snapshot_of(index.clone()), EntryId::from_raw(2));
+        assert_eq!(found(&index, &filter), [file], "{space:?}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_quoted_path_is_one_term_whatever_its_spaces(path in "[a\\\\ \u{a0}\u{3000}\t\u{2028}]{1,12}") {
+        prop_assert_eq!(terms(&quoted(path.clone())), [path]);
+    }
 }

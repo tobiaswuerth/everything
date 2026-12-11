@@ -170,9 +170,9 @@ fn scan_names(names: &Names, term: &Finder<'_>) -> Vec<EntryId> {
 }
 
 // A path as one term of a search, or one argument of a command: in double quotes when it holds a
-// space.
+// space of any kind, which would split it into terms.
 pub(crate) fn quoted(path: String) -> String {
-    if path.contains(' ') { format!("\"{path}\"") } else { path }
+    if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path }
 }
 
 // The terms of a search: the words between spaces, and anything between double quotes as one,
