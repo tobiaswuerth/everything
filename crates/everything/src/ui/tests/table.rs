@@ -170,13 +170,10 @@ fn the_dates_made_and_the_types_show_once_their_columns_are_ticked_and_sort_by_t
     assert_eq!(headers(&open(dir.path())).len(), 4, "the choice is kept");
 }
 
-// Where the shown columns end, and where the list they lie in ends: at the strip right of it,
-// its scroll map or, with that turned off, its scroll bar.
+// Where the shown columns end, and where the list they lie in ends: at the strip right of it.
 fn ends(harness: &Harness<'_, EverythingApp>) -> (f32, f32) {
     let columns = harness.query_all_by_role(Role::ColumnHeader).map(|node| node.rect().max.x);
-    let strip = harness
-        .query_by_label("Scroll map")
-        .map_or_else(|| harness.get_by_role(Role::ScrollBar).rect().min.x, |map| map.rect().min.x);
+    let strip = harness.get_by_label("Scroll strip").rect().min.x;
     (columns.fold(0.0, f32::max), strip)
 }
 

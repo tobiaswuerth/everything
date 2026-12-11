@@ -3,11 +3,13 @@ use core::time::Duration;
 use std::collections::HashSet;
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::emath::Rangef;
 use eframe::egui::{
     Align2, Button, Color32, DragValue, FontId, Panel, Popup, Rect, Response, Sense, Spinner,
     Stroke, StrokeKind, Ui, Visuals, WidgetInfo, pos2, vec2,
 };
 
+use super::edge;
 use super::format::{bytes, count};
 use crate::app::measure::{Listing, Measured, Measurer};
 use crate::app::results::Results;
@@ -145,16 +147,14 @@ impl Map {
         ui: &mut Ui,
         layout: &mut MapLayout,
         results: &Results,
-        (query, now): (&str, Duration),
+        (query, now, room): (&str, Duration, f32),
     ) -> Option<String> {
         let listing = self.listing(ui, results, query, now);
         let problem = self.measurer.measure(listing, results.snapshot(), results.rows()).err();
         // A footprint of another search no longer fits the list: the map waits for its own.
         let measured = self.measurer.measured().filter(|map| map.search() == query);
-        let panel = Panel::right("map")
-            .resizable(true)
-            .default_size(layout.width())
-            .size_range(MIN_MAP_WIDTH..=MAX_WIDTH);
+        let most = MAX_WIDTH.min(room);
+        let panel = Panel::right("map").resizable(false).exact_size(layout.width().min(most));
         let shown = panel.show(ui, |inside| {
             let reload = controls(inside, layout, problem.as_deref());
             let asked = match (&problem, measured.as_ref()) {
@@ -164,7 +164,10 @@ impl Map {
             };
             (reload, asked)
         });
-        layout.change(MapChange::Width(shown.response.rect.width()));
+        let bounds = Rangef::new(MIN_MAP_WIDTH, most);
+        if let Some(width) = edge::dragged(ui, &shown.response, bounds) {
+            layout.change(MapChange::Width(width));
+        }
         let (reload, asked) = shown.inner;
         if reload {
             self.drilled.clear();
@@ -179,16 +182,17 @@ impl Map {
         }
     }
 
-    // Shows the map beside the table when it is chosen, and gives the row of the list that a
-    // tile led to, now selected, for the table to scroll to.
+    // Shows the map beside the table when it is chosen, at most as wide as the room left to it,
+    // and gives the row of the list that a tile led to, now selected, for the table to scroll to.
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
         layout: &mut MapLayout,
         results: &mut Results,
-        shown: (&str, Duration),
+        shown: (&str, Duration, f32),
     ) -> Option<usize> {
-        if !layout.shown() {
+        // Where the list and the strip leave too little room, the map waits until there is some.
+        if !layout.shown() || shown.2 < MIN_MAP_WIDTH {
             return None;
         }
         let path = self.panel(ui, layout, results, shown)?;
@@ -215,7 +219,8 @@ fn amount(weight: Weight, measure: Measure) -> String {
 // The measure, the most tiles, and Reload, which shows the map as at first again; gives whether
 // Reload was clicked.
 fn controls(ui: &mut Ui, layout: &mut MapLayout, problem: Option<&str>) -> bool {
-    ui.horizontal(|row| {
+    // Wrapped, so that the controls never make the map wider than the room it was given.
+    ui.horizontal_wrapped(|row| {
         let mut measure = layout.measure();
         drop(row.selectable_value(&mut measure, Measure::Bytes, "Size"));
         drop(row.selectable_value(&mut measure, Measure::Entries, "Count"));

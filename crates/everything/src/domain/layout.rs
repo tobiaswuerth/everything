@@ -15,7 +15,10 @@ pub(crate) const MAX_WIDTH: f32 = 4000.0;
 const DEFAULT_MAP_WIDTH: f32 = 360.0;
 pub(crate) const MIN_TILES: u16 = 10;
 pub(crate) const MIN_MAP_WIDTH: f32 = 160.0;
+pub(crate) const MAX_SCROLL_MAP_WIDTH: f32 = 400.0;
+pub(crate) const MIN_SCROLL_MAP_WIDTH: f32 = 60.0;
 pub(crate) const MIN_WIDTH: f32 = 40.0;
+const SCROLL_MAP_WIDTH: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Side {
@@ -41,14 +44,79 @@ pub(crate) struct Columns {
 // What the window keeps between runs: the table's columns and order, the map beside them, and
 // where the window was.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "LayoutFile")]
 pub(crate) struct Layout {
     columns: Columns,
-    // Whether the shown columns are kept as wide as the list, as the window or the map changes it.
-    fit_columns: bool,
+    list: ListLayout,
     map: MapLayout,
     sort: Sorting,
     window: Placement,
+}
+
+// The layout as its file reads, which is kept within bounds when read: 0.6.0 kept whether the
+// columns fit the list at the top, where the list's other choices are now.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct LayoutFile {
+    columns: Columns,
+    fit_columns: Option<bool>,
+    list: ListLayout,
+    map: MapLayout,
+    sort: Sorting,
+    window: Placement,
+}
+
+impl From<LayoutFile> for Layout {
+    fn from(file: LayoutFile) -> Self {
+        let LayoutFile { columns, fit_columns, mut list, map, sort, window } = file;
+        if let Some(fit) = fit_columns {
+            list.set_fit_columns(fit);
+        }
+        Self {
+            columns: columns.normalized(),
+            list: list.normalized(),
+            map: map.normalized(),
+            sort,
+            window: window.normalized(),
+        }
+    }
+}
+
+// The list's own choices: whether its shown columns are kept as wide as it, as the window or the
+// map changes it, and how wide the scroll map beside its scroll bar is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ListLayout {
+    fit_columns: bool,
+    scroll_map_width: f32,
+}
+
+impl Default for ListLayout {
+    fn default() -> Self {
+        Self { fit_columns: false, scroll_map_width: SCROLL_MAP_WIDTH }
+    }
+}
+
+impl ListLayout {
+    pub(crate) const fn fit_columns(self) -> bool {
+        self.fit_columns
+    }
+
+    const fn normalized(self) -> Self {
+        Self { scroll_map_width: scroll_map_width(self.scroll_map_width), ..self }
+    }
+
+    pub(crate) const fn scroll_map_width(self) -> f32 {
+        self.scroll_map_width
+    }
+
+    pub(crate) const fn set_fit_columns(&mut self, fit: bool) {
+        self.fit_columns = fit;
+    }
+
+    pub(crate) const fn set_scroll_map_width(&mut self, width: f32) {
+        self.scroll_map_width = scroll_map_width(width);
+    }
 }
 
 // The list's order: the column it is sorted by, and which way.
@@ -70,8 +138,12 @@ impl Layout {
         &mut self.columns
     }
 
-    pub(crate) const fn fit_columns(&self) -> bool {
-        self.fit_columns
+    pub(crate) const fn list(&self) -> &ListLayout {
+        &self.list
+    }
+
+    pub(crate) const fn list_mut(&mut self) -> &mut ListLayout {
+        &mut self.list
     }
 
     pub(crate) const fn map(&self) -> &MapLayout {
@@ -80,19 +152,6 @@ impl Layout {
 
     pub(crate) const fn map_mut(&mut self) -> &mut MapLayout {
         &mut self.map
-    }
-
-    pub(crate) fn normalized(self) -> Self {
-        Self {
-            columns: self.columns.normalized(),
-            map: self.map.normalized(),
-            window: self.window.normalized(),
-            ..self
-        }
-    }
-
-    pub(crate) const fn set_fit_columns(&mut self, fit: bool) {
-        self.fit_columns = fit;
     }
 
     pub(crate) const fn sort(&self) -> (Column, Direction) {
@@ -313,4 +372,13 @@ where
     let from = rest.next().map(|(from, _)| from);
     let to = rest.find(|&(_, entry)| entry.visible).map(|(to, _)| to);
     from.zip(to)
+}
+
+// A scroll map width within bounds, in whole points; one that is no number is as at first.
+const fn scroll_map_width(width: f32) -> f32 {
+    if width.is_nan() {
+        SCROLL_MAP_WIDTH
+    } else {
+        width.clamp(MIN_SCROLL_MAP_WIDTH, MAX_SCROLL_MAP_WIDTH).round()
+    }
 }
