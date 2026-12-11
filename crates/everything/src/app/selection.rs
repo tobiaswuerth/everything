@@ -5,6 +5,7 @@ use rayon::iter::{
 use crate::domain::bits::Bits;
 use crate::domain::index::EntryId;
 use crate::domain::merge::Renumbering;
+use crate::domain::snapshot::{Locator, Snapshot, named};
 
 #[cfg(test)]
 mod tests;
@@ -70,14 +71,28 @@ impl Selection {
         self.picked
     }
 
-    pub(crate) fn renumber(&mut self, renumbering: &Renumbering) {
-        let mut moved = Bits::default();
+    // Carries the selection to a fresh index by path: an entry still there stays selected.
+    pub(crate) fn relocate(&mut self, old: &Snapshot, new: &Snapshot) {
+        let mut locator = Locator::listing(new, named);
+        self.remap(|id| {
+            let path = old.path(id);
+            locator.locate(&path).filter(|&found| new.path(found) == path)
+        });
+    }
+
+    // Moves the selection to where each entry is now, dropping those that are gone.
+    fn remap(&mut self, mut moved: impl FnMut(EntryId) -> Option<EntryId>) {
+        let mut ids = Bits::default();
         let old =
             self.ids.ones().filter_map(|slot| u32::try_from(slot).ok()).map(EntryId::from_raw);
-        old.filter_map(|id| renumbering.get(id)).for_each(|id| moved.insert(id.slot()));
-        self.ids = moved;
-        self.anchor = self.anchor.and_then(|id| renumbering.get(id));
-        self.picked = self.picked.and_then(|id| renumbering.get(id));
+        old.filter_map(&mut moved).for_each(|id| ids.insert(id.slot()));
+        self.ids = ids;
+        self.anchor = self.anchor.and_then(&mut moved);
+        self.picked = self.picked.and_then(&mut moved);
+    }
+
+    pub(crate) fn renumber(&mut self, renumbering: &Renumbering) {
+        self.remap(|id| renumbering.get(id));
     }
 }
 

@@ -1,4 +1,5 @@
 use alloc::sync::Arc;
+use core::mem;
 
 use super::selection::Selection;
 use crate::domain::index::{EntryId, Index, NAMES_BUDGET};
@@ -58,11 +59,11 @@ impl Results {
     }
 
     pub(crate) fn replace(&mut self, snapshot: Arc<Snapshot>, change: Change<'_>) {
-        self.snapshot = snapshot;
+        let old = mem::replace(&mut self.snapshot, snapshot);
         self.generation = self.generation.saturating_add(1);
         match change {
             Change::Fresh => {
-                self.selection = Selection::default();
+                self.selection.relocate(&old, &self.snapshot);
                 self.fresh = self.generation;
             }
             Change::Live => {}

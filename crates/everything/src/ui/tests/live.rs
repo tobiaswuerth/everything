@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use eframe::egui::{Event, Modifiers, PointerButton, Pos2, Shape};
@@ -161,4 +162,40 @@ fn the_selection_stays_on_its_files_when_the_list_changes() {
         menu(&mut watched.harness, "song.mp3", "Copy name"),
         Some("Report.txt\r\nsong.mp3".to_owned())
     );
+}
+
+#[test]
+fn the_selection_stays_when_its_own_folder_changes() {
+    let dir = fixture();
+    let mut watched = Watched::new(dir.path());
+    watched.harness.get_by_label("song.mp3").click();
+    settle(&mut watched.harness);
+    watched.created(dir.path(), "music\\beside.txt");
+    watched.two_seconds();
+    assert!(visible(&watched.harness, "beside.txt"));
+    assert_eq!(selected(&mut watched.harness), ["song.mp3"], "after a file beside it came");
+    watched.created(dir.path(), "music\\song.mp3");
+    watched.two_seconds();
+    assert_eq!(selected(&mut watched.harness), ["song.mp3"], "after it was written");
+}
+
+#[test]
+fn the_selection_stays_on_its_files_after_a_full_scan() {
+    let dir = fixture();
+    let mut watched = Watched::new(dir.path());
+    watched.harness.get_by_label("song.mp3").click();
+    settle(&mut watched.harness);
+    watched.harness.get_by_label("Report.txt").click_modifiers(Modifiers::COMMAND);
+    settle(&mut watched.harness);
+    watched.harness.get_by_label("Live").click();
+    settle(&mut watched.harness);
+    watched.harness.get_by_label("Rescan now").click();
+    watched.two_seconds();
+    assert_eq!(selected(&mut watched.harness), ["Report.txt", "song.mp3"]);
+    fs::remove_file(dir.path().join("data").join("docs").join("Report.txt")).expect("deleted");
+    watched.harness.get_by_label("Live").click();
+    settle(&mut watched.harness);
+    watched.harness.get_by_label("Rescan now").click();
+    watched.two_seconds();
+    assert_eq!(selected(&mut watched.harness), ["song.mp3"], "the deleted file drops out");
 }
