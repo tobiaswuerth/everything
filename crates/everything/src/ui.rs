@@ -11,6 +11,7 @@ mod start;
 mod strip;
 mod table;
 mod theme;
+mod tile;
 
 use alloc::sync::Arc;
 use std::path::Path;

@@ -68,6 +68,11 @@ impl Placed {
 
     // How far the tile's shade lies from its region's hue: deeper tiles are paler, and each tile
     // differs from the one beside it.
+    // The tile of the folder this one lies in, as its place among the tiles planned.
+    pub(crate) const fn parent(self) -> Option<usize> {
+        self.parent
+    }
+
     pub(crate) const fn shade(self) -> u8 {
         self.shade
     }
