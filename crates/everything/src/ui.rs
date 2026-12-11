@@ -1,5 +1,6 @@
 mod dock;
 mod format;
+mod indexing;
 mod map;
 mod removal;
 mod scrubber;
@@ -12,8 +13,8 @@ use alloc::sync::Arc;
 use std::path::Path;
 
 use eframe::egui::{
-    Button, CentralPanel, Context, Event, Memory, Panel, Popup, Response, TextEdit, Ui,
-    ViewportCommand, Visuals,
+    CentralPanel, Context, Event, Memory, Panel, Popup, Response, TextEdit, Ui, ViewportCommand,
+    Visuals,
 };
 
 use crate::app::clock::Clock;
@@ -31,6 +32,7 @@ use crate::system::store::LayoutStore;
 use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
+use indexing::Indexing;
 use map::Map;
 use removal::Removing;
 use settings::Draft;
@@ -87,6 +89,7 @@ pub(crate) struct EverythingApp {
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
+    indexing: Indexing,
     layout: Layout,
     layout_store: LayoutStore,
     list_keys: bool,
@@ -124,6 +127,7 @@ impl EverythingApp {
             dock: Dock::new(platform.tray, start != Start::Hidden),
             draft: None,
             formatter,
+            indexing: Indexing::default(),
             saved_layout: layout.clone(),
             layout,
             layout_store,
@@ -181,10 +185,7 @@ impl EverythingApp {
             let settings = self.controller.settings();
             let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
-        let idle = self.controller.indexer().scanned().is_none();
-        if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
-            self.controller.rescan();
-        }
+        self.indexing.show(ui, &mut self.controller, self.clock.now());
         let mut map = self.layout.map().shown();
         if ui.toggle_value(&mut map, "Size map").changed() {
             self.layout.map_mut().change(MapChange::Shown(map));
