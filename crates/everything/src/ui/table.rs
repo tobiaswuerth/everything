@@ -13,9 +13,10 @@ use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
 
+use crate::domain::columns::{Columns, MIN_WIDTH, Side};
 use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
-use crate::domain::layout::{Columns, Layout, MIN_WIDTH, Side};
+use crate::domain::layout::Layout;
 use crate::domain::order::{Column, Direction};
 use crate::domain::pixels::{points, whole};
 use crate::domain::snapshot::{self, Snapshot};

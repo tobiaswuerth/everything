@@ -11,8 +11,9 @@ use serde::Serialize;
 use serde::ser::{Error as _, Serializer};
 
 use super::{LayoutStore, SettingsStore, StoreError, TomlFile};
+use crate::domain::columns::Side;
 use crate::domain::footprint::Measure;
-use crate::domain::layout::{Layout, MapChange, Side};
+use crate::domain::layout::{Layout, MapChange};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};

@@ -1,8 +1,9 @@
 use core::time::Duration;
 
 use super::super::{LayoutStore, SettingsStore};
+use crate::domain::columns::Side;
 use crate::domain::footprint::Measure;
-use crate::domain::layout::{Layout, MapChange, Side};
+use crate::domain::layout::{Layout, MapChange};
 use crate::domain::order::{Column, Direction};
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::test_support::{tree, write_file};

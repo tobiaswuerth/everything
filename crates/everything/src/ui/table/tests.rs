@@ -1,5 +1,5 @@
 use super::signature;
-use crate::domain::layout::Columns;
+use crate::domain::columns::Columns;
 use crate::domain::order::Column;
 
 fn named(layout: &Columns) -> String {

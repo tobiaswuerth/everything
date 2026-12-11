@@ -1,5 +1,6 @@
 pub(crate) mod bits;
 pub(crate) mod changes;
+pub(crate) mod columns;
 pub(crate) mod delta;
 pub(crate) mod filter;
 pub(crate) mod fit;
