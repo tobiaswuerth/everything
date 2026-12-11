@@ -56,3 +56,14 @@ fn a_window_too_narrow_for_the_size_map_keeps_it_until_there_is_room() {
     settle(&mut harness);
     assert!(harness.query_by_label("Count").is_some(), "shown once there is room");
 }
+
+#[test]
+fn a_window_just_wide_enough_shows_the_size_map_at_its_least() {
+    // 398 points: the list's room, the strip at its least and the map's least width, 160 points.
+    let (mut harness, _dir) = opened_at(&letters(), |_| {}, vec2(398.0, 600.0));
+    harness.get_by_label("Size map").click();
+    settle(&mut harness);
+    let map = harness.query_by_label("Count").map(|node| node.rect());
+    let bar = scroll_bar(&harness);
+    assert!(map.is_some_and(|count| bar.right() <= count.left()), "{map:?} beside {bar:?}");
+}
