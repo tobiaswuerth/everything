@@ -14,6 +14,8 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObject};
 
+use super::console::wide;
+
 #[cfg(test)]
 mod tests;
 
@@ -50,11 +52,11 @@ impl Event {
     }
 
     fn made(name: &str, attributes: Option<&SECURITY_ATTRIBUTES>) -> io::Result<(Self, bool)> {
-        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let text = wide(name);
         let security = attributes.map_or(ptr::null(), ptr::from_ref);
         // SAFETY: security is null or points to attributes that outlive the call, and the name is
         // NUL-terminated and outlives it too.
-        let handle = unsafe { CreateEventW(security, 0, 0, wide.as_ptr()) };
+        let handle = unsafe { CreateEventW(security, 0, 0, text.as_ptr()) };
         let outcome = io::Error::last_os_error();
         if handle.is_null() {
             return Err(outcome);
