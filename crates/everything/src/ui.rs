@@ -279,11 +279,11 @@ impl eframe::App for EverythingApp {
                 .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
-        let results = self.controller.results_mut();
+        let mapped = self.controller.settings().scroll_map();
         let layout = self.saved.current_mut();
-        let shown = (self.query.as_str(), self.clock.now());
-        let reveal = self.map.show(ui, layout.map_mut(), results, shown);
-        let place = strip::reserve(ui, self.controller.settings().scroll_map(), layout.list_mut());
+        let shown = (self.query.as_str(), self.clock.now(), strip::room_for_map(ui, mapped));
+        let reveal = self.map.show(ui, layout.map_mut(), self.controller.results_mut(), shown);
+        let place = strip::reserve(ui, mapped, layout.list_mut());
         let (sort, action, body) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {

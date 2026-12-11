@@ -313,12 +313,29 @@ fn stands_out(one: Color32, other: Color32) -> bool {
 #[test]
 fn the_handle_stands_out_from_its_track_in_both_themes() {
     let (mut harness, _dir) = opened(&letters(), |_| {});
-    for theme in [Theme::Light, Theme::Dark] {
-        harness.ctx.set_theme(theme);
-        settle(&mut harness);
-        let (track, handle) = track_and_handle(&harness);
-        assert!(stands_out(track, handle), "{theme:?}: {track:?} and {handle:?}");
-    }
+    let (light_track, light_handle) = track_and_handle(&harness);
+    assert!(stands_out(light_track, light_handle), "light: {light_track:?} and {light_handle:?}");
+    harness.get_by_label("Settings").click();
+    settle(&mut harness);
+    harness.get_by_label("Dark").click();
+    settle(&mut harness);
+    harness.get_by_label("Save").click();
+    settle(&mut harness);
+    assert_eq!(harness.ctx.theme(), Theme::Dark);
+    let (track, handle) = track_and_handle(&harness);
+    assert_ne!(track, light_track, "painted dark");
+    assert!(stands_out(track, handle), "dark: {track:?} and {handle:?}");
+}
+
+#[test]
+fn the_handle_darkens_under_the_pointer() {
+    let (mut harness, _dir) = opened(&letters(), |_| {});
+    let (track, rest) = track_and_handle(&harness);
+    let middle = handle(&harness).center();
+    pointer(&mut harness, middle, None);
+    let (_, hovered) = track_and_handle(&harness);
+    assert_ne!(hovered, rest, "the handle answers the pointer");
+    assert!(stands_out(track, hovered), "{track:?} and {hovered:?}");
 }
 
 // Shows a hidden column through a header's menu, then sorts the list by it.

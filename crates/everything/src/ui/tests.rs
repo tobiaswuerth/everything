@@ -11,6 +11,7 @@ mod screenshot;
 mod scroll;
 mod scroll_map;
 mod settings;
+mod strip;
 mod table;
 mod tray;
 mod window;

@@ -30,6 +30,8 @@ const HANDLE_ROUND: u8 = 4;
 const GAP: i8 = 4;
 // Where the labels start in the map: past the longest tick and a little space.
 const LABELS_FROM: f32 = 12.0;
+// The room the list keeps however narrow the window: the size map and the strip yield first.
+const LIST_ROOM: f32 = 160.0;
 // How far a drag must move the list before the bar asks for it: less is already where it is.
 const MOVED: f32 = 0.5;
 const LABEL_HEIGHT: u32 = 16;
@@ -95,7 +97,8 @@ pub(super) fn reserve(ui: &mut Ui, mapped: bool, list: &mut ListLayout) -> Rect 
     let sized = if mapped {
         let bounds = MIN_SCROLL_MAP_WIDTH..=MAX_SCROLL_MAP_WIDTH;
         let width = remap(list.scroll_map_width(), bounds, STRIP_MIN..=STRIP_MAX);
-        panel.resizable(true).default_size(width).size_range(STRIP_MIN..=STRIP_MAX)
+        let most = Rangef::new(LIST_ROOM, ui.available_width()).span().clamp(STRIP_MIN, STRIP_MAX);
+        panel.resizable(true).default_size(width).size_range(STRIP_MIN..=most)
     } else {
         panel.resizable(false).exact_size(BAR_STRIP)
     };
@@ -111,6 +114,13 @@ pub(super) fn reserve(ui: &mut Ui, mapped: bool, list: &mut ListLayout) -> Rect 
         list.set_scroll_map_width(Rangef::new(BAR_WIDTH, place.width()).span());
     }
     place
+}
+
+// How wide the size map may be: what is left beside the strip at its least and the list's room.
+pub(super) fn room_for_map(ui: &Ui, mapped: bool) -> f32 {
+    let least = if mapped { STRIP_MIN } else { BAR_STRIP };
+    let beside = Rangef::new(least, ui.available_width()).span();
+    Rangef::new(LIST_ROOM, beside).span().max(0.0)
 }
 
 // Draws the strip in its place along the list's body; what it asks the list to do next.
