@@ -15,6 +15,7 @@ use crate::domain::footprint::{Footprint, Measure, landing};
 use crate::domain::index::EntryId;
 use crate::domain::layout::{MAX_TILES, MIN_MAP_WIDTH, MIN_TILES, MapChange, MapLayout};
 use crate::domain::pixels::whole;
+use crate::domain::search;
 use crate::domain::snapshot::{Locator, Snapshot, named};
 use crate::domain::treemap::{Item, Placed, Tile, View, plan};
 
@@ -34,6 +35,8 @@ const STEP: f64 = 1.0;
 // folder holds; each by path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Asked {
+    // Lists only what lies in the folder of the path.
+    Filter(String),
     Inside(String),
     List(String),
 }
@@ -69,7 +72,9 @@ impl Map {
             if response.clicked() {
                 asked = target.clone().map(Asked::List);
             }
-            let menu = Popup::context_menu(&response).show(|menu| tile_menu(menu, tile, target));
+            let folder = folder(snapshot, tile.item());
+            let menu =
+                Popup::context_menu(&response).show(|menu| tile_menu(menu, tile, (target, folder)));
             asked = asked.or_else(|| menu?.inner);
         }
         lineage(ui, &tiles, pointed, rect);
@@ -111,7 +116,7 @@ impl Map {
         layout: &mut MapLayout,
         results: &Results,
         (query, now, room): (&str, Duration, f32),
-    ) -> Option<String> {
+    ) -> Option<Asked> {
         let listing = self.listing(ui, results, query, now);
         let problem = self.measurer.measure(listing, results.snapshot(), results.rows()).err();
         // A footprint of another search no longer fits the list: the map waits for its own.
@@ -141,7 +146,7 @@ impl Map {
                 let _added: bool = self.drilled.insert(path);
                 None
             }
-            Asked::List(path) => Some(path),
+            other @ (Asked::Filter(_) | Asked::List(_)) => Some(other),
         }
     }
 
@@ -152,14 +157,21 @@ impl Map {
         ui: &mut Ui,
         layout: &mut MapLayout,
         results: &mut Results,
-        shown: (&str, Duration, f32),
+        (query, now, room): (&mut String, Duration, f32),
     ) -> Option<usize> {
         // Where the list and the strip leave too little room, the map waits until there is some.
-        if !layout.shown() || shown.2 < MIN_MAP_WIDTH {
+        if !layout.shown() || room < MIN_MAP_WIDTH {
             return None;
         }
-        let path = self.panel(ui, layout, results, shown)?;
-        reveal(results, &path)
+        match self.panel(ui, layout, results, (query.as_str(), now, room))? {
+            Asked::List(path) => reveal(results, &path),
+            Asked::Filter(folder) => {
+                *query = search::inside(&folder);
+                results.set_query(query);
+                None
+            }
+            Asked::Inside(_) => None,
+        }
     }
 }
 
@@ -231,6 +243,16 @@ fn reveal(results: &mut Results, path: &str) -> Option<usize> {
     Some(row)
 }
 
+// The folder a tile's Filter lists: the folder of the tile, or the one a file lies in.
+fn folder(snapshot: &Snapshot, item: Item) -> Option<String> {
+    let id = match item {
+        Item::Entry(id) if !snapshot.meta(id).is_dir() => snapshot.parent(id)?,
+        Item::Entry(id) | Item::Rest(Some(id)) => id,
+        Item::Rest(None) => return None,
+    };
+    Some(snapshot.path(id))
+}
+
 fn target(snapshot: &Snapshot, item: Item) -> Option<String> {
     match item {
         Item::Entry(id) | Item::Rest(Some(id)) => Some(snapshot.path(id)),
@@ -240,9 +262,17 @@ fn target(snapshot: &Snapshot, item: Item) -> Option<String> {
 
 // What a tile's menu offers: to show what its folder holds inside it, where it has room and holds
 // listed entries, and to show its entry in the list.
-fn tile_menu(ui: &mut Ui, tile: Placed, target: Option<String>) -> Option<Asked> {
+fn tile_menu(
+    ui: &mut Ui,
+    tile: Placed,
+    (target, folder): (Option<String>, Option<String>),
+) -> Option<Asked> {
     let inside = target.clone().filter(|_| tile.openable()).map(Asked::Inside);
-    let choices = [("Show inside", inside), ("Show in list", target.map(Asked::List))];
+    let choices = [
+        ("Show inside", inside),
+        ("Show in list", target.map(Asked::List)),
+        ("Filter", folder.map(Asked::Filter)),
+    ];
     let mut chosen = None;
     for (text, asked) in choices {
         if ui.add_enabled(asked.is_some(), Button::new(text)).clicked() {

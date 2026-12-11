@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use proptest::prelude::*;
 
-use super::{Query, added_levels};
+use super::{Query, added_levels, within};
 use crate::domain::index::{EntryId, Index, IndexBuilder, Meta, NAMES_BUDGET, fold};
 use crate::domain::merge::{Fresh, Kind, Relisted, updated};
 use crate::domain::order::{Catalog, Column, Direction};
@@ -191,4 +191,33 @@ proptest! {
             prop_assert_eq!(sorted(&snapshot, &matches, column, direction).to_vec(), expected);
         }
     }
+}
+
+#[test]
+fn a_quoted_term_keeps_its_spaces() {
+    assert_eq!(found(&sample(), "\"report 2024\""), ["C:\\Docs\\Report 2024.pdf"]);
+    assert_eq!(found(&sample(), "report 2024").len(), 1, "two terms that both match");
+    assert_eq!(found(&sample(), "\"t 2\" pdf"), ["C:\\Docs\\Report 2024.pdf"]);
+    assert_eq!(found(&sample(), "\"rt 20"), ["C:\\Docs\\Report 2024.pdf"], "open to the end");
+    assert_eq!(found(&sample(), "\"\" song").len(), 1, "an empty quote adds nothing");
+}
+
+#[test]
+fn the_filter_of_an_entry_lists_what_lies_in_its_folder() {
+    let index = index_of(&[
+        ("C:", Meta::dir(0)),
+        ("C:\\My Docs", Meta::dir(0)),
+        ("C:\\My Docs\\a.txt", Meta::file(1, 0)),
+        ("C:\\My Docs\\Inner", Meta::dir(0)),
+        ("C:\\My Docs\\Inner\\b.txt", Meta::file(1, 0)),
+        ("C:\\My Docsier", Meta::dir(0)),
+        ("C:\\My Docsier\\c.txt", Meta::file(1, 0)),
+    ]);
+    let snapshot = snapshot_of(index.clone());
+    let folder = within(&snapshot, EntryId::from_raw(1));
+    assert_eq!(folder, "\"C:\\My Docs\\\"");
+    let inside = ["C:\\My Docs\\Inner", "C:\\My Docs\\Inner\\b.txt", "C:\\My Docs\\a.txt"];
+    assert_eq!(found(&index, &folder), inside);
+    assert_eq!(within(&snapshot, EntryId::from_raw(2)), folder, "a file: the folder it lies in");
+    assert_eq!(within(&snapshot, EntryId::from_raw(0)), "C:\\", "no quotes without a space");
 }

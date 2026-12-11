@@ -93,8 +93,8 @@ impl Query {
     pub(crate) fn parse(text: &str) -> Self {
         let mut name_terms = Vec::new();
         let mut path_terms = Vec::new();
-        for term in text.split_whitespace() {
-            let folded = fold(term).replace('/', "\\");
+        for term in terms(text) {
+            let folded = fold(&term).replace('/', "\\");
             if folded.contains(SEPARATOR) {
                 path_terms.push(PathTerm::new(folded.as_bytes()));
             } else {
@@ -167,4 +167,36 @@ fn scan_names(names: &Names, term: &Finder<'_>) -> Vec<EntryId> {
         .map(|first| (first, first.saturating_add(size).min(count)))
         .collect();
     bounds.par_iter().flat_map_iter(|&(first, last)| hits_in(names, term, first, last)).collect()
+}
+
+// A path as one term of a search, or one argument of a command: in double quotes when it holds a
+// space.
+pub(crate) fn quoted(path: String) -> String {
+    if path.contains(' ') { format!("\"{path}\"") } else { path }
+}
+
+// The terms of a search: the words between spaces, and anything between double quotes as one,
+// spaces and all; a quote left open runs to the end.
+fn terms(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (position, part) in text.split('"').enumerate() {
+        if position.is_multiple_of(2) {
+            found.extend(part.split_whitespace().map(str::to_owned));
+        } else {
+            found.extend(Some(part).filter(|quoted| !quoted.is_empty()).map(str::to_owned));
+        }
+    }
+    found
+}
+
+// The search that lists what lies in the folder an entry is, or for a file the folder it lies
+// in: the folder's path and a separator, one term.
+pub(crate) fn within(snapshot: &Snapshot, id: EntryId) -> String {
+    let folder = if snapshot.meta(id).is_dir() { Some(id) } else { snapshot.parent(id) };
+    inside(&folder.map_or_else(String::new, |held| snapshot.path(held)))
+}
+
+// The search that lists what lies in the folder of the path given: the path and a separator.
+pub(crate) fn inside(folder: &str) -> String {
+    quoted(format!("{folder}{SEPARATOR}"))
 }

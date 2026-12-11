@@ -37,6 +37,8 @@ type Shown = (Column, f32);
 pub(super) enum RowAction {
     CopyNames,
     CopyPaths,
+    // Lists only what lies in the folder the entry is, or lies in.
+    Filter(EntryId),
     Open(EntryId),
     // A row was clicked: the list takes the keys, so Delete acts on the selected rows.
     Picked,
@@ -248,6 +250,7 @@ fn row_menu(ui: &mut Ui, id: EntryId, action: &mut Option<RowAction>) {
         ("Open in Explorer", RowAction::Reveal(id)),
         ("Copy name", RowAction::CopyNames),
         ("Copy full path", RowAction::CopyPaths),
+        ("Filter", RowAction::Filter(id)),
     ];
     for (label, choice) in choices {
         if ui.button(label).clicked() {

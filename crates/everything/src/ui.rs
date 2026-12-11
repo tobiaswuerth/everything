@@ -30,6 +30,7 @@ use crate::app::removal::Removals;
 use crate::domain::index::EntryId;
 use crate::domain::layout::MapChange;
 use crate::domain::order;
+use crate::domain::search;
 use crate::domain::snapshot::Snapshot;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
@@ -145,6 +146,10 @@ impl EverythingApp {
     }
 
     fn perform(&mut self, context: &Context, action: RowAction) {
+        if let RowAction::Filter(id) = action {
+            filter_to(&mut self.controller, &mut self.query, id);
+            return;
+        }
         let (snapshot, rows, selection) = self.controller.results_mut().view();
         let lines = |part: fn(&Snapshot, EntryId) -> String| {
             let selected = selection.ordered(rows);
@@ -156,7 +161,7 @@ impl EverythingApp {
                 None
             }
             RowAction::CopyPaths => {
-                context.copy_text(lines(|entries, id| format::quoted(entries.path(id))));
+                context.copy_text(lines(|entries, id| search::quoted(entries.path(id))));
                 None
             }
             RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
@@ -166,6 +171,7 @@ impl EverythingApp {
                 None
             }
             RowAction::Reveal(id) => Some(self.desktop.reveal(Path::new(&snapshot.path(id)))),
+            RowAction::Filter(_) => None,
         };
         if let Some(outcome) = started {
             let problem = outcome.err().map(|error| format!("could not start Explorer: {error}"));
@@ -280,7 +286,7 @@ impl eframe::App for EverythingApp {
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         let mapped = self.controller.settings().scroll_map();
         let layout = self.saved.current_mut();
-        let shown = (self.query.as_str(), self.clock.now(), strip::room_for_map(ui, mapped));
+        let shown = (&mut self.query, self.clock.now(), strip::room_for_map(ui, mapped));
         let reveal = self.map.show(ui, layout.map_mut(), self.controller.results_mut(), shown);
         let place = strip::reserve(ui, mapped, layout.list_mut());
         let (sort, action, body) = CentralPanel::default()
@@ -340,6 +346,12 @@ fn clipped(text: &str) -> String {
         shown.push('\u{2026}');
     }
     shown
+}
+
+// Searches for what lies in the folder the entry is, or lies in, as if it had been typed.
+fn filter_to(controller: &mut Controller, query: &mut String, id: EntryId) {
+    *query = search::within(controller.results().snapshot(), id);
+    controller.results_mut().set_query(query);
 }
 
 // The search box has the keys unless the list, a dialog or another field has them, and typing

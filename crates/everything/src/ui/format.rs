@@ -123,12 +123,6 @@ pub(crate) fn bytes(bytes: u64) -> String {
         .map_or_else(String::new, |(shown, factor, unit)| render(shown, factor, unit))
 }
 
-// A full path as it is copied: in double quotes when it holds a space, so that a shell or a
-// file dialog it is pasted into takes it as one path.
-pub(crate) fn quoted(path: String) -> String {
-    if path.contains(' ') { format!("\"{path}\"") } else { path }
-}
-
 // The round size at or below an entry's, as the scroll map marks it: Folders for a folder, which
 // has none, and only powers of ten when coarse.
 pub(crate) fn round_size(meta: Meta, coarse: bool) -> String {

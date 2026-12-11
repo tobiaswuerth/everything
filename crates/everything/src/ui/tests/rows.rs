@@ -11,7 +11,9 @@ use egui_kittest::kittest::Queryable as _;
 
 use super::{
     EverythingApp, FRAME, app_with, fixture, inline, measurer, platform, prepare, removals, settle,
+    visible,
 };
+use crate::domain::search;
 use crate::system::desktop::Desktop;
 use crate::test_support::{FakeClock, FakeSummons, RecordingDesktop, write_file};
 use crate::ui::{Platform, Start};
@@ -170,4 +172,15 @@ fn a_shell_that_cannot_start_is_reported_until_it_starts_again() {
     failing.set(false);
     drop(menu(&mut harness, "song.mp3", "Open in Explorer"));
     assert!(harness.query_by_label_contains(problem).is_none());
+}
+
+#[test]
+fn filter_in_a_rows_menu_lists_only_what_lies_in_its_folder() {
+    let dir = fixture();
+    let mut harness = open_recording(dir.path(), &RecordingDesktop::default());
+    drop(menu(&mut harness, "song.mp3", "Filter"));
+    settle(&mut harness);
+    let searched = harness.get_by_role(Role::TextInput).value().unwrap_or_default();
+    assert_eq!(searched, search::quoted(format!("{}\\", data(dir.path(), "music"))));
+    assert!(visible(&harness, "song.mp3") && !visible(&harness, "Report.txt"));
 }

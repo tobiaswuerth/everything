@@ -9,6 +9,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use super::{EverythingApp, layouts, open, prepare, settle, type_into_search, visible};
 use crate::domain::footprint::Measure;
 use crate::domain::layout::{Layout, MapChange};
+use crate::domain::search;
 
 pub(super) const MEASURING: &str = "Measuring\u{2026}";
 const NO_SPACE: &str = "The listed entries take up no space; Count shows how many there are.";
@@ -258,4 +259,15 @@ fn entries_that_take_up_no_space_are_told_and_counted_instead() {
     click(&mut harness, "Count");
     assert!(harness.query_by_label(NO_SPACE).is_none());
     assert!(tile(&harness, "a, 2 entries"));
+}
+
+#[test]
+fn filter_in_a_tiles_menu_lists_only_what_lies_in_its_folder() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |_| {});
+    menu_item(&mut harness, "inner, 10.0 KB", "Filter");
+    let inner = dir.path().join("data").join("big").join("inner");
+    let searched = harness.get_by_role(Role::TextInput).value().unwrap_or_default();
+    assert_eq!(searched, search::quoted(format!("{}\\", inner.display())));
+    assert!(visible(&harness, "c.bin") && !visible(&harness, "a.bin"));
 }
