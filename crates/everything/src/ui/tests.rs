@@ -158,7 +158,8 @@ fn startup_commands(start: Start) -> Vec<ViewportCommand> {
     commands
 }
 
-// Hovers a node until egui shows its tooltip, half a second later: 36 frames at 60 a second.
+// Hovers a node until egui shows its tooltip, half a second later: 36 frames last that long even at
+// 60 a second, the shortest step a test window takes.
 fn hover_for_tip(harness: &mut Harness<'_, EverythingApp>, node: &str) {
     harness.get_by_label(node).hover();
     harness.run_steps(36);
