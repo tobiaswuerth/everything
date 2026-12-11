@@ -1,5 +1,6 @@
 mod dock;
 mod format;
+mod indexing;
 mod map;
 mod removal;
 mod saved;
@@ -32,6 +33,7 @@ use crate::system::instance::Summons;
 use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
+use indexing::Indexing;
 use map::Map;
 use removal::Removing;
 pub(crate) use saved::Layouts;
@@ -90,6 +92,7 @@ pub(crate) struct EverythingApp {
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
+    indexing: Indexing,
     list_keys: bool,
     map: Map,
     notes: Notes<Concern>,
@@ -124,6 +127,7 @@ impl EverythingApp {
             dock: Dock::new(platform.tray, start != Start::Hidden),
             draft: None,
             formatter,
+            indexing: Indexing::default(),
             saved,
             list_keys: false,
             map: Map::new(platform.measurer),
@@ -170,13 +174,10 @@ impl EverythingApp {
             let settings = self.controller.settings();
             let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
-        let idle = self.controller.indexer().scanned().is_none();
-        if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
-            self.controller.rescan();
-        }
-        let mut map = self.saved.current().map().shown();
-        if ui.toggle_value(&mut map, "Size map").changed() {
-            self.saved.current_mut().map_mut().change(MapChange::Shown(map));
+        self.indexing.show(ui, &mut self.controller, self.clock.now());
+        let map = self.saved.current().map().shown();
+        if ui.add(Button::selectable(map, "Size map").frame_when_inactive(true)).clicked() {
+            self.saved.current_mut().map_mut().change(MapChange::Shown(!map));
         }
         let dialog = self.draft.is_some() || self.removing.asking();
         let (response, list_keys) = search_field(ui, &mut self.query, self.list_keys, dialog);
