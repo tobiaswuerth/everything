@@ -23,6 +23,8 @@ jobs:
         run: cargo deny --locked check advisories
       - name: Gate
         run: cargo xtask gate
+      - uses: ./.github/actions/slowest-tests
+        if: always()
       - name: Property tests with a fresh seed
         run: cargo xtask properties
       - name: Package
