@@ -116,6 +116,14 @@ fn a_window_closed_while_it_still_moves_keeps_its_last_place() {
 }
 
 #[test]
+fn closing_a_window_with_nothing_changed_writes_nothing() {
+    let dir = fixture();
+    let mut shown = Shown::new(dir.path());
+    eframe::App::on_exit(shown.harness.state_mut());
+    assert!(!dir.path().join("appdata").join("layout.toml").exists());
+}
+
+#[test]
 fn a_window_hidden_in_the_tray_keeps_the_place_it_had_shown() {
     let dir = fixture();
     let mut shown = Shown::docked(dir.path(), Some(FakeTray::default()));
