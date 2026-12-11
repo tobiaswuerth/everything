@@ -155,7 +155,7 @@ impl EverythingApp {
                 None
             }
             RowAction::CopyPaths => {
-                context.copy_text(lines(Snapshot::path));
+                context.copy_text(lines(|entries, id| format::quoted(entries.path(id))));
                 None
             }
             RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
