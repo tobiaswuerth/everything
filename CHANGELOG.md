@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- Date Created and Type columns, hidden until ticked in a header's menu; sorted by type, folders come first, then files without an extension, then by extension ([#41](https://github.com/tobiaswuerth/everything/issues/41)).
+- The header menu fits the shown columns to the list's width once (Fit columns now) or keeps them fitted as the window, the size map or a dragged column changes the room (Fit columns to window) ([#41](https://github.com/tobiaswuerth/everything/issues/41)).
+- The window opens where and as large as it was left, maximized if it was, and the list keeps its sort order between sessions; a window left on a monitor that is gone comes back on screen ([#42](https://github.com/tobiaswuerth/everything/issues/42)).
+- With live updates on, the top bar says Live, with a dot that rings for a moment on each change, and offers Rescan now on a click; Indexing… shows while a scan runs ([#44](https://github.com/tobiaswuerth/everything/issues/44)).
+- The size map's tiles have a menu: Show inside shows a folder's contents on tiles of their own, Show in list selects the entry; Reload shows the map as at first, and the tile under the pointer is outlined ([#45](https://github.com/tobiaswuerth/everything/issues/45)).
+- A scroll map beside the list's scroll bar always marks where the values of the sorted column begin: first letters, the top folders and those within them, round sizes in steps of 1, 2 and 5, years, months and days (No date where none is known), or types. Hovering stretches it around the pointer like a fisheye lens, a band shows the rows in view, a click on a mark scrolls there, and Settings can turn it off ([#40](https://github.com/tobiaswuerth/everything/issues/40)).
+
+### Changed
+
+- The list's scroll bar sits in a strip of its own between the list and the size map, so wide columns or the map no longer hide it, and its handle stands out in both themes ([#40](https://github.com/tobiaswuerth/everything/issues/40)).
+- The size map's detail is set by its number of tiles alone: each further tile shows the largest folder inside, whatever its depth, so tiles come out of similar size; Levels and the + and − buttons are gone. Up to eight regions of similar area take a colour of their own. Layout files of 0.5.0 load with their boxes as tiles ([#45](https://github.com/tobiaswuerth/everything/issues/45)).
+- The Size map button keeps its outline while the map is closed ([#43](https://github.com/tobiaswuerth/everything/issues/43)).
+- The window is drawn through Direct3D 12, or Windows' own software renderer where no graphics card serves it.
+- The Path column starts 50 points narrower, so the default columns fit beside the strip.
+- The index file keeps each entry's creation time (format version 2); an index of 0.5.0 still loads, with Date Created empty until the next scan.
+
+### Fixed
+
+- A click on a file's tile in the size map selects the file, not the folder that holds it ([#45](https://github.com/tobiaswuerth/everything/issues/45)).
+- The size map no longer says Measuring… and redraws every 50 ms for as long as files change: live changes update it at most every three seconds without clearing it ([#45](https://github.com/tobiaswuerth/everything/issues/45)).
+- A folder to index written with forward slashes or `..` is scanned as Windows spells it ([#36](https://github.com/tobiaswuerth/everything/issues/36)).
+
 ## [0.5.0] - 2026-12-11
 
 ### Added
@@ -114,6 +140,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.6.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.0
 [0.5.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.5.0
 [0.4.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.4.0
 [0.3.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.3.0
