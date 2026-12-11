@@ -30,6 +30,8 @@ pub(super) enum RowAction {
     CopyNames,
     CopyPaths,
     Open(EntryId),
+    // A row was clicked: the list takes the keys, so Delete acts on the selected rows.
+    Picked,
     Reveal(EntryId),
 }
 
@@ -98,7 +100,10 @@ fn row_cells(
     let opened = response.double_clicked() && selection.picked() == Some(id);
     match (opened, response.clicked()) {
         (true, _) => *action = Some(RowAction::Open(id)),
-        (false, true) => selection.click(id, pick(&response), context.rows),
+        (false, true) => {
+            selection.click(id, pick(&response), context.rows);
+            *action = Some(RowAction::Picked);
+        }
         (false, false) => {}
     }
     if response.secondary_clicked() {

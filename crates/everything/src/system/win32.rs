@@ -3,6 +3,7 @@
 #![expect(unsafe_code, reason = "calls the Windows API behind safe functions")]
 
 mod console;
+mod delete;
 #[cfg(test)]
 mod dialog;
 mod drives;
@@ -18,6 +19,7 @@ mod path;
 mod question;
 
 pub(crate) use console::{Console, Stream};
+pub(crate) use delete::delete;
 #[cfg(test)]
 pub(crate) use dialog::{Press, press};
 pub(crate) use drives::fixed_drives;

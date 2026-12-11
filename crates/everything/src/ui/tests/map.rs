@@ -8,8 +8,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::{
-    EverythingApp, FRAME, Platform, Start, app_with, inline, layouts, open, prepare, settle,
-    type_into_search, visible,
+    EverythingApp, FRAME, Platform, Start, app_with, inline, layouts, open, prepare, removals,
+    settle, type_into_search, visible,
 };
 use crate::app::measure::Measurer;
 use crate::domain::footprint::Measure;
@@ -94,6 +94,7 @@ fn held_map(dir: &Path, clock: &FakeClock, held: &HeldSpawner) -> Harness<'stati
         clock: Arc::new(clock.clone()),
         desktop: Box::new(RecordingDesktop::default()),
         measurer: Measurer::new(Box::new(held.clone())),
+        removals: removals(),
         summons: Box::new(FakeSummons::default()),
         tray: None::<Box<dyn Tray>>,
     };

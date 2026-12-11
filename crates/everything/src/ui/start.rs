@@ -12,12 +12,14 @@ use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::ThreadSpawner;
 use crate::app::measure::Measurer;
+use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::Theme;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::Explorer;
 use crate::system::fonts;
 use crate::system::instance::{Instance, Listener};
+use crate::system::remove::ShellRemover;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::{SystemTray, Tray};
 use crate::system::wake::Wake;
@@ -48,6 +50,7 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
                 clock: Arc::clone(&clock),
                 desktop: Box::new(Explorer::new()),
                 measurer: Measurer::new(Box::new(spawner.clone())),
+                removals: Removals::new(Arc::new(ShellRemover), Box::new(spawner.clone())),
                 summons: Box::new(summons),
                 tray: tray.ok().map(boxed),
             };

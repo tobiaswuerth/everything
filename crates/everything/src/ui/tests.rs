@@ -3,6 +3,7 @@ mod live;
 mod look;
 mod map;
 mod map_look;
+mod remove;
 mod rescan;
 mod rows;
 mod screenshot;
@@ -25,6 +26,7 @@ use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
 use crate::app::measure::Measurer;
+use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
@@ -32,7 +34,7 @@ use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::test_support::{
     FakeClock, FakeSummons, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
-    tree,
+    RecordingRemover, tree,
 };
 use crate::ui::Start;
 use crate::ui::format::Formatter;
@@ -87,11 +89,16 @@ fn measurer() -> Measurer {
     Measurer::new(Box::new(InlineSpawner))
 }
 
+fn removals() -> Removals {
+    Removals::new(Arc::new(RecordingRemover::default()), Box::new(InlineSpawner))
+}
+
 fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock) -> Platform {
     Platform {
         clock: Arc::new(clock.clone()),
         desktop: Box::new(desktop),
         measurer: measurer(),
+        removals: removals(),
         summons: Box::new(FakeSummons::default()),
         tray: tray.map(|fake| -> Box<dyn Tray> { Box::new(fake) }),
     }

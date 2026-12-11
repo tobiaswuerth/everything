@@ -1,14 +1,18 @@
 use alloc::collections::VecDeque;
 use alloc::rc::Rc;
+use alloc::sync::Arc;
 use core::cell::{Cell, RefCell};
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::{fmt, mem};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use crate::app::jobs::{Job, Spawner};
 use crate::domain::changes::Changes;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
+use crate::system::remove::{Removal, Remover};
 use crate::system::tray::{Tray, TrayCommand};
 use crate::system::watch::{Feed, Watcher, Watching};
 
@@ -197,5 +201,38 @@ impl Watcher for FakeWatcher {
         self.watched.borrow_mut().push(roots.to_vec());
         let watching = || Watching::new(Box::new(self.feed.clone()), self.problems.clone());
         self.refused.clone().map_or_else(|| Ok(watching()), Err)
+    }
+}
+
+// Records what it was asked to delete and deletes nothing.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RecordingRemover {
+    calls: Arc<Mutex<Vec<String>>>,
+    failing: Arc<AtomicBool>,
+}
+
+impl RecordingRemover {
+    pub(crate) fn calls(&self) -> Vec<String> {
+        self.calls.lock().expect("no test panicked holding it").clone()
+    }
+
+    pub(crate) fn failing() -> Self {
+        Self { failing: Arc::new(AtomicBool::new(true)), ..Self::default() }
+    }
+
+    pub(crate) fn heal(&self) {
+        self.failing.store(false, Ordering::Relaxed);
+    }
+}
+
+impl Remover for RecordingRemover {
+    fn remove(&self, paths: &[PathBuf], how: Removal) -> io::Result<()> {
+        let asked = paths.iter().map(|path| format!("{how:?} {}", path.display()));
+        self.calls.lock().unwrap_or_else(PoisonError::into_inner).extend(asked);
+        if self.failing.load(Ordering::Relaxed) {
+            Err(io::Error::other("1 of 2 items were not deleted"))
+        } else {
+            Ok(())
+        }
     }
 }

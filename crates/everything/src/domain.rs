@@ -8,6 +8,7 @@ pub(crate) mod landmarks;
 pub(crate) mod layout;
 pub(crate) mod merge;
 pub(crate) mod order;
+pub(crate) mod outermost;
 pub(crate) mod paths;
 pub(crate) mod rows;
 pub(crate) mod search;

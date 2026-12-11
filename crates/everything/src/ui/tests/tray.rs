@@ -10,7 +10,8 @@ use egui_kittest::kittest::Queryable as _;
 
 use super::rows::menu;
 use super::{
-    EverythingApp, app_with, fixture, inline, measurer, platform, prepare, settle, store, visible,
+    EverythingApp, app_with, fixture, inline, measurer, platform, prepare, removals, settle, store,
+    visible,
 };
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::{Tray, TrayCommand};
@@ -166,6 +167,7 @@ fn a_tray_problem_is_cleared_once_the_icon_could_be_changed() {
         clock: Arc::new(clock.clone()),
         desktop,
         measurer: measurer(),
+        removals: removals(),
         summons,
         tray: Some(tray),
     };

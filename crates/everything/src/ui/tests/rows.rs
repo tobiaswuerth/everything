@@ -9,7 +9,9 @@ use eframe::egui::{Modifiers, OutputCommand};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{EverythingApp, FRAME, app_with, fixture, inline, measurer, platform, prepare, settle};
+use super::{
+    EverythingApp, FRAME, app_with, fixture, inline, measurer, platform, prepare, removals, settle,
+};
 use crate::system::desktop::Desktop;
 use crate::test_support::{FakeClock, FakeSummons, RecordingDesktop};
 use crate::ui::{Platform, Start};
@@ -144,6 +146,7 @@ fn a_shell_that_cannot_start_is_reported_until_it_starts_again() {
         clock: Arc::new(clock.clone()),
         desktop,
         measurer: measurer(),
+        removals: removals(),
         summons,
         tray: None,
     };
