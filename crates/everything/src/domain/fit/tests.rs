@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use super::fitted;
+use super::{fitted, trimmed};
 
 const BOUNDS: (u32, u32) = (40, 4000);
 
@@ -59,6 +59,41 @@ proptest! {
             if left.0 < right.0 {
                 prop_assert!(*left.1 <= right.1.saturating_add(1), "{widths:?} {found:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn widths_that_fit_are_kept_as_they_are() {
+    assert_eq!(trimmed(&[100, 200, 50], 400, 40), [100, 200, 50]);
+    assert_eq!(trimmed(&[100, 200, 50], 350, 40), [100, 200, 50]);
+}
+
+#[test]
+fn widths_too_wide_are_cut_from_the_last_column_back_to_the_least() {
+    assert_eq!(trimmed(&[100, 200, 50], 330, 40), [100, 190, 40]);
+    assert_eq!(trimmed(&[100, 200, 50], 200, 40), [100, 60, 40]);
+    assert_eq!(trimmed(&[100, 200, 50], 100, 40), [40, 40, 40], "the least, when nothing fits");
+    assert_eq!(trimmed(&[], 100, 40), Vec::<u32>::new());
+}
+
+proptest! {
+    #[test]
+    fn trimmed_widths_fit_and_cut_only_the_last_columns(
+        widths in prop::collection::vec(0..500_u32, 0..8),
+        room in 0..2000_u32,
+        least in 0..60_u32,
+    ) {
+        let cut = trimmed(&widths, room, least);
+        let total = |all: &[u32]| all.iter().map(|&width| u64::from(width)).sum::<u64>();
+        let floor: u64 = widths.iter().map(|&width| u64::from(width.min(least))).sum();
+        prop_assert!(total(&cut) <= u64::from(room).max(floor));
+        let changed = cut.iter().zip(&widths).position(|(after, before)| after != before);
+        if let Some(first) = changed {
+            let rest = first.saturating_add(1);
+            let cut_rest = cut.iter().skip(rest).zip(widths.iter().skip(rest));
+            prop_assert!(cut_rest.into_iter().all(|(&after, &before)| after == before.min(least)));
+            prop_assert!(cut.iter().take(first).eq(widths.iter().take(first)));
         }
     }
 }

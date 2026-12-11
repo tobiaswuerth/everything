@@ -103,6 +103,9 @@ fn dragging_a_column_edge_resizes_it_and_the_width_survives_a_restart() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut harness = open(dir.path());
+    // Wide enough for the column to grow: no column can grow past the list's end.
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
     let rect = harness.get_by_role_and_label(Role::ColumnHeader, "Path").rect();
     drag(&mut harness, rect.right_center(), rect.translate(vec2(60.0, 0.0)).right_center());
     drop(harness);
@@ -190,10 +193,12 @@ fn fit_columns_now_makes_the_columns_as_wide_as_the_list_once() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut harness = open(dir.path());
-    assert!(ends(&harness).0 > ends(&harness).1, "the default columns run past the list");
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!(ends(&harness).0 < ends(&harness).1, "the default columns end short of the list");
     header_menu(&mut harness, "Path", (Role::Button, "Fit columns now"));
     assert!(fits(&harness), "{:?}", ends(&harness));
-    let _wider = harness.set_size(vec2(1000.0, 600.0));
+    let _wider = harness.set_size(vec2(1400.0, 600.0));
     settle(&mut harness);
     assert!(!fits(&harness), "once only: {:?}", ends(&harness));
 }
@@ -270,4 +275,36 @@ fn a_double_click_on_a_column_border_fits_the_column_to_its_content() {
     drop(harness);
     let reopened = open(dir.path());
     assert!((header_width(&reopened, NAME) - grown).abs() <= 1.0, "kept over a restart");
+}
+
+#[test]
+fn no_column_can_be_dragged_behind_the_strip_beside_the_list() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    let rect = harness.get_by_role_and_label(Role::ColumnHeader, NAME).rect();
+    drag(&mut harness, rect.right_center(), rect.translate(vec2(700.0, 0.0)).right_center());
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!(header_width(&harness, "Date Modified") > 0.0, "the last column still shows");
+}
+
+#[test]
+fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    let (name, modified) = (header_width(&harness, NAME), header_width(&harness, "Date Modified"));
+    let _narrow = harness.set_size(vec2(700.0, 600.0));
+    settle(&mut harness);
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!((header_width(&harness, NAME) - name).abs() <= 1.0, "the first column kept");
+    let _widened = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!((header_width(&harness, "Date Modified") - modified).abs() <= 1.0, "back as chosen");
 }

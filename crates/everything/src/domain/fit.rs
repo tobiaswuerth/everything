@@ -42,6 +42,20 @@ pub(crate) fn fitted(widths: &[u32], room: u32, (least, most): (u32, u32)) -> Ve
     found
 }
 
+// Column widths cut down to the room: as they are where they fit; otherwise the last columns give
+// way first, each down to the least, so that the columns end where the room does. With too little
+// room even for that, every column is at the least, or narrower where it already was.
+pub(crate) fn trimmed(widths: &[u32], room: u32, least: u32) -> Vec<u32> {
+    let mut cut = widths.to_vec();
+    let mut over = total(widths).saturating_sub(u64::from(room));
+    for width in cut.iter_mut().rev() {
+        let spare = u64::from(width.saturating_sub(least)).min(over);
+        *width = width.saturating_sub(u32::try_from(spare).unwrap_or(u32::MAX));
+        over = over.saturating_sub(spare);
+    }
+    cut
+}
+
 fn total(widths: &[u32]) -> u64 {
     widths.iter().fold(0_u64, |sum, &width| sum.saturating_add(u64::from(width)))
 }

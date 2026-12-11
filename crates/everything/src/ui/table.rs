@@ -1,9 +1,10 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
+use eframe::egui::emath::Rangef;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
     Align, Button, Checkbox, Id, Label, Layout as Flow, Rect, Response, RichText, Sense, Shape,
-    Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
@@ -12,10 +13,11 @@ use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
 
+use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
 use crate::domain::layout::{Columns, Layout, MIN_WIDTH, Side};
 use crate::domain::order::{Column, Direction};
-use crate::domain::pixels::whole;
+use crate::domain::pixels::{points, whole};
 use crate::domain::snapshot::{self, Snapshot};
 
 #[cfg(test)]
@@ -23,7 +25,12 @@ mod tests;
 
 const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
 const HEADER_HEIGHT: f32 = 22.0;
+// A column drawn this much wider or narrower than it was shown at was resized by hand.
+const MOVED: f32 = 0.5;
 const ROW_HEIGHT: f32 = 18.0;
+
+// A shown column and its width.
+type Shown = (Column, f32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowAction {
@@ -96,6 +103,7 @@ fn table<'ui>(
     refit: Id,
 ) -> TableBuilder<'ui> {
     let refitted = ui.data_mut(|data| data.remove_temp::<bool>(refit)).is_some();
+    let spare = ui.data(|data| data.get_temp::<f32>(refit.with("spare"))).unwrap_or(f32::INFINITY);
     let mut builder = TableBuilder::new(ui)
         .id_salt(signature(columns))
         .auto_shrink([false, false])
@@ -112,48 +120,70 @@ fn table<'ui>(
     if refitted {
         builder.reset();
     }
+    // A column grows at most by the room left after the last one, so that no drag pushes the
+    // columns past the list's end.
     for &(_, width) in columns {
-        builder = builder.column(Width::initial(width).at_least(MIN_WIDTH).resizable(true));
+        let most = Rect::from_min_size(pos2(width, 0.0), vec2(spare.max(0.0), 0.0)).max.x;
+        builder = builder
+            .column(Width::initial(width).range(MIN_WIDTH..=most.max(MIN_WIDTH)).resizable(true));
     }
     builder
 }
 
-// Keeps the widths the table drew, and fits the columns to the list when asked to now, or always
-// when chosen, but not while a column is being dragged.
+// Keeps the widths of the columns resized by hand (drawn at another width than they were shown
+// at), and the room the list had. Fits the columns to the list when asked to now, or always when
+// chosen; otherwise has the table show them cut down to the room where they no longer fit. Not
+// while a column is being dragged.
 fn follow(
     ui: &Ui,
     layout: &mut Layout,
-    measured: Vec<(Column, f32)>,
+    (measured, given): (Vec<Shown>, &[Shown]),
     (drawn, fit_now): (f32, bool),
     (area, refit): (Rect, Id),
 ) {
-    for (column, width) in measured {
-        layout.columns_mut().set_width(column, width);
+    for (&(column, width), &(_, was)) in measured.iter().zip(given) {
+        if Rangef::new(was, width).span().abs() >= MOVED {
+            layout.columns_mut().set_width(column, width);
+        }
     }
+    let widths =
+        measured.iter().fold(0_u32, |total, &(_, width)| total.saturating_add(whole(width)));
+    let margin = u32::try_from(ui.visuals().table.cell_margin.right).unwrap_or_default();
+    let used = whole(drawn).saturating_add(margin);
+    let room = widths.saturating_add(whole(area.right())).saturating_sub(used);
+    let _stored = ui.data_mut(|data| data.insert_temp(refit.with("room"), room));
     let dragging = ui.input(|input| input.pointer.any_down());
     if fit_now || (layout.list().fit_columns() && !dragging) {
-        fit(ui, layout.columns_mut(), (drawn, area.right()), refit);
+        let _fitted = layout.columns_mut().fit(room);
     }
+    let next = shown(layout.columns_mut(), Some(room));
+    let differs = next.iter().zip(&measured).any(|(&(_, to), &(_, at))| whole(to) != whole(at));
+    if differs && !dragging {
+        let _asked = ui.data_mut(|data| data.insert_temp(refit, true));
+        ui.ctx().request_repaint();
+    }
+}
+
+// The shown columns at the widths chosen, cut down to the room where it is known, the last first.
+fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
+    let chosen: Vec<Shown> = columns.visible().collect();
+    let Some(room) = known else { return chosen };
+    let widths: Vec<u32> = chosen.iter().map(|&(_, width)| whole(width)).collect();
+    let cut = trimmed(&widths, room, whole(MIN_WIDTH));
+    chosen
+        .iter()
+        .zip(cut)
+        .map(
+            |(&(column, width), to)| {
+                if to < whole(width) { (column, points(to)) } else { (column, width) }
+            },
+        )
+        .collect()
 }
 
 // Names the table by its shown columns, so that showing or hiding one starts it afresh.
 fn signature(columns: &[(Column, f32)]) -> String {
     columns.iter().map(|&(column, _)| column.label()).collect::<Vec<_>>().join("|")
-}
-
-// Fits the shown columns to the list: their widths change by the gap between where the table drew
-// the last cell up to, with its margin, and where the list ends. The table takes the new widths
-// from the next frame on.
-fn fit(ui: &Ui, columns: &mut Columns, (drawn, list): (f32, f32), refit: Id) {
-    let widths =
-        columns.visible().fold(0_u32, |total, (_, width)| total.saturating_add(whole(width)));
-    let margin = u32::try_from(ui.visuals().table.cell_margin.right).unwrap_or_default();
-    let used = whole(drawn).saturating_add(margin);
-    let room = widths.saturating_add(whole(list)).saturating_sub(used);
-    if columns.fit(room) {
-        let _stored = ui.data_mut(|data| data.insert_temp(refit, true));
-        ui.ctx().request_repaint();
-    }
 }
 
 fn body_row(
@@ -230,8 +260,11 @@ pub(super) fn show(
 ) -> (Option<Column>, Option<RowAction>, Body) {
     let (sorted_by, direction) = results.sort();
     let (snapshot, rows, selection) = results.view();
-    let columns: Vec<(Column, f32)> = layout.columns_mut().visible().collect();
     let refit = ui.scope_id().with("fit columns");
+    // The widths chosen, cut down to the room the list had last frame: a narrow window shows the
+    // columns narrower but keeps the widths chosen.
+    let room = ui.data(|data| data.get_temp::<u32>(refit.with("room")));
+    let columns = shown(layout.columns_mut(), room);
     let area = ui.available_rect_before_wrap();
     let builder = table(ui, &columns, asked, refit);
     let context = RowContext { columns: &columns, formatter, rows, snapshot };
@@ -271,7 +304,7 @@ pub(super) fn show(
                 body_row(&mut row, &context, selection, &mut action);
             });
         });
-    follow(ui, layout, measured, (drawn, fit_now), (area, refit));
+    follow(ui, layout, (measured, &columns), (drawn, fit_now), (area, refit));
     (sort, action, Body::new(&scrolled, shown.unwrap_or_default()))
 }
 
