@@ -255,6 +255,7 @@ impl eframe::App for EverythingApp {
         if self.summons.asked() {
             self.dock.show(ctx);
         }
+        self.removing.report(&mut self.notes);
         let held = held(ctx, self.dock.hidden());
         let next = if held { Some(BUSY_POLL) } else { self.controller.poll(self.clock.now()) };
         if let Some(wait) = next {
@@ -306,7 +307,7 @@ impl eframe::App for EverythingApp {
         if let Some(chosen) = action {
             self.perform(&ui.ctx().clone(), chosen);
         }
-        let keys = self.list_keys;
+        let keys = self.list_keys && self.draft.is_none();
         self.removing.show(&ui.ctx().clone(), keys, self.controller.results_mut(), &mut self.notes);
         self.persist_layout(&ui.ctx().clone());
         self.settings_window(&ui.ctx().clone());
@@ -322,8 +323,9 @@ fn clipped(text: &str) -> String {
     shown
 }
 
-// The search box has the keys unless the list or a dialog has them, and typing while the list has
-// them goes on with the search, as before a row was clicked. Returns whether the list keeps them.
+// The search box has the keys unless the list, a dialog or another field has them, and typing
+// while the list has them goes on with the search, as before a row was clicked. Returns whether the
+// list keeps them.
 fn search_field(
     ui: &mut Ui,
     query: &mut String,
@@ -332,16 +334,20 @@ fn search_field(
 ) -> (Response, bool) {
     let id = ui.make_persistent_id("search");
     let typed = ui.input(|input| input.events.iter().any(|event| matches!(event, Event::Text(_))));
-    if list_keys && typed && !dialog {
+    if list_keys && typed && !dialog && unfocused(ui) {
         ui.memory_mut(|memory| memory.request_focus(id));
     }
     let field = TextEdit::singleline(query).id(id).hint_text("Search");
     let response = ui.add(field.desired_width(f32::INFINITY));
     let kept = list_keys && !response.has_focus();
-    if !dialog && !kept && ui.memory(|memory| memory.focused().is_none()) {
+    if !dialog && !kept && unfocused(ui) {
         response.request_focus();
     }
     (response, kept)
+}
+
+fn unfocused(ui: &Ui) -> bool {
+    ui.memory(|memory| memory.focused().is_none())
 }
 
 // egui maps a press or release to the row that the frame before showed at that spot, so the list

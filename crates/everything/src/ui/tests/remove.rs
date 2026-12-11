@@ -12,8 +12,9 @@ use super::{
 };
 use crate::app::jobs::Spawner;
 use crate::app::removal::Removals;
+use crate::system::wake::Wake;
 use crate::test_support::{
-    FailingSpawner, FakeClock, InlineSpawner, RecordingDesktop, RecordingRemover, tree,
+    FailingSpawner, FakeClock, HeldSpawner, InlineSpawner, RecordingDesktop, RecordingRemover, tree,
 };
 
 const RECYCLE: &str = "Move to Recycle Bin";
@@ -28,7 +29,7 @@ fn window(
     prepare(dir, &[&dir.join("data")]);
     let clock = FakeClock::default();
     let mut shown = platform(RecordingDesktop::default(), None, &clock);
-    shown.removals = Removals::new(Arc::new(remover.clone()), spawner);
+    shown.removals = Removals::new(Arc::new(remover.clone()), spawner, Wake::new(|| {}));
     let app = app_with(dir, inline(dir, &clock), Start::Normal, shown);
     let mut harness = Harness::new_eframe(move |_creation| app);
     settle(&mut harness);
@@ -208,6 +209,39 @@ fn keys_typed_into_the_settings_after_a_row_was_clicked_stay_there() {
     let field = harness.get_by_role_and_label(Role::MultilineTextInput, NAMES).value();
     assert!(field.is_some_and(|text| text.contains('x')), "typed into the field");
     assert_eq!(harness.get_by_role(Role::TextInput).value().as_deref(), Some(""));
+}
+
+#[test]
+fn delete_while_the_settings_are_open_asks_nothing() {
+    let (dir, remover) = (fixture(), RecordingRemover::default());
+    let mut harness = window(dir.path(), &remover, Box::new(InlineSpawner));
+    click(&mut harness, "song.mp3", Modifiers::NONE);
+    harness.get_by_role_and_label(Role::Button, "Settings").click();
+    settle(&mut harness);
+    harness.get_by_label("Theme").click();
+    settle(&mut harness);
+    press(&mut harness, Modifiers::NONE, Key::Delete);
+    assert!(
+        harness.query_by_label_contains("Recycle Bin?").is_none(),
+        "the settings have the keys"
+    );
+}
+
+#[test]
+fn a_failure_reported_in_the_frame_of_a_later_success_still_shows() {
+    let (dir, remover, held) = (fixture(), RecordingRemover::failing(), HeldSpawner::default());
+    let mut harness = window(dir.path(), &remover, Box::new(held.clone()));
+    click(&mut harness, "song.mp3", Modifiers::NONE);
+    for _removal in 0..2_u8 {
+        press(&mut harness, Modifiers::NONE, Key::Delete);
+        answer(&mut harness, RECYCLE);
+    }
+    held.run(0);
+    remover.heal();
+    held.run(0);
+    settle(&mut harness);
+    let said = "could not move to the Recycle Bin: 1 of 2 items were not deleted";
+    assert!(harness.query_by_label_contains(said).is_some());
 }
 
 #[test]

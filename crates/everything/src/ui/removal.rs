@@ -49,6 +49,19 @@ impl Removing {
         Self { asking: None, removals }
     }
 
+    // Before the frame is drawn, so that the status bar shows how the deletions went. One that went
+    // through clears what an earlier one said, but not what one that finished alongside it said.
+    pub(super) fn report(&self, notes: &mut Notes<Concern>) {
+        let mut reported = None;
+        while let Some((how, _count, answer)) = self.removals.finished() {
+            let problem = answer.err().map(|error| failed(how, &error));
+            reported = Some(problem.or_else(|| reported.flatten()));
+        }
+        if let Some(problem) = reported {
+            notes.set(Concern::Removal, problem);
+        }
+    }
+
     // The list has the keys once a row was clicked, until the search box has them again.
     pub(super) fn show(
         &mut self,
@@ -57,9 +70,6 @@ impl Removing {
         results: &mut Results,
         notes: &mut Notes<Concern>,
     ) {
-        while let Some((how, _count, answer)) = self.removals.finished() {
-            notes.set(Concern::Removal, answer.err().map(|error| failed(how, &error)));
-        }
         if self.asking.is_none() {
             let opened = ctx.cumulative_frame_nr();
             self.asking = pressed(ctx, list_keys).and_then(|how| asked(results, how, opened));

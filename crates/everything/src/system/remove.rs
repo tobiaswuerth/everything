@@ -50,17 +50,18 @@ impl Remover for ShellRemover {
 }
 
 // Whether the shell reads the path as this entry and no other: Windows drops a final dot or space
-// from each name, so `dot.` would name its sibling `dot`; the shell expands wildcards; and a path
-// without its drive and root is completed from the current folder.
+// from each name, so `dot.` would name its sibling `dot`; the shell expands wildcards; a path
+// without its drive and root is completed from the current folder; and `.`, `..` and `/` are
+// resolved by the shell but not by the check of what is left, which must name the same entry.
 fn exact(path: &Path) -> bool {
     let plain = |part: Component<'_>| match part {
         Component::Normal(name) => {
             let text = name.to_string_lossy();
             !text.ends_with(['.', ' ']) && !text.contains(['*', '?'])
         }
-        Component::CurDir | Component::ParentDir | Component::Prefix(_) | Component::RootDir => {
-            true
-        }
+        Component::Prefix(_) | Component::RootDir => true,
+        Component::CurDir | Component::ParentDir => false,
     };
-    path.is_absolute() && path.components().all(plain)
+    let spelled: PathBuf = path.components().collect();
+    path.is_absolute() && spelled.as_os_str() == path.as_os_str() && path.components().all(plain)
 }

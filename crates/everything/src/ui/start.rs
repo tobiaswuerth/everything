@@ -50,7 +50,11 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
                 clock: Arc::clone(&clock),
                 desktop: Box::new(Explorer::new()),
                 measurer: Measurer::new(Box::new(spawner.clone())),
-                removals: Removals::new(Arc::new(ShellRemover), Box::new(spawner.clone())),
+                removals: Removals::new(
+                    Arc::new(ShellRemover),
+                    Box::new(spawner.clone()),
+                    wake.clone(),
+                ),
                 summons: Box::new(summons),
                 tray: tray.ok().map(boxed),
             };
