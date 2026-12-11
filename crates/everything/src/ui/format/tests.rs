@@ -43,14 +43,15 @@ fn counts_group_thousands_with_apostrophes() {
 #[test]
 fn modification_time_is_shown_in_the_given_zone() {
     let formatter = Formatter::utc();
-    assert_eq!(formatter.modified(Meta::file(0, 0)), "1970-01-01 00:00");
     assert_eq!(formatter.modified(Meta::file(0, 1_700_000_000)), "2023-11-14 22:13");
     assert_eq!(formatter.modified(Meta::file(0, -86_400)), "1969-12-31 00:00");
 }
 
 #[test]
-fn out_of_range_times_show_nothing() {
-    assert_eq!(Formatter::utc().modified(Meta::file(0, i64::MAX)), "");
+fn times_that_are_no_date_show_nothing() {
+    for seconds in [0, -11_644_473_600, i64::MAX] {
+        assert_eq!(Formatter::utc().modified(Meta::file(0, seconds)), "", "{seconds}");
+    }
 }
 
 #[test]
@@ -73,7 +74,7 @@ fn the_scroll_map_dates_go_from_the_year_to_the_day_and_say_when_none_is_known()
     let levels = [0, 1, 2, 9].map(|level| formatter.date(1_700_000_000, level));
     assert_eq!(levels, ["2023", "2023-11", "2023-11-14", "2023-11-14"], "past the finest: days");
     assert_eq!(formatter.date(0, 1), "No date");
-    assert_eq!(formatter.date(i64::MAX, 0), "", "out of range");
+    assert_eq!(formatter.date(i64::MAX, 0), "No date", "out of range");
 }
 
 #[test]

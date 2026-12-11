@@ -10,6 +10,11 @@ use super::tree::Tree;
 #[cfg(test)]
 mod tests;
 
+// The latest time a date can show in any time zone: 9999-12-30 22:00 UTC.
+const LATEST: i64 = 253_402_207_200;
+// Windows' zero time, 1601-01-01 UTC, in seconds from 1970.
+const ZERO_TIME: i64 = -11_644_473_600;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Column {
@@ -67,10 +72,30 @@ impl Direction {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MetaKey {
-    Created(i64),
-    Modified(i64),
+    Created(When),
+    Modified(When),
     Size { file: bool, size: u64 },
     Unsorted,
+}
+
+impl MetaKey {
+    // Whether the entry has no date in the column sorted by: such entries come last.
+    pub(crate) const fn undated(self) -> bool {
+        matches!(self, Self::Created(When::Unknown) | Self::Modified(When::Unknown))
+    }
+}
+
+// A time as it sorts: the times known in order, then the times that mean no date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum When {
+    At(i64),
+    Unknown,
+}
+
+impl When {
+    const fn of(seconds: i64) -> Self {
+        if dated(seconds) { Self::At(seconds) } else { Self::Unknown }
+    }
 }
 
 // Compared field by field: the folded name, then the exact name, then the id.
@@ -164,12 +189,19 @@ where
     sorted_by_key(index.ids().collect(), |id| (key(index.meta(id)), rank(ranks, id)))
 }
 
+// Whether a time read from a listing is a date: not 0, which this index writes where none is
+// known, nor Windows' zero time of 1601 that a listing reports for a time never set, nor one past
+// the year 9999, which no date can show.
+pub(crate) const fn dated(seconds: i64) -> bool {
+    ZERO_TIME < seconds && seconds != 0 && seconds <= LATEST
+}
+
 pub(crate) const fn meta_key(column: Column, meta: Meta) -> MetaKey {
     match column {
         Column::Name | Column::Path | Column::Type => MetaKey::Unsorted,
         Column::Size => MetaKey::Size { file: !meta.is_dir(), size: meta.size() },
-        Column::Modified => MetaKey::Modified(meta.modified()),
-        Column::Created => MetaKey::Created(meta.created()),
+        Column::Modified => MetaKey::Modified(When::of(meta.modified())),
+        Column::Created => MetaKey::Created(When::of(meta.created())),
     }
 }
 

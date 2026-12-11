@@ -91,7 +91,7 @@ fn sorted_by_date_the_map_shows_years_and_no_date_where_none_is_known() {
     });
     sort_by(&mut harness, "Date Modified");
     let marked = beside(&harness);
-    assert_eq!(marked.first().map(String::as_str), Some("No date"), "{marked:?}");
+    assert_eq!(marked.last().map(String::as_str), Some("No date"), "last: {marked:?}");
     assert!(marked.contains(&"2019".to_owned()) && marked.contains(&"2024".to_owned()));
     assert!(!marked.iter().any(|mark| mark.starts_with("28")), "none for a year too far");
 }
