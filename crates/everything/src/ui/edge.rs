@@ -14,7 +14,8 @@ pub(super) fn dragged(ui: &Ui, panel: &Response, bounds: Rangef) -> Option<f32> 
     let shown = panel.rect;
     let edge = Rect::from_min_size(shown.left_top(), vec2(GRIP, shown.height()));
     let response = ui.interact(edge, panel.id.with("edge"), Sense::drag());
-    if response.hovered() || response.dragged() {
+    // A dragged edge stays hovered until the drag ends, wherever the pointer goes.
+    if response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         let stroke = ui.visuals().widgets.active.bg_stroke;
         let _line = ui.painter().line_segment([shown.left_top(), shown.left_bottom()], stroke);
