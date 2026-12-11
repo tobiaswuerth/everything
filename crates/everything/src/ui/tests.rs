@@ -11,6 +11,7 @@ mod scroll;
 mod settings;
 mod table;
 mod tray;
+mod window;
 
 use alloc::sync::Arc;
 use core::time::Duration;
@@ -21,13 +22,14 @@ use eframe::egui::{self, ViewportCommand, ViewportId};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{EverythingApp, Platform};
+use super::{EverythingApp, Layouts, Platform};
 use crate::app::controller::Controller;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
 use crate::app::measure::Measurer;
 use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
+use crate::domain::placement::Placement;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::store::{LayoutStore, SettingsStore};
@@ -107,7 +109,7 @@ fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock
 
 fn app_with(dir: &Path, indexer: Indexer, start: Start, platform: Platform) -> EverythingApp {
     let controller = Controller::new(store(dir), indexer);
-    let layouts = LayoutStore::in_dir(&dir.join("appdata"));
+    let layouts = Layouts::load(LayoutStore::in_dir(&dir.join("appdata")));
     EverythingApp::new(controller, layouts, Formatter::utc(), start, platform)
 }
 
@@ -352,7 +354,7 @@ fn a_hidden_start_still_indexes_and_lists_everything() {
 
 #[test]
 fn the_window_has_its_title_size_and_icon_and_hidden_and_minimized_ones_open_without_focus() {
-    let viewport = |start| super::start::options(start).viewport;
+    let viewport = |start| super::start::options(start, Placement::default()).viewport;
     let normal = viewport(Start::Normal);
     assert_eq!(normal.title.as_deref(), Some("everything"));
     assert_eq!(normal.inner_size, Some(egui::vec2(960.0, 600.0)));

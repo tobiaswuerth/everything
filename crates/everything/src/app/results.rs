@@ -82,10 +82,9 @@ impl Results {
         (self.column, self.direction)
     }
 
-    pub(crate) fn sort_by(&mut self, column: Column) {
-        self.direction =
-            if column == self.column { self.direction.reversed() } else { Direction::Ascending };
+    pub(crate) fn sort_as(&mut self, (column, direction): (Column, Direction)) {
         self.column = column;
+        self.direction = direction;
         self.rows = sorted(&self.snapshot, &self.matches, self.column, self.direction);
     }
 

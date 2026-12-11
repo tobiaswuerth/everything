@@ -2,6 +2,7 @@ mod dock;
 mod format;
 mod map;
 mod removal;
+mod saved;
 mod scrubber;
 mod settings;
 mod start;
@@ -23,16 +24,18 @@ use crate::app::measure::Measurer;
 use crate::app::notes::Notes;
 use crate::app::removal::Removals;
 use crate::domain::index::EntryId;
-use crate::domain::layout::{Layout, MapChange};
+use crate::domain::layout::MapChange;
+use crate::domain::order;
 use crate::domain::snapshot::Snapshot;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
-use crate::system::store::LayoutStore;
 use crate::system::tray::Tray;
 use dock::Dock;
 use format::{Formatter, count};
 use map::Map;
 use removal::Removing;
+pub(crate) use saved::Layouts;
+use saved::SavedLayout;
 use settings::Draft;
 use table::RowAction;
 
@@ -87,14 +90,12 @@ pub(crate) struct EverythingApp {
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
-    layout: Layout,
-    layout_store: LayoutStore,
     list_keys: bool,
     map: Map,
     notes: Notes<Concern>,
     query: String,
     removing: Removing,
-    saved_layout: Layout,
+    saved: SavedLayout,
     startup: Startup,
     styled: bool,
     summons: Box<dyn Summons>,
@@ -102,8 +103,8 @@ pub(crate) struct EverythingApp {
 
 impl EverythingApp {
     pub(crate) fn new(
-        controller: Controller,
-        layout_store: LayoutStore,
+        mut controller: Controller,
+        layouts: Layouts,
         formatter: Formatter,
         start: Start,
         platform: Platform,
@@ -112,11 +113,10 @@ impl EverythingApp {
             Start::Minimized => Startup::FirstFrame,
             Start::Hidden | Start::Normal => Startup::Shown,
         };
+        let (saved, problem) = SavedLayout::new(layouts);
         let mut notes = Notes::default();
-        let layout = layout_store.load().unwrap_or_else(|error| {
-            notes.put(Concern::Layout, error.to_string());
-            Layout::default()
-        });
+        notes.set(Concern::Layout, problem);
+        controller.results_mut().sort_as(saved.current().sort());
         Self {
             clock: platform.clock,
             controller,
@@ -124,9 +124,7 @@ impl EverythingApp {
             dock: Dock::new(platform.tray, start != Start::Hidden),
             draft: None,
             formatter,
-            saved_layout: layout.clone(),
-            layout,
-            layout_store,
+            saved,
             list_keys: false,
             map: Map::new(platform.measurer),
             notes,
@@ -167,15 +165,6 @@ impl EverythingApp {
         }
     }
 
-    fn persist_layout(&mut self, context: &Context) {
-        if self.layout == self.saved_layout || context.input(|input| input.pointer.any_down()) {
-            return;
-        }
-        let problem = self.layout_store.save(&self.layout).err().map(|error| error.to_string());
-        self.notes.set(Concern::Layout, problem);
-        self.saved_layout = self.layout.clone();
-    }
-
     fn search_bar(&mut self, ui: &mut Ui) {
         if ui.button("Settings").clicked() {
             let settings = self.controller.settings();
@@ -185,9 +174,9 @@ impl EverythingApp {
         if ui.add_enabled(idle, Button::new("Rescan")).clicked() {
             self.controller.rescan();
         }
-        let mut map = self.layout.map().shown();
+        let mut map = self.saved.current().map().shown();
         if ui.toggle_value(&mut map, "Size map").changed() {
-            self.layout.map_mut().change(MapChange::Shown(map));
+            self.saved.current_mut().map_mut().change(MapChange::Shown(map));
         }
         let dialog = self.draft.is_some() || self.removing.asking();
         let (response, list_keys) = search_field(ui, &mut self.query, self.list_keys, dialog);
@@ -263,18 +252,15 @@ impl eframe::App for EverythingApp {
         }
     }
 
+    // A window closed while it was still moving keeps its last place.
+    fn on_exit(&mut self) {
+        if let Some(outcome) = self.saved.flush() {
+            self.notes.set(Concern::Layout, outcome.err());
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.startup = match self.startup {
-            Startup::Shown => Startup::Shown,
-            Startup::FirstFrame => {
-                ui.ctx().request_repaint();
-                Startup::Minimize
-            }
-            Startup::Minimize => {
-                ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
-                Startup::Shown
-            }
-        };
+        self.startup = started(self.startup, ui.ctx());
         if !self.styled {
             theme::install(ui.ctx());
             self.styled = true;
@@ -288,29 +274,51 @@ impl eframe::App for EverythingApp {
         );
         drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
         let results = self.controller.results_mut();
-        let reveal = self.map.show(ui, self.layout.map_mut(), results, &self.query);
+        let layout = self.saved.current_mut();
+        let reveal = self.map.show(ui, layout.map_mut(), results, &self.query);
         let (sort, action) = CentralPanel::default()
             .frame(theme::list(ui))
             .show(ui, |central| {
                 table::show(
                     central,
                     self.controller.results_mut(),
-                    self.layout.columns_mut(),
+                    self.saved.current_mut().columns_mut(),
                     &self.formatter,
                     reveal,
                 )
             })
             .inner;
         if let Some(column) = sort {
-            self.controller.results_mut().sort_by(column);
+            let next = order::clicked(self.controller.results().sort(), column);
+            self.controller.results_mut().sort_as(next);
+            self.saved.current_mut().sort_as(next);
         }
         if let Some(chosen) = action {
             self.perform(&ui.ctx().clone(), chosen);
         }
         let keys = self.list_keys && self.draft.is_none();
         self.removing.show(&ui.ctx().clone(), keys, self.controller.results_mut(), &mut self.notes);
-        self.persist_layout(&ui.ctx().clone());
+        let now = self.clock.now();
+        self.saved.follow_window(&ui.ctx().clone(), now, self.dock.hidden());
+        if let Some(outcome) = self.saved.persist(&ui.ctx().clone(), now) {
+            self.notes.set(Concern::Layout, outcome.err());
+        }
         self.settings_window(&ui.ctx().clone());
+    }
+}
+
+// A minimized start shows one frame first, so that the window has drawn something, then minimizes.
+fn started(startup: Startup, ctx: &Context) -> Startup {
+    match startup {
+        Startup::Shown => Startup::Shown,
+        Startup::FirstFrame => {
+            ctx.request_repaint();
+            Startup::Minimize
+        }
+        Startup::Minimize => {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            Startup::Shown
+        }
     }
 }
 
