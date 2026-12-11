@@ -14,43 +14,45 @@ use super::{
 };
 use crate::app::clock::Clock as _;
 use crate::app::indexer::Indexer;
+use crate::app::jobs::Spawner;
 use crate::app::measure::Measurer;
 use crate::system::tray::Tray;
 use crate::system::wake::Wake;
 use crate::test_support::{
-    FakeClock, FakeSummons, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
+    FailingSpawner, FakeClock, FakeSummons, FakeWatcher, HeldSpawner, InlineSpawner,
+    RecordingDesktop,
 };
 
 const TWO_SECONDS: usize = 120;
 
-// The platform of a window whose map is measured only when the test lets the held jobs run.
-fn held_platform(clock: &FakeClock, held: &HeldSpawner) -> Platform {
+// The platform of a window whose map is measured by the jobs the spawner runs.
+fn measuring_platform(clock: &FakeClock, spawner: Box<dyn Spawner>) -> Platform {
     Platform {
         clock: Arc::new(clock.clone()),
         desktop: Box::new(RecordingDesktop::default()),
-        measurer: Measurer::new(Box::new(held.clone()), Wake::new(|| {})),
+        measurer: Measurer::new(spawner, Wake::new(|| {})),
         removals: removals(),
         summons: Box::new(FakeSummons::default()),
         tray: None::<Box<dyn Tray>>,
     }
 }
 
-// A window showing the map, with the indexer given, that measures only when the held jobs run.
+// A window showing the map, with the indexer given, that measures with the spawner given.
 fn held_with(
     dir: &Path,
     indexer: Indexer,
     clock: &FakeClock,
-    held: &HeldSpawner,
+    spawner: Box<dyn Spawner>,
 ) -> Harness<'static, EverythingApp> {
     map_shown(dir, |_| {});
-    let app = app_with(dir, indexer, Start::Normal, held_platform(clock, held));
+    let app = app_with(dir, indexer, Start::Normal, measuring_platform(clock, spawner));
     let mut harness = Harness::builder().with_step_dt(FRAME).build_eframe(move |_creation| app);
     settle_steps(&mut harness);
     harness
 }
 
 fn held_map(dir: &Path, clock: &FakeClock, held: &HeldSpawner) -> Harness<'static, EverythingApp> {
-    held_with(dir, inline(dir, clock), clock, held)
+    held_with(dir, inline(dir, clock), clock, Box::new(held.clone()))
 }
 
 // The drive with its map measured once, and the clock and held jobs of its window.
@@ -60,7 +62,7 @@ fn measured(
     let dir = drive();
     let (clock, held) = (FakeClock::default(), HeldSpawner::default());
     let live = indexer(dir.path(), Box::new(InlineSpawner), watcher, &clock);
-    let mut harness = held_with(dir.path(), live, &clock, &held);
+    let mut harness = held_with(dir.path(), live, &clock, Box::new(held.clone()));
     held.run_all();
     settle_steps(&mut harness);
     (dir, harness, clock, held)
@@ -167,4 +169,15 @@ fn a_live_change_after_a_quiet_spell_is_measured_at_once() {
     changed_live(&mut harness, &clock, dir.path(), &watcher);
     elapse(&mut harness, &clock, 2, FRAME);
     assert_eq!(format!("{held:?}"), "HeldSpawner(1 jobs)", "the last measuring is long past");
+}
+
+#[test]
+fn a_map_that_cannot_be_measured_says_so_and_draws_nothing() {
+    let dir = drive();
+    let clock = FakeClock::default();
+    let harness =
+        held_with(dir.path(), inline(dir.path(), &clock), &clock, Box::new(FailingSpawner));
+    let refused = "could not measure the listed rows: no threads left";
+    assert!(harness.query_by_label(refused).is_some(), "told in the panel");
+    assert!(!tile(&harness, "big, 70.0 KB") && harness.query_by_label(MEASURING).is_none());
 }
