@@ -64,6 +64,14 @@ pub(crate) enum Start {
     Normal,
 }
 
+impl Start {
+    // Whether the window may go to the tray: a hidden start keeps out of sight altogether, without
+    // a tray icon too.
+    const fn docks(self) -> bool {
+        !matches!(self, Self::Hidden)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Startup {
     FirstFrame,
@@ -130,7 +138,7 @@ impl EverythingApp {
             clock: platform.clock,
             controller,
             desktop: platform.desktop,
-            dock: Dock::new(platform.tray, start != Start::Hidden),
+            dock: Dock::new(platform.tray, start.docks()),
             draft: None,
             formatter,
             saved,

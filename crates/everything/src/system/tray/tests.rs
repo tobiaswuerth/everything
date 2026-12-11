@@ -1,4 +1,5 @@
 use alloc::sync::Arc;
+use core::cell::Cell;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 
@@ -6,7 +7,9 @@ use tray_icon::dpi::PhysicalPosition;
 use tray_icon::menu::{MenuEvent, MenuId};
 use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};
 
-use super::{SystemTray, TrayCommand, icon_handler, image, menu_handler};
+use super::{
+    NOTIFICATION_AREA, Shell, SystemTray, Tray as _, TrayCommand, icon_handler, image, menu_handler,
+};
 use crate::system::wake::Wake;
 
 fn counting() -> (Wake, Arc<AtomicUsize>) {
@@ -80,7 +83,36 @@ fn icon_pixels_of_the_wrong_size_are_reported() {
 #[test]
 fn a_tray_icon_with_pixels_of_the_wrong_size_does_not_start() {
     let (wake, _woken) = counting();
-    let error = SystemTray::start("everything test", vec![0; 3], 32, &wake).err();
+    let error =
+        SystemTray::start(NOTIFICATION_AREA, "everything test", vec![0; 3], 32, &wake).err();
     let message = error.expect("three bytes are no 32 x 32 image");
     assert!(message.starts_with("could not create the tray icon: "), "{message}");
+}
+
+// An icon that only keeps whether it is shown, in a notification area that adds nothing.
+fn quiet() -> Shell<Cell<Option<bool>>, &'static str> {
+    let display = |icon: &Cell<Option<bool>>, shown| {
+        icon.set(Some(shown));
+        Ok(())
+    };
+    (|_builder| Ok(Cell::new(None)), display)
+}
+
+#[test]
+fn a_tray_shows_and_hides_its_icon_through_the_shell() {
+    let (wake, _woken) = counting();
+    let pixels = vec![0; 32 * 32 * 4];
+    let tray = SystemTray::start(quiet(), "everything test", pixels, 32, &wake).expect("made");
+    tray.set_visible(false).expect("hidden");
+    assert_eq!(tray.icon.get(), Some(false));
+    assert_eq!(tray.next(), None, "nothing clicked");
+}
+
+#[test]
+fn an_icon_the_shell_cannot_show_is_reported() {
+    let (wake, _woken) = counting();
+    let busy: Shell<(), &str> = (|_builder| Ok(()), |(), _shown| Err("busy"));
+    let tray = SystemTray::start(busy, "everything test", vec![0; 32 * 32 * 4], 32, &wake);
+    let shown = tray.expect("made").set_visible(true);
+    assert_eq!(shown, Err("could not create the tray icon: busy".to_owned()));
 }
