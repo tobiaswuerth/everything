@@ -88,7 +88,7 @@ struct Child {
 struct Listing {
     children: Vec<Child>,
     key: u32,
-    own: Option<i64>,
+    own: Option<Meta>,
 }
 
 #[derive(Debug)]
@@ -133,7 +133,7 @@ impl<'scan> Walker<'scan> {
             entries.iter().filter_map(|entry| self.child(scope, dir, entry)).collect();
         let count = u64::try_from(children.len()).unwrap_or(u64::MAX);
         let _previous_total = self.progress.entries.fetch_add(count, Ordering::Relaxed);
-        let own = own_entry.as_ref().map(Entry::modified_seconds);
+        let own = own_entry.as_ref().map(listed_meta);
         self.listings.lock().unwrap_or_else(PoisonError::into_inner).push(Listing {
             children,
             key,
@@ -155,7 +155,7 @@ fn assemble(
 ) -> Result<Index, ScanError> {
     let mut builder = IndexBuilder::new(limit);
     let mut ids: HashMap<u32, EntryId> = HashMap::with_capacity(widen(keys));
-    let own: HashMap<u32, i64> =
+    let own: HashMap<u32, Meta> =
         listings.iter().filter_map(|listing| Some((listing.key, listing.own?))).collect();
     for root in roots {
         let _previous = ids.insert(root.key, builder.push(None, &root.name, root.meta)?);
@@ -181,25 +181,27 @@ const fn is_followed(entry: &Entry) -> bool {
 
 // A folder's date in its parent's listing is a copy that Windows refreshes only once the folder is
 // opened again; the folder's own entry, read when it is listed, holds the current date.
-fn exact(listed: Meta, own: Option<i64>) -> Meta {
-    own.map_or(listed, Meta::dir)
+fn exact(listed: Meta, own: Option<Meta>) -> Meta {
+    own.unwrap_or(listed)
 }
 
 fn listed_meta(entry: &Entry) -> Meta {
-    if entry.is_directory() {
+    let meta = if entry.is_directory() {
         Meta::dir(entry.modified_seconds())
     } else {
         Meta::file(entry.size(), entry.modified_seconds())
-    }
+    };
+    meta.with_created(entry.created_seconds())
 }
 
 fn meta_of(metadata: &Metadata) -> Meta {
     let modified = metadata.modified().map_or(0, unix_seconds);
-    if metadata.is_dir() || metadata.file_type().is_symlink_dir() {
+    let meta = if metadata.is_dir() || metadata.file_type().is_symlink_dir() {
         Meta::dir(modified)
     } else {
         Meta::file(metadata.len(), modified)
-    }
+    };
+    meta.with_created(metadata.created().map_or(0, unix_seconds))
 }
 
 // A folder that is gone, or is no folder any more, is not unreadable: it is just not there.

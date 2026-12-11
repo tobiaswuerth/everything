@@ -16,7 +16,7 @@ const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
 const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
 
 fn found(attributes: u32, reparse_tag: u32, modified: u64) -> Entry {
-    Entry { attributes, modified, name: String::new(), reparse_tag, size: 0 }
+    Entry { attributes, created: modified, modified, name: String::new(), reparse_tag, size: 0 }
 }
 
 fn pattern(folder: &str) -> String {

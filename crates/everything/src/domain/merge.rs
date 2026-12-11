@@ -43,7 +43,7 @@ impl From<BuildError> for MergeError {
 pub(crate) enum Kind {
     File(Option<EntryId>),
     Kept(EntryId),
-    New(Index),
+    New(Box<Index>),
 }
 
 #[derive(Debug)]

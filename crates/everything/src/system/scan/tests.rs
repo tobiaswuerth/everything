@@ -243,6 +243,21 @@ fn a_folder_dated_into_the_future_then_changed_carries_its_current_date() {
 }
 
 #[test]
+fn files_and_folders_carry_the_time_they_were_made() {
+    let dir = tree(&["data/X/a.txt"]);
+    let root = dir.path().join("data");
+    let made = UNIX_EPOCH.checked_add(Duration::from_secs(1_500_000_007)).expect("in 2017");
+    let changed = UNIX_EPOCH.checked_add(Duration::from_secs(1_600_000_013)).expect("in 2020");
+    set_times(&root.join("X").join("a.txt"), made, changed);
+    set_times(&root.join("X"), made, changed);
+    let (entries, _) = relative(run(slice::from_ref(&root), &rules(&[], &[])), &root);
+    for path in ["<root>\\X", "<root>\\X\\a.txt"] {
+        let meta = entry(&entries, path).expect("scanned");
+        assert_eq!((meta.created(), meta.modified()), (1_500_000_007, 1_600_000_013), "{path}");
+    }
+}
+
+#[test]
 fn a_folder_that_is_gone_or_no_folder_is_not_reported_unreadable() {
     let dir = tree(&["data/a.txt"]);
     let unreadable = Mutex::new(Vec::new());

@@ -228,3 +228,14 @@ fn a_name_whose_text_outgrows_the_limit_before_its_folded_form_does_is_refused()
     assert_eq!(builder.index().len(), 0, "nothing of it is kept");
     assert_eq!(builder.push(None, "kk", Meta::dir(0)), Ok(EntryId(0)));
 }
+
+#[test]
+fn entries_keep_their_creation_time_and_one_never_told_has_none() {
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let made = builder.push(None, "D:", Meta::dir(20).with_created(10)).expect("pushed");
+    let plain = builder.push(Some(made), "a.txt", Meta::file(5, 30)).expect("pushed");
+    let index = builder.finish();
+    assert_eq!(index.meta(made).created(), 10);
+    assert_eq!(index.meta(made).modified(), 20);
+    assert_eq!(index.meta(plain).created(), 0, "unknown");
+}

@@ -89,7 +89,7 @@ fn a_new_folder_is_grafted_with_its_scanned_subtree() {
         ("scan root\\in", Meta::dir(40)),
         ("scan root\\in\\f.txt", Meta::file(2, 41)),
     ]);
-    let fresh = Fresh::new("fresh", Meta::dir(39), Kind::New(subtree));
+    let fresh = Fresh::new("fresh", Meta::dir(39), Kind::New(Box::new(subtree)));
     let relisted = vec![Relisted::new(id(&old, "R\\music"), Meta::dir(6), vec![fresh])];
     let result = merged_index(&old, relisted);
     let tail: Vec<(String, bool, u64, i64)> =
@@ -388,7 +388,7 @@ fn a_grafted_folder_beyond_the_name_limit_is_refused() {
     let top = builder.push(None, "\u{212a}\u{212a}\u{212a}\u{212a}", Meta::dir(0)).expect("fits");
     let start = Snapshot::new(Arc::new(Catalog::new(builder.finish())), 14);
     let subtree = index_of(&[("x", Meta::dir(0))]);
-    let long = Fresh::new("abcdefgh", Meta::dir(0), Kind::New(subtree));
+    let long = Fresh::new("abcdefgh", Meta::dir(0), Kind::New(Box::new(subtree)));
     assert_eq!(
         updated(&start, vec![Relisted::new(top, Meta::dir(0), vec![long])])
             .map(|next| next.delta().sizes().0),

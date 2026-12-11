@@ -74,7 +74,7 @@ pub(crate) fn relists(snapshot: &Snapshot, after: &Model, folders: &Paths) -> Ve
                     } else if is_folder(path) {
                         Kind::Kept(known[path])
                     } else {
-                        Kind::New(build(after, path).0)
+                        Kind::New(Box::new(build(after, path).0))
                     };
                     Fresh::new(path.last().expect("named"), *meta, kind)
                 })
