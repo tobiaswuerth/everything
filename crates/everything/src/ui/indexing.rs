@@ -2,7 +2,7 @@ use core::time::Duration;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
-    Atom, Button, IdSalt, InnerResponse, Popup, Response, Stroke, Ui, WidgetInfo, vec2,
+    Align2, Atom, Button, IdSalt, InnerResponse, Popup, Response, Stroke, Ui, WidgetInfo, vec2,
 };
 
 use super::theme;
@@ -84,17 +84,17 @@ fn pill(ui: &mut Ui, text: &str, dot: Dot) -> Response {
         Dot::Busy => ui.visuals().hyperlink_color,
         Dot::Changed | Dot::Live => theme::good(ui),
     };
-    let spot = IdSalt::new("status dot");
-    let marker = Atom::custom(spot, vec2(DOT_SIDE, DOT_SIDE));
-    let shown = Button::new((marker, text)).frame_when_inactive(true).atom_ui(ui);
-    if let Some(place) = shown.rect(spot) {
-        let _dot = ui.painter().circle_filled(place.center(), DOT_RADIUS, color);
-        if dot == Dot::Changed {
-            let ring = Stroke::new(RING_WIDTH, color);
-            let _ring = ui.painter().circle_stroke(place.center(), RING_RADIUS, ring);
-        }
+    // The space before the text, where the dot goes.
+    let marker = Atom::custom(IdSalt::new("status dot"), vec2(DOT_SIDE, DOT_SIDE));
+    let response = ui.add(Button::new((marker, text)).frame_when_inactive(true));
+    let inside = response.rect.shrink2(ui.spacing().button_padding);
+    let center =
+        Align2::LEFT_CENTER.align_size_within_rect(vec2(DOT_SIDE, DOT_SIDE), inside).center();
+    let _dot = ui.painter().circle_filled(center, DOT_RADIUS, color);
+    if dot == Dot::Changed {
+        let ring = Stroke::new(RING_WIDTH, color);
+        let _ring = ui.painter().circle_stroke(center, RING_RADIUS, ring);
     }
-    let response = shown.response;
     response.widget_info(|| WidgetInfo::labeled(Role::Status, true, text));
     response
 }
