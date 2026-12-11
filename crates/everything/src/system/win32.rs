@@ -25,7 +25,7 @@ pub(crate) use dialog::{Press, press};
 pub(crate) use drives::fixed_drives;
 pub(crate) use event::Event;
 pub(crate) use foreground::lend_foreground;
-pub(crate) use frame::dark_title_bar;
+pub(crate) use frame::{dark_title_bar, on_a_monitor};
 #[cfg(test)]
 pub(crate) use hidden::HiddenWindow;
 pub(crate) use identity::identity;

@@ -135,7 +135,7 @@ fn map_choices_are_kept_within_bounds() {
 fn a_map_read_from_disk_is_kept_within_bounds() {
     let map =
         MapLayout { boxes: 1, levels: 99, measure: Measure::Entries, shown: true, width: -5.0 };
-    let layout = Layout { columns: Columns::default(), map }.normalized();
+    let layout = Layout { columns: Columns::default(), map, ..Layout::default() }.normalized();
     let read = layout.map();
     assert_eq!((read.boxes(), read.levels(), read.width()), (10, MAX_LEVELS, 160.0));
     assert_eq!((read.measure(), read.shown()), (Measure::Entries, true));
