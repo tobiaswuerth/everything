@@ -310,6 +310,21 @@ fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last() {
 }
 
 #[test]
+fn in_a_window_too_narrow_for_every_column_the_last_ones_step_out_of_view() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _narrow = harness.set_size(vec2(260.0, 500.0));
+    settle(&mut harness);
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!(harness.query_by_role_and_label(Role::ColumnHeader, NAME).is_some(), "the first stays");
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::ColumnHeader, "Date Modified").is_some());
+}
+
+#[test]
 fn a_column_locked_in_its_menu_keeps_its_width_when_the_columns_are_fitted() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);

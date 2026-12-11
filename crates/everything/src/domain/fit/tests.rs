@@ -73,21 +73,33 @@ fn widths_that_fit_are_kept_as_they_are() {
 fn widths_too_wide_are_cut_from_the_last_column_back_to_the_least() {
     assert_eq!(trimmed(&[100, 200, 50], 330, 40), [100, 190, 40]);
     assert_eq!(trimmed(&[100, 200, 50], 200, 40), [100, 60, 40]);
-    assert_eq!(trimmed(&[100, 200, 50], 100, 40), [40, 40, 40], "the least, when nothing fits");
     assert_eq!(trimmed(&[], 100, 40), Vec::<u32>::new());
+}
+
+#[test]
+fn columns_that_do_not_fit_even_at_the_least_give_way_from_the_last() {
+    assert_eq!(trimmed(&[100, 200, 50], 120, 40), [40, 40, 40], "all three just fit");
+    assert_eq!(trimmed(&[100, 200, 50], 100, 40), [60, 40], "the last steps out");
+    assert_eq!(trimmed(&[100, 200, 50], 30, 40), [40], "the first stays, at the least");
+    assert_eq!(trimmed(&[30, 200], 70, 40), [30, 40], "a column narrower than the least");
 }
 
 proptest! {
     #[test]
-    fn trimmed_widths_fit_and_cut_only_the_last_columns(
+    fn trimmed_widths_fit_and_cut_or_drop_only_the_last_columns(
         widths in prop::collection::vec(0..500_u32, 0..8),
         room in 0..2000_u32,
         least in 0..60_u32,
     ) {
         let cut = trimmed(&widths, room, least);
         let total = |all: &[u32]| all.iter().map(|&width| u64::from(width)).sum::<u64>();
-        let floor: u64 = widths.iter().map(|&width| u64::from(width.min(least))).sum();
-        prop_assert!(total(&cut) <= u64::from(room).max(floor));
+        let floor = |count: usize| {
+            widths.iter().take(count).map(|&width| u64::from(width.min(least))).sum::<u64>()
+        };
+        let kept = cut.len();
+        prop_assert_eq!(kept == 0, widths.is_empty(), "the first column always stays");
+        prop_assert!(kept == widths.len() || floor(kept.saturating_add(1)) > u64::from(room));
+        prop_assert!(total(&cut) <= u64::from(room).max(floor(1)));
         let changed = cut.iter().zip(&widths).position(|(after, before)| after != before);
         if let Some(first) = changed {
             let rest = first.saturating_add(1);
