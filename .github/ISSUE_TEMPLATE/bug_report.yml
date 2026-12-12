@@ -1,0 +1,46 @@
+name: Bug report
+description: Something works differently from what the README or the app says.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `everything.exe --version`.
+      placeholder: everything 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows
+      description: Edition and version, from Settings > System > About.
+      placeholder: Windows 11 Pro 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What you did, from the start of the app, so that someone else sees the same.
+      placeholder: |
+        1. Search for "report"
+        2. Sort by Size
+        3. Drag the scroll bar's handle to the middle and hold it
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual
+      description: What you expected to happen, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: >-
+        Whatever might matter: how many entries are listed, the window's size and the display
+        scaling, mouse or touchpad, live updates or a scan running, a message in the status bar.
+        A screenshot or a short recording helps with anything visual.
