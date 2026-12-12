@@ -49,17 +49,25 @@ fn header_menu(harness: &mut Harness<'_, EverythingApp>, header: &str, item: (Ro
     settle(harness);
 }
 
-fn drag(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
-    let button = |pos: Pos2, pressed: bool| Event::PointerButton {
+const fn button(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
         pos,
         button: PointerButton::Primary,
         pressed,
         modifiers: Modifiers::NONE,
-    };
+    }
+}
+
+// Presses at one place and moves to the other, still pressed.
+fn hold(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
     for event in [Event::PointerMoved(from), button(from, true), Event::PointerMoved(to)] {
         harness.event(event);
         settle(harness);
     }
+}
+
+fn drag(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
+    hold(harness, from, to);
     harness.event(button(to, false));
     settle(harness);
 }
@@ -233,16 +241,10 @@ fn double_click_border(harness: &mut Harness<'_, EverythingApp>, label: &str) {
         harness.step();
     }
     let border = harness.get_by_role_and_label(Role::ColumnHeader, label).rect().right_center();
-    let button = |pressed: bool| Event::PointerButton {
-        pos: border,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
     harness.event(Event::PointerMoved(border));
     harness.step();
     for pressed in [true, false, true, false] {
-        harness.event(button(pressed));
+        harness.event(button(border, pressed));
         harness.step();
     }
     settle(harness);
@@ -285,7 +287,12 @@ fn no_column_can_be_dragged_behind_the_strip_beside_the_list() {
     let _wide = harness.set_size(vec2(1100.0, 600.0));
     settle(&mut harness);
     let rect = harness.get_by_role_and_label(Role::ColumnHeader, NAME).rect();
-    drag(&mut harness, rect.right_center(), rect.translate(vec2(700.0, 0.0)).right_center());
+    let to = rect.translate(vec2(700.0, 0.0)).right_center();
+    hold(&mut harness, rect.right_center(), to);
+    let (held, edge) = ends(&harness);
+    assert!(held <= edge + 1.0, "mid-drag the columns end at {held}, the list at {edge}");
+    harness.event(button(to, false));
+    settle(&mut harness);
     let (columns, list) = ends(&harness);
     assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
     assert!(header_width(&harness, "Date Modified") > 0.0, "the last column still shows");
