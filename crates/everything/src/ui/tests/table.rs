@@ -163,6 +163,21 @@ fn a_layout_that_cannot_be_saved_is_reported() {
 }
 
 #[test]
+fn a_layout_that_could_not_be_saved_is_saved_at_exit_once_it_can_be() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let blocked = layout_file(dir.path());
+    fs::create_dir_all(&blocked).expect("block the file");
+    let mut harness = open(dir.path());
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Path"));
+    assert!(harness.query_by_label_contains("could not access").is_some());
+    fs::remove_dir(&blocked).expect("unblock the file");
+    eframe::App::on_exit(harness.state_mut());
+    let mut saved = layouts(dir.path()).load().expect("saved at exit");
+    assert!(!saved.columns_mut().visible().any(|(column, _)| column == Column::Path));
+}
+
+#[test]
 fn the_dates_made_and_the_types_show_once_their_columns_are_ticked_and_sort_by_type() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);

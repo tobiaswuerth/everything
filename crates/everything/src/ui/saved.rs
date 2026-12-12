@@ -28,9 +28,11 @@ impl Layouts {
 }
 
 // The window's layout as shown and as last saved: a change is saved once no button is held and
-// the window has held still, and at exit. Each save reports whether it failed.
+// the window has held still, and at exit. Each save reports whether it failed; a layout that
+// failed to save is tried again with the next change and at exit, not on every frame.
 #[derive(Debug)]
 pub(super) struct SavedLayout {
+    failed: Option<Layout>,
     layout: Layout,
     // When the window last moved or changed size, while that is not saved yet.
     moved: Option<Duration>,
@@ -78,7 +80,8 @@ impl SavedLayout {
             Ok(layout) => (layout, None),
             Err(error) => (Layout::default(), Some(error.to_string())),
         };
-        let saved = Self { saved: layout.clone(), layout, moved: None, store: layouts.store };
+        let saved =
+            Self { failed: None, saved: layout.clone(), layout, moved: None, store: layouts.store };
         (saved, problem)
     }
 
@@ -88,7 +91,8 @@ impl SavedLayout {
         context: &Context,
         now: Duration,
     ) -> Option<Result<(), String>> {
-        if self.layout == self.saved || context.input(|input| input.pointer.any_down()) {
+        let unchanged = self.layout == self.saved || self.failed.as_ref() == Some(&self.layout);
+        if unchanged || context.input(|input| input.pointer.any_down()) {
             return None;
         }
         let due = self.moved.map(|at| at.saturating_add(SETTLE));
@@ -100,8 +104,17 @@ impl SavedLayout {
     }
 
     fn save(&mut self) -> Result<(), String> {
-        self.saved = self.layout.clone();
         self.moved = None;
-        self.store.save(&self.layout).map_err(|error| error.to_string())
+        match self.store.save(&self.layout) {
+            Ok(()) => {
+                self.saved = self.layout.clone();
+                self.failed = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.failed = Some(self.layout.clone());
+                Err(error.to_string())
+            }
+        }
     }
 }
