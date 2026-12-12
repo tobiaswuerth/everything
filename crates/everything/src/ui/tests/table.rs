@@ -6,10 +6,13 @@ use eframe::egui::{Event, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
-use super::{EverythingApp, fixture, layouts, open, prepare, row_order, settle, type_into_search};
+use super::{
+    EverythingApp, FRAME, app, fixture, layouts, open, prepare, row_order, settle, type_into_search,
+};
 use crate::domain::layout::Layout;
 use crate::domain::order::Column;
-use crate::test_support::{tree, write_file};
+use crate::test_support::{InlineSpawner, tree, write_file};
+use crate::ui::Start;
 
 const NAME: &str = "Name, sorted ascending";
 
@@ -100,6 +103,9 @@ fn dragging_a_column_edge_resizes_it_and_the_width_survives_a_restart() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut harness = open(dir.path());
+    // Wide enough for the column to grow: no column can grow past the list's end.
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
     let rect = harness.get_by_role_and_label(Role::ColumnHeader, "Path").rect();
     drag(&mut harness, rect.right_center(), rect.translate(vec2(60.0, 0.0)).right_center());
     drop(harness);
@@ -187,10 +193,12 @@ fn fit_columns_now_makes_the_columns_as_wide_as_the_list_once() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut harness = open(dir.path());
-    assert!(ends(&harness).0 > ends(&harness).1, "the default columns run past the list");
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!(ends(&harness).0 < ends(&harness).1, "the default columns end short of the list");
     header_menu(&mut harness, "Path", (Role::Button, "Fit columns now"));
     assert!(fits(&harness), "{:?}", ends(&harness));
-    let _wider = harness.set_size(vec2(1000.0, 600.0));
+    let _wider = harness.set_size(vec2(1400.0, 600.0));
     settle(&mut harness);
     assert!(!fits(&harness), "once only: {:?}", ends(&harness));
 }
@@ -216,4 +224,137 @@ fn fit_columns_to_window_keeps_them_as_wide_as_the_list_and_the_choice_is_kept()
     let _narrower = reopened.set_size(vec2(900.0, 600.0));
     settle(&mut reopened);
     assert!(fits(&reopened), "kept: {:?}", ends(&reopened));
+}
+
+// Double-clicks the right border of the column's header.
+fn double_click_border(harness: &mut Harness<'_, EverythingApp>, label: &str) {
+    // Half a second first, so that the clicks start a series of their own.
+    for _frame in 0..30_u32 {
+        harness.step();
+    }
+    let border = harness.get_by_role_and_label(Role::ColumnHeader, label).rect().right_center();
+    let button = |pressed: bool| Event::PointerButton {
+        pos: border,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(Event::PointerMoved(border));
+    harness.step();
+    for pressed in [true, false, true, false] {
+        harness.event(button(pressed));
+        harness.step();
+    }
+    settle(harness);
+}
+
+#[test]
+fn a_double_click_on_a_column_border_fits_the_column_to_its_content() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    // Frames of a sixtieth of a second, so that two clicks fall within the double-click delay.
+    let started = app(dir.path(), Box::new(InlineSpawner), Start::Normal);
+    let mut harness = Harness::builder()
+        .with_step_dt(FRAME)
+        .with_size(vec2(1200.0, 600.0))
+        .build_eframe(move |_| started);
+    settle(&mut harness);
+    let before = header_width(&harness, "Size");
+    double_click_border(&mut harness, "Size");
+    let shrunk = header_width(&harness, "Size");
+    assert!(shrunk < before, "Size from {before} to {shrunk}");
+    let root = dir.path().join("data").display().to_string();
+    let rect = harness.get_by_role_and_label(Role::ColumnHeader, NAME).rect();
+    drag(&mut harness, rect.right_center(), rect.translate(vec2(-150.0, 0.0)).right_center());
+    double_click_border(&mut harness, NAME);
+    // The root's path in full, as the Path of what it holds shows it.
+    let named = harness.query_all_by_label(&root).map(|node| node.rect().width());
+    let widest = named.fold(0.0, f32::max);
+    let grown = header_width(&harness, NAME);
+    assert!(grown >= widest && grown < widest + 30.0, "{grown} for a name {widest} wide");
+    drop(harness);
+    let reopened = open(dir.path());
+    assert!((header_width(&reopened, NAME) - grown).abs() <= 1.0, "kept over a restart");
+}
+
+#[test]
+fn no_column_can_be_dragged_behind_the_strip_beside_the_list() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    let rect = harness.get_by_role_and_label(Role::ColumnHeader, NAME).rect();
+    drag(&mut harness, rect.right_center(), rect.translate(vec2(700.0, 0.0)).right_center());
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!(header_width(&harness, "Date Modified") > 0.0, "the last column still shows");
+}
+
+#[test]
+fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    let (name, modified) = (header_width(&harness, NAME), header_width(&harness, "Date Modified"));
+    let _narrow = harness.set_size(vec2(700.0, 600.0));
+    settle(&mut harness);
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!((header_width(&harness, NAME) - name).abs() <= 1.0, "the first column kept");
+    let _widened = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!((header_width(&harness, "Date Modified") - modified).abs() <= 1.0, "back as chosen");
+}
+
+#[test]
+fn in_a_window_too_narrow_for_every_column_the_last_ones_step_out_of_view() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _narrow = harness.set_size(vec2(260.0, 500.0));
+    settle(&mut harness);
+    let (columns, list) = ends(&harness);
+    assert!(columns <= list + 1.0, "the columns end at {columns}, the list at {list}");
+    assert!(harness.query_by_role_and_label(Role::ColumnHeader, NAME).is_some(), "the first stays");
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    assert!(harness.query_by_role_and_label(Role::ColumnHeader, "Date Modified").is_some());
+}
+
+#[test]
+fn a_column_locked_in_its_menu_keeps_its_width_when_the_columns_are_fitted() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = open(dir.path());
+    let _wide = harness.set_size(vec2(1100.0, 600.0));
+    settle(&mut harness);
+    header_menu(&mut harness, "Path", (Role::CheckBox, "Lock width"));
+    let (path, size) = (header_width(&harness, "Path"), header_width(&harness, "Size"));
+    header_menu(&mut harness, NAME, (Role::Button, "Fit columns now"));
+    assert!(fits(&harness), "{:?}", ends(&harness));
+    assert_eq!((header_width(&harness, "Path"), header_width(&harness, "Size")), (path, size));
+}
+
+#[test]
+fn a_double_click_fit_makes_room_for_the_sort_arrow_of_the_sorted_column() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let started = app(dir.path(), Box::new(InlineSpawner), Start::Normal);
+    let mut harness = Harness::builder()
+        .with_step_dt(FRAME)
+        .with_size(vec2(1200.0, 600.0))
+        .build_eframe(move |_| started);
+    settle(&mut harness);
+    // Status holds no text while every folder is readable, so its title sets its width.
+    header_menu(&mut harness, NAME, (Role::CheckBox, "Status"));
+    double_click_border(&mut harness, "Status");
+    let plain = header_width(&harness, "Status");
+    harness.get_by_role_and_label(Role::ColumnHeader, "Status").click();
+    settle(&mut harness);
+    double_click_border(&mut harness, "Status, sorted ascending");
+    let sorted = header_width(&harness, "Status, sorted ascending");
+    assert!(sorted >= plain + 8.0, "{plain} without the arrow, {sorted} with it");
 }

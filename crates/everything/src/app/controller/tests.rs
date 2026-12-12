@@ -19,6 +19,7 @@ use crate::app::jobs::{Job, Spawner};
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::cache::IndexCache;
+use crate::system::scan::DiskScanner;
 use crate::system::store::SettingsStore;
 use crate::test_support::{
     FailingSpawner, FakeClock, FakeWatcher, HeldSpawner, InlineSpawner, tree, write_file,
@@ -131,7 +132,13 @@ where
     S: Spawner + 'static,
 {
     let shared = Arc::new(clock.clone());
-    Indexer::new(cache(data), Box::new(spawner), Box::new(watcher.clone()), shared, limit)
+    Indexer::new(
+        (cache(data), Arc::new(DiskScanner)),
+        Box::new(spawner),
+        Box::new(watcher.clone()),
+        shared,
+        limit,
+    )
 }
 
 fn polled(controller: &mut Controller) {

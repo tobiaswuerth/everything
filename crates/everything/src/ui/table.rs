@@ -1,34 +1,48 @@
+use alloc::sync::Arc;
+
 use eframe::egui::accesskit::Role;
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
+use eframe::egui::emath::Rangef;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
-    Align, Button, Checkbox, Id, Label, Layout as Flow, Rect, Response, RichText, Sense, Shape,
-    Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Align, Button, Checkbox, Id, Layout as Flow, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
+use super::cells::{header_cell, text_cell};
 use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
 
+use crate::domain::bits::Bits;
+use crate::domain::columns::{Columns, MIN_WIDTH, Mark, Side};
+use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
-use crate::domain::layout::{Columns, Layout, MIN_WIDTH, Side};
+use crate::domain::layout::Layout;
 use crate::domain::order::{Column, Direction};
-use crate::domain::pixels::whole;
+use crate::domain::pixels::{points, whole};
 use crate::domain::snapshot::{self, Snapshot};
 
 #[cfg(test)]
 mod tests;
 
-const ARROW_SIZE: Vec2 = vec2(8.0, 6.0);
 const HEADER_HEIGHT: f32 = 22.0;
+// A column drawn this much wider or narrower than it was shown at was resized by hand.
+const MOVED: f32 = 0.5;
 const ROW_HEIGHT: f32 = 18.0;
+// What the Status column says of a folder the scan could not read.
+const UNREADABLE: &str = "Unreadable";
+
+// A shown column and its width.
+type Shown = (Column, f32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowAction {
     CopyNames,
     CopyPaths,
+    // Lists only what lies in the folder the entry is, or lies in.
+    Filter(EntryId),
     Open(EntryId),
     // A row was clicked: the list takes the keys, so Delete acts on the selected rows.
     Picked,
@@ -40,6 +54,8 @@ struct RowContext<'view> {
     formatter: &'view Formatter,
     rows: &'view [EntryId],
     snapshot: &'view Snapshot,
+    // The folders the scan could not read, by slot.
+    unreadable: &'view Bits,
 }
 
 fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Formatter) -> String {
@@ -51,6 +67,7 @@ fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Format
         Column::Modified => formatter.modified(meta),
         Column::Created => formatter.created(meta),
         Column::Type => kind(entries.name(id), meta.is_dir()),
+        Column::Status => String::new(),
     }
 }
 
@@ -58,10 +75,10 @@ fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Format
 fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
     let columns = layout.columns_mut();
     for column in Column::ALL {
-        let mut shown = columns.is_visible(column);
+        let mut shown = columns.is(column, Mark::Shown);
         let toggle = Checkbox::new(&mut shown, column.label());
         if ui.add_enabled(columns.can_hide(column), toggle).changed() {
-            columns.toggle(column);
+            columns.toggle(column, Mark::Shown);
         }
     }
     drop(ui.separator());
@@ -76,6 +93,11 @@ fn column_menu(ui: &mut Ui, layout: &mut Layout, clicked: Column) -> bool {
         ui.close();
     }
     drop(ui.separator());
+    let mut locked = columns.is(clicked, Mark::Locked);
+    let lock = ui.checkbox(&mut locked, "Lock width");
+    if lock.on_hover_text("Fitting the columns leaves this one as wide as it is").changed() {
+        columns.toggle(clicked, Mark::Locked);
+    }
     let mut always = layout.list().fit_columns();
     if ui.checkbox(&mut always, "Fit columns to window").changed() {
         layout.list_mut().set_fit_columns(always);
@@ -96,6 +118,7 @@ fn table<'ui>(
     refit: Id,
 ) -> TableBuilder<'ui> {
     let refitted = ui.data_mut(|data| data.remove_temp::<bool>(refit)).is_some();
+    let spare = ui.data(|data| data.get_temp::<f32>(refit.with("spare"))).unwrap_or(f32::INFINITY);
     let mut builder = TableBuilder::new(ui)
         .id_salt(signature(columns))
         .auto_shrink([false, false])
@@ -112,48 +135,63 @@ fn table<'ui>(
     if refitted {
         builder.reset();
     }
+    // A column grows at most by the room left after the last one, so that no drag pushes the
+    // columns past the list's end.
     for &(_, width) in columns {
-        builder = builder.column(Width::initial(width).at_least(MIN_WIDTH).resizable(true));
+        let most = Rect::from_min_size(pos2(width, 0.0), vec2(spare.max(0.0), 0.0)).max.x;
+        builder = builder
+            .column(Width::initial(width).range(MIN_WIDTH..=most.max(MIN_WIDTH)).resizable(true));
     }
     builder
 }
 
-// Keeps the widths the table drew, and fits the columns to the list when asked to now, or always
-// when chosen, but not while a column is being dragged.
+// Keeps the widths of the columns resized by hand (drawn at another width than they were shown
+// at), and the room the list had. Fits the columns to the list when asked to now, or always when
+// chosen; otherwise has the table show them cut down to the room where they no longer fit. Not
+// while a column is being dragged.
 fn follow(
     ui: &Ui,
     layout: &mut Layout,
-    measured: Vec<(Column, f32)>,
+    (measured, given): (Vec<Shown>, &[Shown]),
     (drawn, fit_now): (f32, bool),
     (area, refit): (Rect, Id),
 ) {
-    for (column, width) in measured {
-        layout.columns_mut().set_width(column, width);
+    for (&(column, width), &(_, was)) in measured.iter().zip(given) {
+        if Rangef::new(was, width).span().abs() >= MOVED {
+            layout.columns_mut().set_width(column, width);
+        }
     }
+    let widths =
+        measured.iter().fold(0_u32, |total, &(_, width)| total.saturating_add(whole(width)));
+    let margin = u32::try_from(ui.visuals().table.cell_margin.right).unwrap_or_default();
+    let used = whole(drawn).saturating_add(margin);
+    let room = widths.saturating_add(whole(area.right())).saturating_sub(used);
+    let _stored = ui.data_mut(|data| data.insert_temp(refit.with("room"), room));
     let dragging = ui.input(|input| input.pointer.any_down());
     if fit_now || (layout.list().fit_columns() && !dragging) {
-        fit(ui, layout.columns_mut(), (drawn, area.right()), refit);
+        let _fitted = layout.columns_mut().fit(room);
     }
+    let next = shown(layout.columns_mut(), Some(room));
+    let differs = next.iter().zip(&measured).any(|(&(_, to), &(_, at))| whole(to) != whole(at));
+    if differs && !dragging {
+        let _asked = ui.data_mut(|data| data.insert_temp(refit, true));
+        ui.ctx().request_repaint();
+    }
+}
+
+// The shown columns at the widths chosen, cut down to the room where it is known, the last first;
+// the layout keeps widths as whole points, so a width left as chosen comes back as it was.
+fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
+    let chosen: Vec<Shown> = columns.visible().collect();
+    let Some(room) = known else { return chosen };
+    let widths: Vec<u32> = chosen.iter().map(|&(_, width)| whole(width)).collect();
+    let cut = trimmed(&widths, room, whole(MIN_WIDTH));
+    chosen.iter().zip(cut).map(|(&(column, _), to)| (column, points(to))).collect()
 }
 
 // Names the table by its shown columns, so that showing or hiding one starts it afresh.
 fn signature(columns: &[(Column, f32)]) -> String {
     columns.iter().map(|&(column, _)| column.label()).collect::<Vec<_>>().join("|")
-}
-
-// Fits the shown columns to the list: their widths change by the gap between where the table drew
-// the last cell up to, with its margin, and where the list ends. The table takes the new widths
-// from the next frame on.
-fn fit(ui: &Ui, columns: &mut Columns, (drawn, list): (f32, f32), refit: Id) {
-    let widths =
-        columns.visible().fold(0_u32, |total, (_, width)| total.saturating_add(whole(width)));
-    let margin = u32::try_from(ui.visuals().table.cell_margin.right).unwrap_or_default();
-    let used = whole(drawn).saturating_add(margin);
-    let room = widths.saturating_add(whole(list)).saturating_sub(used);
-    if columns.fit(room) {
-        let _stored = ui.data_mut(|data| data.insert_temp(refit, true));
-        ui.ctx().request_repaint();
-    }
 }
 
 fn body_row(
@@ -176,8 +214,13 @@ fn row_cells(
     action: &mut Option<RowAction>,
 ) {
     row.set_selected(selection.contains(id));
+    let unreadable = context.unreadable.contains(id.slot());
     for &(column, _) in context.columns {
-        text_cell(row, column, &cell_text(context.snapshot, id, column, context.formatter));
+        let text = match (column, unreadable) {
+            (Column::Status, true) => UNREADABLE.to_owned(),
+            _ => cell_text(context.snapshot, id, column, context.formatter),
+        };
+        text_cell(row, column, (&text, unreadable && column == Column::Name));
     }
     let response = row.response();
     let opened = response.double_clicked() && selection.picked() == Some(id);
@@ -212,6 +255,7 @@ fn row_menu(ui: &mut Ui, id: EntryId, action: &mut Option<RowAction>) {
         ("Open in Explorer", RowAction::Reveal(id)),
         ("Copy name", RowAction::CopyNames),
         ("Copy full path", RowAction::CopyPaths),
+        ("Filter", RowAction::Filter(id)),
     ];
     for (label, choice) in choices {
         if ui.button(label).clicked() {
@@ -229,12 +273,17 @@ pub(super) fn show(
     asked: (Option<usize>, Option<Scroll>),
 ) -> (Option<Column>, Option<RowAction>, Body) {
     let (sorted_by, direction) = results.sort();
+    let unreadable = Arc::clone(results.unreadable());
     let (snapshot, rows, selection) = results.view();
-    let columns: Vec<(Column, f32)> = layout.columns_mut().visible().collect();
     let refit = ui.scope_id().with("fit columns");
+    // The widths chosen, cut down to the room the list had last frame: a narrow window shows the
+    // columns narrower but keeps the widths chosen.
+    let room = ui.data(|data| data.get_temp::<u32>(refit.with("room")));
+    let columns = shown(layout.columns_mut(), room);
     let area = ui.available_rect_before_wrap();
     let builder = table(ui, &columns, asked, refit);
-    let context = RowContext { columns: &columns, formatter, rows, snapshot };
+    let context =
+        RowContext { columns: &columns, formatter, rows, snapshot, unreadable: &unreadable };
     let mut sort = None;
     let mut action = None;
     let mut fit_now = false;
@@ -271,7 +320,7 @@ pub(super) fn show(
                 body_row(&mut row, &context, selection, &mut action);
             });
         });
-    follow(ui, layout, measured, (drawn, fit_now), (area, refit));
+    follow(ui, layout, (measured, &columns), (drawn, fit_now), (area, refit));
     (sort, action, Body::new(&scrolled, shown.unwrap_or_default()))
 }
 
@@ -284,37 +333,4 @@ fn header_description(column: Column, sorted_by: Column, direction: Direction) -
         Direction::Descending => "descending",
     };
     format!("{}, sorted {order}", column.label())
-}
-
-fn header_cell(ui: &mut Ui, column: Column, sorted_by: Column, direction: Direction) {
-    let title = Label::new(RichText::new(column.label()).strong()).selectable(false).truncate();
-    drop(ui.with_layout(Flow::right_to_left(Align::Center), |inner| {
-        if column == sorted_by {
-            sort_arrow(inner, direction);
-        }
-        drop(inner.with_layout(Flow::left_to_right(Align::Center), |rest| rest.add(title)));
-    }));
-}
-
-fn sort_arrow(ui: &mut Ui, direction: Direction) {
-    let (rect, _) = ui.allocate_exact_size(ARROW_SIZE, Sense::hover());
-    let points = match direction {
-        Direction::Ascending => vec![rect.center_top(), rect.left_bottom(), rect.right_bottom()],
-        Direction::Descending => vec![rect.left_top(), rect.right_top(), rect.center_bottom()],
-    };
-    let color = ui.visuals().strong_text_color();
-    let _shape = ui.painter().add(Shape::convex_polygon(points, color, Stroke::NONE));
-}
-
-fn text_cell(row: &mut TableRow<'_, '_>, column: Column, text: &str) {
-    let flow = match column {
-        Column::Size => Flow::right_to_left(Align::Center),
-        Column::Name | Column::Path | Column::Modified | Column::Created | Column::Type => {
-            Flow::left_to_right(Align::Center)
-        }
-    };
-    drop(row.col(|cell| {
-        let label = Label::new(text).selectable(false).truncate();
-        drop(cell.with_layout(flow, |inner| inner.add(label)));
-    }));
 }

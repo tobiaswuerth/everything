@@ -16,6 +16,8 @@ const QUERIES: [&str; 6] = ["", "a", "\u{3c3}", "b a", "r\\b", "inner"];
 // Names that differ only in case or in the form of a letter fold alike, so their order rests on
 // the exact name.
 const NAMES: &str = "[aAbB\u{e4}\u{c4}\u{3c2}\u{3c3}]{1,2}";
+// Windows' zero time, 1601-01-01, which a listing reports for a time never set.
+const ZERO_TIME: i64 = -11_644_473_600;
 
 fn rounds() -> impl Strategy<Value = Vec<Vec<Step>>> {
     let step = (0..4_u8, 0..50_usize, NAMES, 0..9_u64);
@@ -140,4 +142,34 @@ fn in_path_order_roots_come_first_by_name_and_folders_before_their_contents() {
     assert!(first < second, "roots by name");
     assert!(inner > first, "roots first");
     assert!(first < inner);
+}
+
+fn names(snapshot: &Snapshot, rows: Vec<EntryId>) -> Vec<String> {
+    rows.into_iter().map(|id| snapshot.name(id).to_owned()).collect()
+}
+
+#[test]
+fn entries_without_a_date_come_last_in_either_direction() {
+    let index = flat_index([
+        ("unset", Meta::file(1, 0)),
+        ("old", Meta::file(1, 100)),
+        ("never", Meta::file(1, ZERO_TIME)),
+        ("new", Meta::file(1, 200)),
+        ("far", Meta::file(1, i64::MAX)),
+    ]);
+    let mut snapshot = Snapshot::new(Arc::new(Catalog::new(index)), NAMES_BUDGET);
+    let undated = |mut tail: Vec<String>| {
+        tail.sort();
+        tail
+    };
+    for direction in [Direction::Ascending, Direction::Descending] {
+        let listed = names(&snapshot, rows(&snapshot, "", Column::Modified, direction));
+        let dated = if direction == Direction::Ascending { ["old", "new"] } else { ["new", "old"] };
+        assert_eq!(listed[..2], dated, "{direction:?}: {listed:?}");
+        assert_eq!(undated(listed[2..].to_vec()), ["R:", "far", "never", "unset"]);
+    }
+    let root = EntryId::from_raw(0);
+    let _added = snapshot.delta_mut().added_mut().add(root, "fresh", Meta::file(1, 0));
+    let listed = names(&snapshot, rows(&snapshot, "", Column::Modified, Direction::Descending));
+    assert_eq!(listed[..2], ["new", "old"], "with a live change: {listed:?}");
 }

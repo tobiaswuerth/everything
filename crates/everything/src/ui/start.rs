@@ -1,4 +1,5 @@
 use alloc::sync::Arc;
+use core::fmt;
 use std::path::Path;
 
 use eframe::egui::{self, Context, ViewportCommand, pos2};
@@ -23,8 +24,9 @@ use crate::system::desktop::Explorer;
 use crate::system::fonts;
 use crate::system::instance::{Instance, Listener};
 use crate::system::remove::ShellRemover;
+use crate::system::scan::DiskScanner;
 use crate::system::store::{LayoutStore, SettingsStore};
-use crate::system::tray::{SystemTray, Tray};
+use crate::system::tray::{NOTIFICATION_AREA, Shell, SystemTray, Tray};
 use crate::system::wake::Wake;
 use crate::system::watch::NotifyWatcher;
 use crate::system::win32;
@@ -32,8 +34,24 @@ use crate::system::win32;
 // Where a window lost beyond every monitor comes back, in points from the main monitor's corner.
 const COMEBACK: [f32; 2] = [64.0, 64.0];
 
-fn boxed(tray: SystemTray) -> Box<dyn Tray> {
-    Box::new(tray)
+// The tray icon of a start that may go to the tray, or what kept it from being made; a hidden start
+// adds none.
+pub(super) fn tray<I, E>(
+    start: Start,
+    shell: Shell<I, E>,
+    wake: &Wake,
+) -> (Option<Box<dyn Tray>>, Option<String>)
+where
+    I: 'static,
+    E: fmt::Display + 'static,
+{
+    if !start.docks() {
+        return (None, None);
+    }
+    match SystemTray::start(shell, APP_NAME, drawing::rgba(), drawing::SIDE, wake) {
+        Ok(made) => (Some(Box::new(made)), None),
+        Err(problem) => (None, Some(problem)),
+    }
 }
 
 pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> eframe::Result {
@@ -48,9 +66,8 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
             let (files, font_problem) = fonts::windows_fonts().into_parts();
             theme::install_fonts(&creation.egui_ctx, files);
             let wake = waker(creation.egui_ctx.clone());
-            let tray = SystemTray::start(APP_NAME, drawing::rgba(), drawing::SIDE, &wake);
+            let (docked, tray_problem) = tray(start, NOTIFICATION_AREA, &wake);
             let summons = Listener::start(instance, wake.clone())?;
-            let tray_problem = tray.as_ref().err().cloned();
             let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
             let spawner = ThreadSpawner::new()?;
             let platform = Platform {
@@ -63,10 +80,12 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
                     wake.clone(),
                 ),
                 summons: Box::new(summons),
-                tray: tray.ok().map(boxed),
+                tray: docked,
             };
             let watcher = Box::new(NotifyWatcher::new(wake));
-            let indexer = Indexer::new(cache, Box::new(spawner), watcher, clock, NAMES_BUDGET);
+            let scanner = Arc::new(DiskScanner);
+            let indexer =
+                Indexer::new((cache, scanner), Box::new(spawner), watcher, clock, NAMES_BUDGET);
             let controller = Controller::new(store, indexer);
             title_bar(creation, controller.settings().theme());
             let formatter = Formatter::system();

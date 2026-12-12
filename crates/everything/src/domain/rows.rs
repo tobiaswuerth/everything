@@ -136,6 +136,10 @@ pub(crate) fn sorted(
     let mut rows = merged(main, &matches.extra, |id| sort_key(snapshot, column, id));
     if direction == Direction::Descending {
         rows.reverse();
+        // Entries without a date come last in either direction.
+        let undated = rows.iter().take_while(|&&id| meta_key(column, snapshot.meta(id)).undated());
+        let count = undated.count();
+        rows.rotate_left(count);
     }
     Rows::Listed(rows)
 }

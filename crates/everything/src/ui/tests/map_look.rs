@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use eframe::egui::accesskit::Role;
 use eframe::egui::{Align2, Event, Modifiers, PointerButton, Pos2, Rect, Shape, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::map::{click, drive, saved, sized, with_map};
 use super::scroll::scroll_bar;
@@ -191,4 +191,53 @@ fn the_tile_under_the_pointer_and_only_it_gets_a_stronger_outline() {
     file.hover();
     harness.step();
     assert_eq!(hover_outlines(&harness), [place], "c.bin, not inner that holds it");
+}
+
+// Whether the button of the label is drawn with an outline: a framed rectangle around it.
+fn outlined(harness: &Harness<'_, EverythingApp>, label: &str) -> bool {
+    let button = harness.get_by_role_and_label(Role::Button, label).rect();
+    harness.output().shapes.iter().any(|clipped| {
+        let Shape::Rect(drawn) = &clipped.shape else { return false };
+        !drawn.stroke.is_empty()
+            && drawn.rect.expand(1.0).contains_rect(button.shrink(1.0))
+            && button.expand(1.0).contains_rect(drawn.rect)
+    })
+}
+
+#[test]
+fn the_measure_not_chosen_is_outlined_like_the_size_map_button() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |_| {});
+    assert!(outlined(&harness, "Count"), "Count while Size is chosen");
+    harness.get_by_label("Count").click();
+    settle(&mut harness);
+    assert!(outlined(&harness, "Size"), "Size while Count is chosen");
+}
+
+#[test]
+fn the_tiles_holding_the_one_under_the_pointer_are_outlined_too() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |_| {});
+    let tile = |shown: &Harness<'_, EverythingApp>, name: &str| {
+        let prefix = format!("{name}, ");
+        shown
+            .query_all_by_role(Role::Button)
+            .find(|node| node.accesskit_node().label().unwrap_or_default().starts_with(&prefix))
+            .map(|node| node.rect())
+            .expect("a tile")
+    };
+    let (inner, big) = (tile(&harness, "inner"), tile(&harness, "big"));
+    let file = harness.get_by_role_and_label(Role::Button, "c.bin, 10.0 KB");
+    let place = file.rect();
+    file.hover();
+    harness.step();
+    let shapes = harness.output().shapes.iter().map(|clipped| &clipped.shape);
+    let rects =
+        shapes.filter_map(|shape| if let Shape::Rect(rect) = shape { Some(rect) } else { None });
+    let lineage: Vec<Rect> = rects
+        .filter(|rect| rect.stroke.width.total_cmp(&1.5).is_eq())
+        .map(|rect| rect.rect)
+        .collect();
+    assert!(lineage.contains(&inner) && lineage.contains(&big), "{lineage:?}");
+    assert!(lineage.iter().all(|held| held.contains_rect(place)), "only tiles that hold c.bin");
 }

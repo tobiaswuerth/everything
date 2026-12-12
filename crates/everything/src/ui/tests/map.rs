@@ -2,13 +2,14 @@ use std::fs::{self, File};
 use std::path::Path;
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Event, Key, Modifiers};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Vec2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::{EverythingApp, layouts, open, prepare, settle, type_into_search, visible};
 use crate::domain::footprint::Measure;
 use crate::domain::layout::{Layout, MapChange};
+use crate::domain::search;
 
 pub(super) const MEASURING: &str = "Measuring\u{2026}";
 const NO_SPACE: &str = "The listed entries take up no space; Count shows how many there are.";
@@ -258,4 +259,39 @@ fn entries_that_take_up_no_space_are_told_and_counted_instead() {
     click(&mut harness, "Count");
     assert!(harness.query_by_label(NO_SPACE).is_none());
     assert!(tile(&harness, "a, 2 entries"));
+}
+
+#[test]
+fn filter_in_a_tiles_menu_lists_only_what_lies_in_its_folder() {
+    let dir = drive();
+    let mut harness = with_map(dir.path(), |_| {});
+    menu_item(&mut harness, "inner, 10.0 KB", "Filter");
+    let inner = dir.path().join("data").join("big").join("inner");
+    let searched = harness.get_by_role(Role::TextInput).value().unwrap_or_default();
+    assert_eq!(searched, search::quoted(format!("{}\\", inner.display())));
+    assert!(visible(&harness, "c.bin") && !visible(&harness, "a.bin"));
+}
+
+#[test]
+fn filter_on_a_folder_tile_lists_what_it_holds_and_on_a_file_tile_what_its_folder_holds() {
+    let dir = drive();
+    let folder = dir.path().join("data").join("big");
+    let wanted = search::quoted(format!("{}\\", folder.display()));
+    // Big's own title, above the tiles it holds; the middle of a.bin's tile.
+    let points = [("big, 70.0 KB", vec2(6.0, 6.0)), ("a.bin, 40.0 KB", Vec2::ZERO)];
+    for (tile, offset) in points {
+        let mut harness = with_map(dir.path(), |_| {});
+        let rect = harness.get_by_role_and_label(Role::Button, tile).rect();
+        let at = if offset == Vec2::ZERO { rect.center() } else { rect.left_top() + offset };
+        for pressed in [true, false] {
+            let button = PointerButton::Secondary;
+            let event =
+                Event::PointerButton { pos: at, button, pressed, modifiers: Modifiers::NONE };
+            harness.input_mut().events.extend([Event::PointerMoved(at), event]);
+        }
+        settle(&mut harness);
+        click(&mut harness, "Filter");
+        let searched = harness.get_by_role(Role::TextInput).value().unwrap_or_default();
+        assert_eq!(searched, wanted, "{tile}");
+    }
 }

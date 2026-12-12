@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::domain::index::Meta;
-use crate::domain::order::extension;
+use crate::domain::order::{dated, extension};
 use crate::domain::steps::step;
 
 #[cfg(test)]
@@ -28,15 +28,13 @@ pub(crate) struct Formatter {
 impl Formatter {
     // When an entry was made, where that is known.
     pub(crate) fn created(&self, meta: Meta) -> String {
-        Some(meta.created())
-            .filter(|&seconds| seconds != 0)
-            .map_or_else(String::new, |seconds| self.shown(seconds, TIME_FORMAT))
+        self.time(meta.created())
     }
 
     // A time to the year, month or day, coarse to fine, as the scroll map marks it: No date where
     // none is known.
     pub(crate) fn date(&self, seconds: i64, level: u8) -> String {
-        if seconds == 0 {
+        if !dated(seconds) {
             return NO_DATE.to_owned();
         }
         let finest = DATE_FORMATS.len().saturating_sub(1);
@@ -45,7 +43,7 @@ impl Formatter {
     }
 
     pub(crate) fn modified(&self, meta: Meta) -> String {
-        self.shown(meta.modified(), TIME_FORMAT)
+        self.time(meta.modified())
     }
 
     fn shown(&self, seconds: i64, format: &str) -> String {
@@ -56,6 +54,11 @@ impl Formatter {
 
     pub(crate) fn system() -> Self {
         Self { zone: TimeZone::system() }
+    }
+
+    // A time to the minute for a column, empty where there is no date.
+    fn time(&self, seconds: i64) -> String {
+        if dated(seconds) { self.shown(seconds, TIME_FORMAT) } else { String::new() }
     }
 
     #[cfg(test)]

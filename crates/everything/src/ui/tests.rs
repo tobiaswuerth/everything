@@ -14,6 +14,7 @@ mod settings;
 mod strip;
 mod table;
 mod tray;
+mod unreadable;
 mod window;
 
 use alloc::sync::Arc;
@@ -37,6 +38,7 @@ use crate::domain::index::NAMES_BUDGET;
 use crate::domain::placement::Placement;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
+use crate::system::scan::DiskScanner;
 use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::system::wake::Wake;
@@ -47,7 +49,7 @@ use crate::test_support::{
 use crate::ui::Start;
 use crate::ui::format::Formatter;
 
-const FRAME: f32 = 1.0 / 60.0;
+pub(super) const FRAME: f32 = 1.0 / 60.0;
 
 fn store(dir: &Path) -> SettingsStore {
     SettingsStore::in_dir(&dir.join("appdata"))
@@ -86,7 +88,13 @@ fn indexer(
 ) -> Indexer {
     let cache = IndexCache::in_dir(&dir.join("appdata"));
     let shared = Arc::new(clock.clone());
-    Indexer::new(cache, spawner, Box::new(watcher.clone()), shared, NAMES_BUDGET)
+    Indexer::new(
+        (cache, Arc::new(DiskScanner)),
+        spawner,
+        Box::new(watcher.clone()),
+        shared,
+        NAMES_BUDGET,
+    )
 }
 
 fn layouts(dir: &Path) -> LayoutStore {
@@ -278,7 +286,8 @@ fn unreadable_locations_are_counted_in_the_status_bar() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let harness = open(dir.path());
-    assert!(harness.query_by_label("6 objects | 1 not readable").is_some());
+    assert!(harness.query_by_label("6 objects").is_some());
+    assert!(harness.query_by_role_and_label(Role::Link, "1 not readable").is_some());
 }
 
 #[test]
@@ -327,7 +336,7 @@ fn hovering_the_unreadable_count_lists_the_locations() {
     let missing = dir.path().join("missing");
     prepare(dir.path(), &[&dir.path().join("data"), &missing]);
     let mut harness = open(dir.path());
-    hover_for_tip(&mut harness, "6 objects | 1 not readable");
+    hover_for_tip(&mut harness, "1 not readable");
     assert!(harness.query_by_label(&missing.display().to_string()).is_some());
 }
 

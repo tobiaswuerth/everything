@@ -1,3 +1,4 @@
+mod cells;
 mod dock;
 mod edge;
 mod format;
@@ -8,9 +9,11 @@ mod saved;
 mod scale;
 mod settings;
 mod start;
+mod status;
 mod strip;
 mod table;
 mod theme;
+mod tile;
 
 use alloc::sync::Arc;
 use std::path::Path;
@@ -26,16 +29,17 @@ use crate::app::indexer::BUSY_POLL;
 use crate::app::measure::Measurer;
 use crate::app::notes::Notes;
 use crate::app::removal::Removals;
+use crate::app::results::Results;
 use crate::domain::index::EntryId;
 use crate::domain::layout::MapChange;
 use crate::domain::order;
+use crate::domain::search;
 use crate::domain::snapshot::Snapshot;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
 use crate::system::tray::Tray;
 use dock::Dock;
-use format::{Formatter, count};
-use indexing::Indexing;
+use format::Formatter;
 use map::Map;
 use removal::Removing;
 pub(crate) use saved::Layouts;
@@ -51,8 +55,6 @@ pub(crate) use start::launch;
 
 const APP_NAME: &str = "everything";
 const LINE_BREAK: &str = "\r\n";
-const MAX_LISTED_UNREADABLE: usize = 20;
-const MAX_MESSAGE_CHARS: usize = 300;
 const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,14 @@ pub(crate) enum Start {
     Hidden,
     Minimized,
     Normal,
+}
+
+impl Start {
+    // Whether the window may go to the tray: a hidden start keeps out of sight altogether, without
+    // a tray icon too.
+    const fn docks(self) -> bool {
+        !matches!(self, Self::Hidden)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,7 +105,6 @@ pub(crate) struct EverythingApp {
     dock: Dock,
     draft: Option<Draft>,
     formatter: Formatter,
-    indexing: Indexing,
     list_keys: bool,
     map: Map,
     notes: Notes<Concern>,
@@ -129,10 +138,9 @@ impl EverythingApp {
             clock: platform.clock,
             controller,
             desktop: platform.desktop,
-            dock: Dock::new(platform.tray, start != Start::Hidden),
+            dock: Dock::new(platform.tray, start.docks()),
             draft: None,
             formatter,
-            indexing: Indexing::default(),
             saved,
             scroll: None,
             list_keys: false,
@@ -147,27 +155,30 @@ impl EverythingApp {
     }
 
     fn perform(&mut self, context: &Context, action: RowAction) {
-        let (snapshot, rows, selection) = self.controller.results_mut().view();
-        let lines = |part: fn(&Snapshot, EntryId) -> String| {
-            let selected = selection.ordered(rows);
-            selected.into_iter().map(|id| part(snapshot, id)).collect::<Vec<_>>().join(LINE_BREAK)
-        };
+        let results = self.controller.results_mut();
         let started = match action {
             RowAction::CopyNames => {
-                context.copy_text(lines(|entries, id| entries.name(id).to_owned()));
+                context.copy_text(selected(results, |entries, id| entries.name(id).to_owned()));
                 None
             }
             RowAction::CopyPaths => {
-                context.copy_text(lines(Snapshot::path));
+                context
+                    .copy_text(selected(results, |entries, id| search::quoted(entries.path(id))));
                 None
             }
-            RowAction::Open(id) => Some(self.desktop.open(Path::new(&snapshot.path(id)))),
+            RowAction::Filter(id) => {
+                filter_to(&mut self.controller, &mut self.query, id);
+                None
+            }
+            RowAction::Open(id) => Some(self.desktop.open(Path::new(&results.snapshot().path(id)))),
             RowAction::Picked => {
                 self.list_keys = true;
                 context.memory_mut(Memory::stop_text_input);
                 None
             }
-            RowAction::Reveal(id) => Some(self.desktop.reveal(Path::new(&snapshot.path(id)))),
+            RowAction::Reveal(id) => {
+                Some(self.desktop.reveal(Path::new(&results.snapshot().path(id))))
+            }
         };
         if let Some(outcome) = started {
             let problem = outcome.err().map(|error| format!("could not start Explorer: {error}"));
@@ -180,7 +191,7 @@ impl EverythingApp {
             let settings = self.controller.settings();
             let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
         }
-        self.indexing.show(ui, &mut self.controller, self.clock.now());
+        indexing::show(ui, &mut self.controller);
         let map = self.saved.current().map().shown();
         if ui.add(Button::selectable(map, "Size map").frame_when_inactive(true)).clicked() {
             self.saved.current_mut().map_mut().change(MapChange::Shown(!map));
@@ -198,32 +209,6 @@ impl EverythingApp {
             && settings::show(context, draft, &mut self.controller)
         {
             self.draft = None;
-        }
-    }
-
-    fn status_bar(&self, ui: &mut Ui) {
-        let results = self.controller.results();
-        let shown = format!("{} objects", count(results.rows().len()));
-        let mut parts = match (self.controller.indexer().scanned(), results.generation()) {
-            (None, _) => vec![shown],
-            (Some(entries), 0) => {
-                vec![format!("Indexing\u{2026} {} entries so far", count(entries))]
-            }
-            (Some(entries), _) => {
-                vec![shown, format!("updating the index\u{2026} {} entries so far", count(entries))]
-            }
-        };
-        let unreadable = self.controller.unreadable();
-        if !unreadable.is_empty() {
-            parts.push(format!("{} not readable", count(unreadable.len())));
-        }
-        parts.extend(self.controller.notes().map(clipped));
-        parts.extend(self.notes.lines().map(clipped));
-        let listed: Vec<&str> =
-            unreadable.iter().take(MAX_LISTED_UNREADABLE).map(String::as_str).collect();
-        let label = ui.label(parts.join(" | "));
-        if !listed.is_empty() {
-            drop(label.on_hover_text(listed.join("\n")));
         }
     }
 
@@ -279,10 +264,10 @@ impl eframe::App for EverythingApp {
                 .frame(bar)
                 .show(ui, |top| top.horizontal(|row| self.search_bar(row))),
         );
-        drop(Panel::bottom("status").frame(bar).show(ui, |bottom| self.status_bar(bottom)));
+        status::show(ui, bar, (&mut self.controller, &self.notes, self.saved.current_mut()));
         let mapped = self.controller.settings().scroll_map();
         let layout = self.saved.current_mut();
-        let shown = (self.query.as_str(), self.clock.now(), strip::room_for_map(ui, mapped));
+        let shown = (&mut self.query, self.clock.now(), strip::room_for_map(ui, mapped));
         let reveal = self.map.show(ui, layout.map_mut(), self.controller.results_mut(), shown);
         let place = strip::reserve(ui, mapped, layout.list_mut());
         let (sort, action, body) = CentralPanel::default()
@@ -335,13 +320,17 @@ fn started(startup: Startup, ctx: &Context) -> Startup {
     }
 }
 
-fn clipped(text: &str) -> String {
-    let mut characters = text.chars();
-    let mut shown: String = characters.by_ref().take(MAX_MESSAGE_CHARS).collect();
-    if characters.next().is_some() {
-        shown.push('\u{2026}');
-    }
-    shown
+// The selected rows in the order of the list, each as the part of it given, one to a line.
+fn selected(results: &mut Results, part: fn(&Snapshot, EntryId) -> String) -> String {
+    let (snapshot, rows, selection) = results.view();
+    let chosen = selection.ordered(rows);
+    chosen.into_iter().map(|id| part(snapshot, id)).collect::<Vec<_>>().join(LINE_BREAK)
+}
+
+// Searches for what lies in the folder the entry is, or lies in, as if it had been typed.
+fn filter_to(controller: &mut Controller, query: &mut String, id: EntryId) {
+    *query = search::within(controller.results().snapshot(), id);
+    controller.results_mut().set_query(query);
 }
 
 // The search box has the keys unless the list, a dialog or another field has them, and typing

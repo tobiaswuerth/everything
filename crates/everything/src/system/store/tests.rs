@@ -11,8 +11,9 @@ use serde::Serialize;
 use serde::ser::{Error as _, Serializer};
 
 use super::{LayoutStore, SettingsStore, StoreError, TomlFile};
+use crate::domain::columns::{Mark, Side};
 use crate::domain::footprint::Measure;
-use crate::domain::layout::{Layout, MapChange, Side};
+use crate::domain::layout::{Layout, MapChange};
 use crate::domain::order::Column;
 use crate::domain::settings::{Settings, SettingsDraft, Theme};
 use crate::system::data_dir::{random_suffix, resolve};
@@ -203,7 +204,8 @@ fn a_saved_layout_loads_back_and_a_missing_one_is_the_default() {
     let store = LayoutStore::in_dir(dir.path());
     assert_eq!(store.load().expect("default"), Layout::default());
     let mut layout = Layout::default();
-    layout.columns_mut().toggle(Column::Path);
+    layout.columns_mut().toggle(Column::Path, Mark::Shown);
+    layout.columns_mut().toggle(Column::Size, Mark::Locked);
     layout.columns_mut().set_width(Column::Name, 321.5);
     layout.columns_mut().shift(Column::Size, Side::Left);
     layout.list_mut().set_fit_columns(true);

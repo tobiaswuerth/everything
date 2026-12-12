@@ -14,12 +14,18 @@ use super::{
     visible,
 };
 use crate::domain::settings::{Settings, SettingsDraft};
-use crate::system::tray::{Tray, TrayCommand};
+use crate::system::tray::{Shell, Tray, TrayCommand};
+use crate::system::wake::Wake;
 use crate::test_support::{FakeClock, FakeSummons, FakeTray, RecordingDesktop};
-use crate::ui::start::waker;
+use crate::ui::start::{self, waker};
 use crate::ui::{Platform, Start};
 
 const NO_ICON: &str = "could not create the tray icon: no shell";
+
+// A notification area that adds nothing: Windows remembers for good every program that ever added
+// an icon, so no test adds one.
+#[derive(Debug)]
+struct Quiet;
 
 // A tray whose icon cannot be shown while `failing` is set.
 struct Flaky {
@@ -258,4 +264,19 @@ fn a_second_start_brings_the_window_back_unless_it_was_started_hidden() {
         assert_eq!(commands.contains(&ViewportCommand::Focus), shows, "{start:?}: {commands:?}");
         assert_eq!(commands.contains(&ViewportCommand::Visible(true)), shows, "{start:?}");
     }
+}
+
+#[test]
+fn a_hidden_start_adds_no_tray_icon_and_the_others_add_one_or_say_why_not() {
+    let wake = Wake::new(|| {});
+    let quiet: Shell<Quiet, &str> = (|_builder| Ok(Quiet), |_icon, _shown| Ok(()));
+    let (hidden, nothing) = start::tray(Start::Hidden, quiet, &wake);
+    assert!(hidden.is_none() && nothing.is_none(), "no icon, and no problem with it");
+    let (normal, fine) = start::tray(Start::Normal, quiet, &wake);
+    assert!(normal.is_some() && fine.is_none());
+    let refused: Shell<Quiet, &str> =
+        (|_builder| Err("no notification area"), |_icon, _shown| Ok(()));
+    let (minimized, problem) = start::tray(Start::Minimized, refused, &wake);
+    assert!(minimized.is_none());
+    assert_eq!(problem.as_deref(), Some("could not create the tray icon: no notification area"));
 }

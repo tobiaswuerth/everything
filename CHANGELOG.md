@@ -2,6 +2,32 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- Filter, in a row's menu and in a size-map tile's menu, lists only what lies in that folder, or for a file in the folder it lies in ([#66](https://github.com/tobiaswuerth/everything/issues/66)).
+- The search takes a term in double quotes as one, spaces and all (`"my docs"`); a quote left open runs to the end ([#66](https://github.com/tobiaswuerth/everything/issues/66)).
+- Folders that cannot be read show their name in the error colour, with a tip that what they hold is not indexed. A Status column, hidden until ticked, says Unreadable, and a click on the status bar's count of such folders shows it and sorts them first; hovering the count still names them ([#69](https://github.com/tobiaswuerth/everything/issues/69)).
+- Lock width, in a header's menu, keeps a column as wide as it is when the columns are fitted, so the unlocked ones share the room. Size, the dates and Status are locked by default, and Size and the dates start as wide as their values; `layout.toml` keeps a lock as `locked` ([#59](https://github.com/tobiaswuerth/everything/issues/59)).
+- A double-click on a column's border fits the column to its content ([#57](https://github.com/tobiaswuerth/everything/issues/57)).
+- Hovering a tile of the size map also outlines the tiles that hold it, up to the top ([#68](https://github.com/tobiaswuerth/everything/issues/68)).
+
+### Changed
+
+- Live shows its green dot alone; the ring that blinked around it on each change is gone ([#56](https://github.com/tobiaswuerth/everything/issues/56)).
+- The size map's Size and Count buttons keep an outline while off ([#65](https://github.com/tobiaswuerth/everything/issues/65)).
+- The largest tiles of the size map take a colour each, on whichever drive they lie, and the rest share the default ([#60](https://github.com/tobiaswuerth/everything/issues/60)).
+- Copy full path puts a path that holds a space in double quotes ([#62](https://github.com/tobiaswuerth/everything/issues/62)).
+- Sorted by a date, entries without one come last in either direction ([#64](https://github.com/tobiaswuerth/everything/issues/64)).
+- The README's screenshot shows the window at rest ([#61](https://github.com/tobiaswuerth/everything/issues/61)).
+
+### Fixed
+
+- A selection survives a full scan: the entries at the same paths stay selected ([#67](https://github.com/tobiaswuerth/everything/issues/67)).
+- No column reaches behind the scroll map: a dragged column stops at the strip, and in a window too narrow for the columns the last ones give way, narrower first and then out of view, coming back as chosen once there is room ([#58](https://github.com/tobiaswuerth/everything/issues/58)).
+- A hidden start adds no tray icon, as documented, so the gate's runs no longer leave entries in Windows' list of tray icons ([#70](https://github.com/tobiaswuerth/everything/issues/70)).
+
 ## [0.6.1] - 2026-12-11
 
 ### Changed
@@ -155,6 +181,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[0.7.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.7.0
 [0.6.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.1
 [0.6.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.0
 [0.5.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.5.0

@@ -10,9 +10,12 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::app::jobs::{Job, Spawner};
 use crate::domain::changes::Changes;
+use crate::domain::filter::ExcludeRules;
+use crate::domain::index::Index;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
 use crate::system::remove::{Removal, Remover};
+use crate::system::scan::{Progress, ScanError, ScanReport, Scanner};
 use crate::system::tray::{Tray, TrayCommand};
 use crate::system::watch::{Feed, Watcher, Watching};
 
@@ -33,6 +36,29 @@ impl Spawner for FailingSpawner {
     fn spawn(&self, job: Job) -> io::Result<()> {
         drop(job);
         Err(io::Error::other("no threads left"))
+    }
+}
+
+// Finds the same made-up tree wherever it is asked to look: a scan of folders that exist only in a
+// test.
+#[derive(Debug)]
+pub(crate) struct FixedScanner(Index);
+
+impl FixedScanner {
+    pub(crate) const fn new(index: Index) -> Self {
+        Self(index)
+    }
+}
+
+impl Scanner for FixedScanner {
+    fn scan(
+        &self,
+        _roots: &[PathBuf],
+        _rules: &ExcludeRules,
+        _progress: &Progress,
+        _limit: u32,
+    ) -> Result<ScanReport, ScanError> {
+        Ok(ScanReport::new(self.0.clone(), Vec::new()))
     }
 }
 

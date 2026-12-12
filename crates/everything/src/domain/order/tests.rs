@@ -2,7 +2,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use proptest::prelude::*;
 
-use super::{Catalog, Column, Direction, clicked, keyed_order};
+use super::{Catalog, Column, Direction, clicked, keyed_order, meta_key};
 use crate::domain::index::{EntryId, Index, Meta, fold};
 use crate::test_support::{flat_index, index_of, random_tree};
 
@@ -112,7 +112,7 @@ fn orders_are_computed_once() {
 #[test]
 fn columns_have_labels_and_directions_flip() {
     let labels: Vec<&str> = Column::ALL.iter().map(|column| column.label()).collect();
-    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified", "Date Created", "Type"]);
+    assert_eq!(labels, ["Name", "Path", "Size", "Date Modified", "Date Created", "Type", "Status"]);
     assert_eq!(Direction::Ascending.reversed(), Direction::Descending);
     assert_eq!(Direction::Descending.reversed(), Direction::Ascending);
 }
@@ -153,7 +153,7 @@ proptest! {
         let sizes = ascending_by(catalog.order(Column::Size), |id| {
             (!index.meta(id).is_dir(), index.meta(id).size())
         });
-        let times = ascending_by(catalog.order(Column::Modified), |id| index.meta(id).modified());
+        let times = ascending_by(catalog.order(Column::Modified), |id| meta_key(Column::Modified, index.meta(id)));
         prop_assert!(names && sizes && times);
     }
 }
@@ -245,7 +245,7 @@ fn type_order_puts_folders_first_then_files_without_a_type_then_types_each_by_na
 }
 
 #[test]
-fn created_order_is_oldest_first_with_unknown_times_as_oldest() {
+fn created_order_is_oldest_first_with_unknown_times_last() {
     let catalog = Catalog::new(index_of(&[
         ("D:", Meta::dir(9).with_created(5)),
         ("D:\\new.txt", Meta::file(1, 1).with_created(8)),
@@ -254,7 +254,7 @@ fn created_order_is_oldest_first_with_unknown_times_as_oldest() {
     ]));
     assert_eq!(
         paths(&catalog, Column::Created),
-        ["D:\\old.txt", "D:\\unknown.txt", "D:", "D:\\new.txt"]
+        ["D:\\old.txt", "D:", "D:\\new.txt", "D:\\unknown.txt"]
     );
 }
 

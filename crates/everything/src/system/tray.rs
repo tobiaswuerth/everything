@@ -10,6 +10,14 @@ use super::wake::Wake;
 #[cfg(test)]
 mod tests;
 
+// The notification area: the shell's calls that add a tray icon and show or hide it.
+pub(crate) const NOTIFICATION_AREA: Shell<TrayIcon, tray_icon::Error> =
+    (TrayIconBuilder::build, TrayIcon::set_visible);
+
+// The two calls into the shell behind a tray icon: adding it, and showing or hiding it. Windows
+// remembers for good every program that ever added an icon, so tests pass calls that add none.
+pub(crate) type Shell<I, E> = (fn(TrayIconBuilder) -> Result<I, E>, fn(&I, bool) -> Result<(), E>);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrayCommand {
     Exit,
@@ -21,13 +29,18 @@ pub(crate) trait Tray {
     fn set_visible(&self, visible: bool) -> Result<(), String>;
 }
 
-pub(crate) struct SystemTray {
+pub(crate) struct SystemTray<I, E> {
     commands: Receiver<TrayCommand>,
-    icon: TrayIcon,
+    display: fn(&I, bool) -> Result<(), E>,
+    icon: I,
 }
 
-impl SystemTray {
+impl<I, E> SystemTray<I, E>
+where
+    E: fmt::Display,
+{
     pub(crate) fn start(
+        (add, display): Shell<I, E>,
         title: &str,
         rgba: Vec<u8>,
         side: u32,
@@ -37,28 +50,30 @@ impl SystemTray {
         let show_item = MenuItem::new("Show", true, None);
         let exit_item = MenuItem::new("Exit", true, None);
         let menu = Menu::with_items(&[&show_item, &exit_item]).map_err(failed)?;
-        let icon = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
             .with_icon(image(rgba, side)?)
             .with_tooltip(title)
             .with_menu(Box::new(menu))
-            .with_menu_on_left_click(false)
-            .build()
-            .map_err(failed)?;
+            .with_menu_on_left_click(false);
+        let icon = add(builder).map_err(failed)?;
         let (show, exit) = (show_item.id().clone(), exit_item.id().clone());
         let menu_events = menu_handler(show, exit, sender.clone(), wake.clone());
         let _previous = MenuEvent::set_event_handler(Some(Arc::new(menu_events)));
         TrayIconEvent::set_event_handler(Some(icon_handler(sender, wake.clone())));
-        Ok(Self { commands, icon })
+        Ok(Self { commands, display, icon })
     }
 }
 
-impl Tray for SystemTray {
+impl<I, E> Tray for SystemTray<I, E>
+where
+    E: fmt::Display,
+{
     fn next(&self) -> Option<TrayCommand> {
         self.commands.try_recv().ok()
     }
 
     fn set_visible(&self, visible: bool) -> Result<(), String> {
-        self.icon.set_visible(visible).map_err(failed)
+        (self.display)(&self.icon, visible).map_err(failed)
     }
 }
 

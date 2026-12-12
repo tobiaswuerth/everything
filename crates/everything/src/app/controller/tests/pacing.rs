@@ -9,6 +9,7 @@ use crate::app::clock::Clock;
 use crate::app::indexer::Indexer;
 use crate::app::jobs::Spawner;
 use crate::domain::index::NAMES_BUDGET;
+use crate::system::scan::DiskScanner;
 use crate::test_support::{FakeClock, FakeWatcher, HeldSpawner, tree};
 
 const BUSY: Option<Duration> = Some(Duration::from_millis(100));
@@ -43,7 +44,13 @@ fn under_way(data: &Path, clock: Arc<dyn Clock>) -> UnderWay {
     let (spawner, watcher) = (HeldSpawner::default(), FakeWatcher::default());
     let store = store_with(data, &settings(&data.join("files"), ""));
     let jobs = Box::new(spawner.clone());
-    let indexer = Indexer::new(cache(data), jobs, Box::new(watcher.clone()), clock, NAMES_BUDGET);
+    let indexer = Indexer::new(
+        (cache(data), Arc::new(DiskScanner)),
+        jobs,
+        Box::new(watcher.clone()),
+        clock,
+        NAMES_BUDGET,
+    );
     let mut controller = Controller::new(store, indexer);
     spawner.run_all();
     let root = data.join("files");

@@ -13,7 +13,7 @@ use crate::domain::filter::ExcludeRules;
 use crate::domain::settings::Settings;
 use crate::system::cache::IndexCache;
 use crate::system::roots::roots_or_drives;
-use crate::system::scan::Progress;
+use crate::system::scan::{Progress, Scanner};
 use crate::system::watch::Watcher;
 
 pub(crate) const BUSY_POLL: Duration = Duration::from_millis(100);
@@ -50,6 +50,7 @@ pub(crate) struct Indexer {
     name_limit: u32,
     rules: ExcludeRules,
     running: Option<Running>,
+    scanner: Arc<dyn Scanner>,
     spawner: Box<dyn Spawner>,
     watcher: Box<dyn Watcher>,
 }
@@ -86,15 +87,17 @@ impl Indexer {
         self.live.follows_everything()
     }
 
+    // Where the index comes from (its file, and the scanner of the folders it holds), what runs
+    // its jobs, what reports changes, the clock, and the longest a name may be.
     pub(crate) fn new(
-        cache: IndexCache,
+        (cache, scanner): (IndexCache, Arc<dyn Scanner>),
         spawner: Box<dyn Spawner>,
         watcher: Box<dyn Watcher>,
         clock: Arc<dyn Clock>,
         name_limit: u32,
     ) -> Self {
-        let (live, rules) = (Live::default(), ExcludeRules::default());
-        Self { cache, clock, live, name_limit, rules, running: None, spawner, watcher }
+        let (live, rules, running) = (Live::default(), ExcludeRules::default(), None);
+        Self { cache, clock, live, name_limit, rules, running, scanner, spawner, watcher }
     }
 
     pub(crate) fn next(&mut self, now: Duration) -> Option<Update> {
@@ -158,7 +161,7 @@ impl Indexer {
             load.then(|| jobs::load(self.cache.clone(), key.clone(), limit, sender.clone()));
         let progress = Arc::new(Progress::default());
         let plan = Plan::new(self.cache.clone(), key, limit, roots, rules);
-        let scanning = jobs::scan(plan, Arc::clone(&progress), sender);
+        let scanning = jobs::scan(plan, Arc::clone(&self.scanner), Arc::clone(&progress), sender);
         let jobs = loading.into_iter().chain(iter::once(scanning)).collect();
         let running = Running::launch(self.spawner.as_ref(), jobs, true, progress, updates)?;
         self.running = Some(running);
