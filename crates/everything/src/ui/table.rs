@@ -179,21 +179,14 @@ fn follow(
     }
 }
 
-// The shown columns at the widths chosen, cut down to the room where it is known, the last first.
+// The shown columns at the widths chosen, cut down to the room where it is known, the last first;
+// the layout keeps widths as whole points, so a width left as chosen comes back as it was.
 fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
     let chosen: Vec<Shown> = columns.visible().collect();
     let Some(room) = known else { return chosen };
     let widths: Vec<u32> = chosen.iter().map(|&(_, width)| whole(width)).collect();
     let cut = trimmed(&widths, room, whole(MIN_WIDTH));
-    chosen
-        .iter()
-        .zip(cut)
-        .map(
-            |(&(column, width), to)| {
-                if to < whole(width) { (column, points(to)) } else { (column, width) }
-            },
-        )
-        .collect()
+    chosen.iter().zip(cut).map(|(&(column, _), to)| (column, points(to))).collect()
 }
 
 // Names the table by its shown columns, so that showing or hiding one starts it afresh.
