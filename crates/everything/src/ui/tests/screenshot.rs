@@ -5,8 +5,9 @@ use alloc::sync::Arc;
 use std::collections::HashMap;
 use std::path::Path;
 
-use eframe::egui::Theme;
-use egui_kittest::{Harness, SnapshotOptions};
+use eframe::App as _;
+use eframe::egui::{Color32, Theme, ecolor};
+use egui_kittest::{Harness, SnapshotOptions, image_snapshot_options};
 
 use super::{EverythingApp, app_with, layouts, platform, store};
 use crate::app::indexer::Indexer;
@@ -129,6 +130,24 @@ fn the_readme_shows_the_window_with_its_size_map() {
     let dir = tempfile::tempdir().expect("temporary folder");
     prepare_demo(dir.path());
     let mut harness = demo_window(dir.path());
+    let mut frame = harness.render().expect("renders");
+    // The renderer clears to transparent where the window clears to the app's clear colour, which
+    // shows wherever no panel paints. The colour is in gamma space already: bytes only scale it.
+    let style = harness.ctx.global_style();
+    let cleared = harness.state().clear_color(&style.visuals);
+    let background = premultiplied(cleared.map(ecolor::linear_u8_from_linear_f32));
+    let (pixels, _rest) = frame.as_chunks_mut::<4>();
+    for pixel in pixels {
+        *pixel = background.blend(premultiplied(*pixel)).to_array();
+    }
+    assert!(
+        frame.pixels().all(|pixel| pixel.0[3] == u8::MAX),
+        "the window has no see-through pixel"
+    );
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
-    harness.snapshot_options("screenshot", &SnapshotOptions::new().output_path(docs));
+    image_snapshot_options(&frame, "screenshot", &SnapshotOptions::new().output_path(docs));
+}
+
+const fn premultiplied([red, green, blue, alpha]: [u8; 4]) -> Color32 {
+    Color32::from_rgba_premultiplied(red, green, blue, alpha)
 }
