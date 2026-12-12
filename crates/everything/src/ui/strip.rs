@@ -31,7 +31,8 @@ const HANDLE_ROUND: u8 = 4;
 const GAP: i8 = 4;
 // Where the labels start in the map: past the longest tick and a little space.
 const LABELS_FROM: f32 = 12.0;
-// The room the list keeps however narrow the window: the size map and the strip yield first.
+// The room the list keeps however narrow the window: the size map yields first, and the strip
+// down to its least width, STRIP_MIN, which it keeps even where the list then has less.
 const LIST_ROOM: f32 = 160.0;
 // The widths the scroll map may take.
 const MAP_WIDTHS: Rangef = Rangef { min: MIN_SCROLL_MAP_WIDTH, max: MAX_SCROLL_MAP_WIDTH };

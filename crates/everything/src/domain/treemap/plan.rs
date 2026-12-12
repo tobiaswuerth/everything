@@ -183,14 +183,14 @@ impl Planner<'_> {
         })
     }
 
-    // Lays out the folder's contents and queues those that could open in turn; a folder that
-    // would show nothing of its own, only the rest of itself, stays closed.
     // How many tiles there may be once the opening is laid out: folders asked to be shown inside
     // take tiles of their own beyond the overview's.
     const fn limit(&self, drilled: bool) -> usize {
         if drilled { self.budget } else { self.view.cap }
     }
 
+    // Lays out the folder's contents and queues those that could open in turn; a folder that
+    // would show nothing of its own, only the rest of itself, stays closed.
     fn open(&self, opening: Opening, placed: &mut Vec<Placed>, queue: &mut Queue) {
         let tiles = self.limit(opening.drilled).saturating_sub(placed.len());
         let area = opening.space.area();

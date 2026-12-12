@@ -11,6 +11,8 @@ mod screenshot;
 mod scroll;
 mod scroll_map;
 mod settings;
+mod sign_in;
+mod starts;
 mod strip;
 mod table;
 mod tray;
@@ -22,9 +24,6 @@ use core::time::Duration;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{self, ViewportCommand, ViewportId};
-use eframe::egui_wgpu::WgpuSetup;
-use eframe::egui_wgpu::wgpu::Backends;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
@@ -35,7 +34,6 @@ use crate::app::jobs::Spawner;
 use crate::app::measure::Measurer;
 use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
-use crate::domain::placement::Placement;
 use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::cache::IndexCache;
 use crate::system::scan::DiskScanner;
@@ -43,8 +41,8 @@ use crate::system::store::{LayoutStore, SettingsStore};
 use crate::system::tray::Tray;
 use crate::system::wake::Wake;
 use crate::test_support::{
-    FakeClock, FakeSummons, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner, RecordingDesktop,
-    RecordingRemover, tree,
+    FakeAutostart, FakeClock, FakeSummons, FakeTray, FakeWatcher, HeldSpawner, InlineSpawner,
+    RecordingDesktop, RecordingRemover, tree,
 };
 use crate::ui::Start;
 use crate::ui::format::Formatter;
@@ -111,6 +109,7 @@ fn removals() -> Removals {
 
 fn platform(desktop: RecordingDesktop, tray: Option<FakeTray>, clock: &FakeClock) -> Platform {
     Platform {
+        autostart: Box::new(FakeAutostart::default()),
         clock: Arc::new(clock.clone()),
         desktop: Box::new(desktop),
         measurer: measurer(),
@@ -158,21 +157,6 @@ fn open_started(
     harness
 }
 
-fn startup_commands(start: Start) -> Vec<ViewportCommand> {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let app = app(dir.path(), Box::new(InlineSpawner), start);
-    let mut harness = Harness::builder().with_max_steps(0).build_eframe(move |_creation| app);
-    let mut commands = Vec::new();
-    for _frame in 0..4_u8 {
-        if let Some(root) = harness.output().viewport_output.get(&ViewportId::ROOT) {
-            commands.extend(root.commands.iter().cloned());
-        }
-        harness.step();
-    }
-    commands
-}
-
 // Hovers a node until egui shows its tooltip, half a second later: 36 frames last that long even at
 // 60 a second, the shortest step a test window takes.
 fn hover_for_tip(harness: &mut Harness<'_, EverythingApp>, node: &str) {
@@ -191,6 +175,16 @@ fn fixture() -> tempfile::TempDir {
         "data/music/song.mp3",
         "data/.venv/lib/site.py",
     ])
+}
+
+// The fixture, set to quit when the window is closed instead of keeping running in the tray.
+fn fixture_without_tray() -> tempfile::TempDir {
+    let dir = fixture();
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = dir.path().join("data").display().to_string();
+    *draft.close_to_tray_mut() = false;
+    store(dir.path()).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
+    dir
 }
 
 fn visible(harness: &Harness<'_, EverythingApp>, name: &str) -> bool {
@@ -338,52 +332,4 @@ fn hovering_the_unreadable_count_lists_the_locations() {
     let mut harness = open(dir.path());
     hover_for_tip(&mut harness, "1 not readable");
     assert!(harness.query_by_label(&missing.display().to_string()).is_some());
-}
-
-#[test]
-fn a_minimized_start_still_indexes_and_lists_everything() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let harness = open_started(dir.path(), Box::new(InlineSpawner), Start::Minimized);
-    assert!(harness.query_by_label("6 objects").is_some());
-    assert!(visible(&harness, "song.mp3"));
-}
-
-#[test]
-fn only_a_minimized_start_asks_to_minimize_and_only_once() {
-    let minimize = ViewportCommand::Minimized(true);
-    let minimized = startup_commands(Start::Minimized);
-    assert_eq!(minimized.iter().filter(|&command| *command == minimize).count(), 1);
-    assert!(!startup_commands(Start::Hidden).contains(&minimize));
-    assert!(!startup_commands(Start::Normal).contains(&minimize));
-}
-
-#[test]
-fn a_hidden_start_still_indexes_and_lists_everything() {
-    let dir = fixture();
-    prepare(dir.path(), &[&dir.path().join("data")]);
-    let harness = open_started(dir.path(), Box::new(InlineSpawner), Start::Hidden);
-    assert!(harness.query_by_label("6 objects").is_some());
-}
-
-#[test]
-fn the_window_has_its_title_size_and_icon_and_hidden_and_minimized_ones_open_without_focus() {
-    let viewport = |start| super::start::options(start, Placement::default()).viewport;
-    let normal = viewport(Start::Normal);
-    assert_eq!(normal.title.as_deref(), Some("everything"));
-    assert_eq!(normal.inner_size, Some(egui::vec2(960.0, 600.0)));
-    assert_eq!(normal.icon.map(|icon| (icon.width, icon.height)), Some((32, 32)));
-    assert_eq!(normal.active, None);
-    assert_eq!(viewport(Start::Minimized).active, Some(false));
-    let hidden = viewport(Start::Hidden);
-    assert_eq!(hidden.active, Some(false));
-    assert_eq!(hidden.taskbar, Some(false));
-    assert_eq!(hidden.position, Some(egui::pos2(-32_000.0, -32_000.0)));
-}
-
-#[test]
-fn the_window_is_drawn_through_direct3d_12_whatever_the_graphics_card() {
-    let setup = super::start::options(Start::Normal, Placement::default()).wgpu_options.wgpu_setup;
-    let WgpuSetup::CreateNew(created) = setup else { panic!("the window creates its own device") };
-    assert_eq!(created.instance_descriptor.backends, Backends::DX12);
 }

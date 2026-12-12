@@ -133,3 +133,28 @@ fn a_layout_file_written_by_version_0_6_0_loads_with_its_fit_under_the_list() {
     layout.map_mut().change(MapChange::Width(420.0));
     assert_eq!(loaded, layout);
 }
+
+#[test]
+fn settings_and_a_layout_written_by_version_0_7_0_load_unchanged() {
+    let (settings, layout) = released(
+        include_bytes!("../fixtures/settings-0.7.0.toml"),
+        include_bytes!("../fixtures/layout-0.7.0.toml"),
+    );
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "C:\\Users\\Example\\Dokumente\nG:\\".to_owned();
+    *draft.exclude_names_mut() = "*.bak\nnode_modules".to_owned();
+    *draft.exclude_paths_mut() = "G:\\$RECYCLE.BIN".to_owned();
+    *draft.theme_mut() = Theme::Dark;
+    *draft.scroll_map_mut() = false;
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut expected = Layout::default();
+    expected.columns_mut().toggle(Column::Status, Mark::Shown);
+    expected.columns_mut().toggle(Column::Size, Mark::Locked);
+    expected.columns_mut().toggle(Column::Name, Mark::Locked);
+    expected.columns_mut().set_width(Column::Name, 300.0);
+    expected.list_mut().set_scroll_map_width(150.0);
+    expected.sort_as((Column::Status, Direction::Ascending));
+    expected.map_mut().change(MapChange::Shown(true));
+    expected.map_mut().change(MapChange::Measure(Measure::Entries));
+    assert_eq!(layout, expected);
+}

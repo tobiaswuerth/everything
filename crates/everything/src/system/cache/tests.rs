@@ -243,6 +243,31 @@ fn an_index_written_by_version_0_5_0_loads_unchanged_with_no_creation_times() {
     assert_eq!(unreadable, ["E:\\System Volume Information"]);
 }
 
+#[test]
+fn an_index_written_by_version_0_7_0_loads_unchanged_with_its_creation_times() {
+    let (index, unreadable) = released(
+        include_bytes!("../store/fixtures/settings-0.7.0.toml"),
+        include_bytes!("fixtures/index-0.7.0.bin"),
+    );
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let root = "C:\\Users\\Example\\Dokumente";
+    let made = Meta::dir(1_765_500_000).with_created(1_700_000_000);
+    let docs = builder.push(None, root, made).expect("fits");
+    let folder = Meta::dir(1_765_500_100).with_created(1_700_000_100);
+    let letters = builder.push(Some(docs), "Briefe \u{e4}\u{f6}\u{fc}", folder).expect("fits");
+    let reply = Meta::file(20_480, 1_765_500_200).with_created(1_765_400_000);
+    let _reply = builder.push(Some(letters), "Antwort.docx", reply).expect("fits");
+    let letter = Meta::file(0, -3).with_created(-4);
+    let _letter = builder.push(Some(letters), "\u{4e66}\u{4fe1}.txt", letter).expect("fits");
+    let drive = builder.push(None, "G:\\", Meta::dir(0)).expect("fits");
+    let backup = Meta::file(u64::MAX, i64::MAX).with_created(i64::MIN);
+    let _backup = builder.push(Some(drive), "backup.7z", backup).expect("fits");
+    let expected = builder.finish();
+    assert_eq!(listing(&index), listing(&expected));
+    let created = |of: &Index| of.ids().map(|id| of.meta(id).created()).collect::<Vec<_>>();
+    assert_eq!(created(&index), created(&expected));
+    assert_eq!(unreadable, ["G:\\System Volume Information"]);
+}
 // The index and unreadable folders loaded from the files an earlier release wrote.
 fn released(settings: &[u8], index: &[u8]) -> (Index, Vec<String>) {
     let dir = tree(&[]);

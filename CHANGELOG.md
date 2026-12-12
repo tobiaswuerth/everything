@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-12
+
+The first stable release. From here on, the command-line options, the files in the data folder (`settings.toml`, `layout.toml`, `index.bin`) and the sign-in entry change only as [Semantic Versioning](https://semver.org/) allows: within 1.x by addition, and every file an older version wrote is read and upgraded without a manual step.
+
+### Added
+
+- Start at sign-in, in the background, a box in Settings, makes Windows start the app in the tray when you sign in, or minimized where it does not keep running in the tray. Windows keeps the choice, as the value `everything-index` in the current user's list of startup programs, so Task Manager's Startup apps shows it and can switch it off; Settings then shows it off, and ticking it switches it on again. Where Windows starts another copy of the app, Settings names it, and ticking the box moves the entry to the copy in use ([#72](https://github.com/tobiaswuerth/everything/issues/72)).
+- `--background` starts the app the way the sign-in entry does.
+- CONTRIBUTING.md, SECURITY.md and issue forms for bug reports and feature requests.
+
+### Changed
+
+- The README covers the sign-in start, uninstalling and the app's limits.
+
+### Fixed
+
+- A column dragged wider stops at the end of the list while it is dragged, not only once it is let go.
+- A layout that could not be saved, as while another program held `layout.toml`, is saved with the next change or at exit instead of being lost.
+- The notes of 0.3.0 said that Windows takes final and medial sigma, or long s and s, for one letter. It keeps them apart in file names; the search still matches them, as it matches letters that differ in case.
+- Two folders to index whose names differ in more than case, such as one named with the Kelvin sign and one with K, are both scanned. Folders were told apart by their lower case, which merges such names, instead of the way Windows compares them.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added
@@ -181,6 +202,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[1.0.0]: https://github.com/tobiaswuerth/everything/releases/tag/v1.0.0
 [0.7.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.7.0
 [0.6.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.1
 [0.6.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.0

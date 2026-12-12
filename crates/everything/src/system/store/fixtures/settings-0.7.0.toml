@@ -1,0 +1,8 @@
+close_to_tray = true
+exclude_names = ["*.bak", "node_modules"]
+exclude_paths = ['G:\$RECYCLE.BIN']
+rescan = true
+rescan_minutes = 10
+roots = ['C:\Users\Example\Dokumente', 'G:\']
+scroll_map = false
+theme = "dark"

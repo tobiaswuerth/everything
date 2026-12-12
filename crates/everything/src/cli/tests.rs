@@ -140,6 +140,7 @@ fn only_a_normal_second_start_asks_the_running_app_for_its_window() {
     assert!(summons(Start::Normal));
     assert!(!summons(Start::Minimized));
     assert!(!summons(Start::Hidden));
+    assert!(!summons(Start::Background), "a start at sign-in leaves a running app alone");
 }
 
 #[test]

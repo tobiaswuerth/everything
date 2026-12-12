@@ -125,7 +125,7 @@ where
 // The marks of a strip beside a sorted list, seen through a lens: for each level of detail, from the
 // coarsest, each row a new label begins at, the labels of more rows first, placed where its label,
 // `spacing` points high, overlaps none placed before. A finer mark where a coarser one begins is left out, and so is an empty label.
-// Each level reads the list twice per half label height, and where a label changes, as often again
+// Each level reads the list once per half label height, and where a label changes, as often again
 // as halving that stretch takes, so marking costs the same for a list of any length.
 pub(crate) fn marks<F>(rows: usize, (lens, spacing): (Lens, u32), levels: u8, label: F) -> Vec<Mark>
 where

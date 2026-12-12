@@ -15,7 +15,7 @@ use super::{
 };
 use crate::domain::search;
 use crate::system::desktop::Desktop;
-use crate::test_support::{FakeClock, FakeSummons, RecordingDesktop, write_file};
+use crate::test_support::{FakeAutostart, FakeClock, FakeSummons, RecordingDesktop, write_file};
 use crate::ui::{Platform, Start};
 
 const HUMAN_PAUSE_FRAMES: usize = 30;
@@ -154,6 +154,7 @@ fn a_shell_that_cannot_start_is_reported_until_it_starts_again() {
     let desktop = Box::new(Flaky { failing: Rc::clone(&failing) });
     let summons = Box::new(FakeSummons::default());
     let shown = Platform {
+        autostart: Box::new(FakeAutostart::default()),
         clock: Arc::new(clock.clone()),
         desktop,
         measurer: measurer(),

@@ -62,7 +62,10 @@ pub(crate) fn check(root: &Path) -> Result<Vec<Finding>, String> {
     for file in SOURCE_FILES {
         sources.push(read(root, &root.join(file))?);
     }
-    Ok(check_sources(&sources))
+    let mut findings = check_sources(&sources);
+    fence::check_configs(&configs(root)?, &mut findings);
+    findings.sort();
+    Ok(findings)
 }
 
 pub(crate) fn check_sources(sources: &[Source]) -> Vec<Finding> {
@@ -86,10 +89,7 @@ fn failure(path: &Path) -> impl Fn(io::Error) -> String + '_ {
 }
 
 fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), String> {
-    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
-        .and_then(|entries| entries.map(|entry| entry.map(|found| found.path())).collect())
-        .map_err(failure(dir))?;
-    paths.sort();
+    let paths = listed(dir)?;
     for folder in paths.iter().filter(|path| path.is_dir()) {
         collect(root, folder, sources)?;
     }
@@ -101,8 +101,48 @@ fn collect(root: &Path, dir: &Path, sources: &mut Vec<Source>) -> Result<(), Str
     Ok(())
 }
 
+// The files that can set lints for every crate: the manifests, Cargo's configuration and the
+// workflows with their actions, each by its path from the root and its text.
+fn configs(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut files = vec![root.join("Cargo.toml"), root.join("xtask").join("Cargo.toml")];
+    for (folder, ending) in [("crates", "Cargo.toml"), (".cargo", ""), (".github", ".yml")] {
+        gather(&root.join(folder), ending, &mut files)?;
+    }
+    files
+        .iter()
+        .filter(|file| file.is_file())
+        .map(|file| Ok((relative(root, file), fs::read_to_string(file).map_err(failure(file))?)))
+        .collect()
+}
+
+// The files below the folder, where there is one, whose names end as given.
+fn gather(dir: &Path, ending: &str, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for path in listed(dir)? {
+        if path.is_dir() {
+            gather(&path, ending, files)?;
+        } else {
+            files.extend(path.to_string_lossy().ends_with(ending).then_some(path.clone()));
+        }
+    }
+    Ok(())
+}
+
+fn listed(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .and_then(|entries| entries.map(|entry| entry.map(|found| found.path())).collect())
+        .map_err(failure(dir))?;
+    paths.sort();
+    Ok(paths)
+}
+
 fn read(root: &Path, file: &Path) -> Result<Source, String> {
     let text = fs::read_to_string(file).map_err(failure(file))?;
-    let relative = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
-    Source::parse(&relative, &text)
+    Source::parse(&relative(root, file), &text)
+}
+
+fn relative(root: &Path, file: &Path) -> String {
+    file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/")
 }

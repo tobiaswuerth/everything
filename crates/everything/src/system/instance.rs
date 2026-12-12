@@ -196,8 +196,8 @@ fn decided(
 
 // One app runs for a data folder. A start that should show the window asks the user before it
 // starts a second app beside one that runs, and otherwise asks that app for its window; a start
-// minimized or hidden leaves quietly. An app that does not answer, as one that is just quitting,
-// leaves the folder to this start, which claims it again once.
+// in the background, minimized or hidden leaves quietly. An app that does not answer, as one that
+// is just quitting, leaves the folder to this start, which claims it again once.
 pub(crate) fn settle(
     name: &str,
     summon: bool,

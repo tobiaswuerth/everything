@@ -19,6 +19,7 @@ use crate::app::removal::Removals;
 use crate::domain::index::NAMES_BUDGET;
 use crate::domain::placement::Placement;
 use crate::domain::settings::Theme;
+use crate::system::autostart::RunKey;
 use crate::system::cache::IndexCache;
 use crate::system::desktop::Explorer;
 use crate::system::fonts;
@@ -71,6 +72,7 @@ pub(crate) fn launch(dir: &Path, start: Start, instance: Option<Instance>) -> ef
             let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
             let spawner = ThreadSpawner::new()?;
             let platform = Platform {
+                autostart: Box::new(RunKey::current_user()),
                 clock: Arc::clone(&clock),
                 desktop: Box::new(Explorer::new()),
                 measurer: Measurer::new(Box::new(spawner.clone()), wake.clone()),
@@ -125,7 +127,7 @@ fn placed(
 ) -> egui::ViewportBuilder {
     match start {
         Start::Normal => restored(viewport, placement),
-        Start::Minimized => restored(viewport, placement).with_active(false),
+        Start::Background | Start::Minimized => restored(viewport, placement).with_active(false),
         Start::Hidden => viewport
             .with_active(false)
             .with_taskbar(false)

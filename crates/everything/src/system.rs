@@ -1,4 +1,5 @@
 mod atomic;
+pub(crate) mod autostart;
 pub(crate) mod cache;
 pub(crate) mod data_dir;
 pub(crate) mod desktop;

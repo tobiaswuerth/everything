@@ -23,8 +23,7 @@ pub(super) struct Dock {
 }
 
 impl Dock {
-    // Returns the outcome of showing or removing the icon whenever that was tried. A menu left
-    // open in a hidden window would hold the list still until the window is shown again.
+    // Returns the outcome of showing or removing the icon whenever that was tried.
     pub(super) fn follow(
         &mut self,
         ctx: &Context,
@@ -52,9 +51,7 @@ impl Dock {
         });
         if self.visible && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-            Popup::close_all(ctx);
-            self.window = Window::Hidden;
+            let _hidden = self.hide(ctx);
         }
         outcome
     }
@@ -63,6 +60,17 @@ impl Dock {
     // input of the last frame shown.
     pub(super) fn hidden(&self) -> bool {
         self.window == Window::Hidden
+    }
+
+    // Hides the window in the tray where its icon shows, and tells whether it did. Its menus close:
+    // one left open in a hidden window would hold the list still until the window is shown again.
+    pub(super) fn hide(&mut self, ctx: &Context) -> bool {
+        if self.visible {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            Popup::close_all(ctx);
+            self.window = Window::Hidden;
+        }
+        self.visible
     }
 
     pub(super) const fn new(tray: Option<Box<dyn Tray>>, allowed: bool) -> Self {

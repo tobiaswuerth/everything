@@ -10,13 +10,12 @@ use egui_kittest::kittest::Queryable as _;
 
 use super::rows::menu;
 use super::{
-    EverythingApp, app_with, fixture, inline, measurer, platform, prepare, removals, settle, store,
-    visible,
+    EverythingApp, app_with, fixture, fixture_without_tray, inline, measurer, platform, prepare,
+    removals, settle, store, visible,
 };
-use crate::domain::settings::{Settings, SettingsDraft};
 use crate::system::tray::{Shell, Tray, TrayCommand};
 use crate::system::wake::Wake;
-use crate::test_support::{FakeClock, FakeSummons, FakeTray, RecordingDesktop};
+use crate::test_support::{FakeAutostart, FakeClock, FakeSummons, FakeTray, RecordingDesktop};
 use crate::ui::start::{self, waker};
 use crate::ui::{Platform, Start};
 
@@ -51,7 +50,7 @@ fn docked(dir: &Path, tray: &FakeTray, start: Start) -> Harness<'static, Everyth
     harness
 }
 
-fn commands(harness: &Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
+pub(super) fn commands(harness: &Harness<'_, EverythingApp>) -> Vec<ViewportCommand> {
     let output = harness.output().viewport_output.get(&ViewportId::ROOT);
     output.map_or_else(Vec::new, |root| root.commands.clone())
 }
@@ -107,11 +106,7 @@ fn exit_in_the_tray_quits_and_removes_the_icon() {
 
 #[test]
 fn with_the_tray_turned_off_closing_quits_and_no_icon_is_shown() {
-    let dir = fixture();
-    let mut draft = SettingsDraft::new(&Settings::default());
-    *draft.roots_mut() = dir.path().join("data").display().to_string();
-    *draft.close_to_tray_mut() = false;
-    store(dir.path()).save(&Settings::default(), &draft.parse().expect("valid")).expect("saves");
+    let dir = fixture_without_tray();
     let tray = FakeTray::default();
     let mut harness = docked(dir.path(), &tray, Start::Normal);
     assert_eq!(tray.shown(), [false]);
@@ -170,6 +165,7 @@ fn a_tray_problem_is_cleared_once_the_icon_could_be_changed() {
     let desktop = Box::new(RecordingDesktop::default());
     let summons = Box::new(FakeSummons::default());
     let shared = Platform {
+        autostart: Box::new(FakeAutostart::default()),
         clock: Arc::new(clock.clone()),
         desktop,
         measurer: measurer(),

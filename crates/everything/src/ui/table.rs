@@ -167,6 +167,8 @@ fn follow(
     let used = whole(drawn).saturating_add(margin);
     let room = widths.saturating_add(whole(area.right())).saturating_sub(used);
     let _stored = ui.data_mut(|data| data.insert_temp(refit.with("room"), room));
+    let spare = points(whole(area.right()).saturating_sub(used));
+    let _capped = ui.data_mut(|data| data.insert_temp(refit.with("spare"), spare));
     let dragging = ui.input(|input| input.pointer.any_down());
     if fit_now || (layout.list().fit_columns() && !dragging) {
         let _fitted = layout.columns_mut().fit(room);
@@ -324,8 +326,8 @@ pub(super) fn show(
     (sort, action, Body::new(&scrolled, shown.unwrap_or_default()))
 }
 
-// The folder directly below the indexed folder that holds the entry. The list sorted by path runs
-// through them in turn, after the indexed folder's own entries, which carry its name.
+// A header's text as screen readers and tests find it: the column's name, and the way the list is
+// sorted by it.
 fn header_description(column: Column, sorted_by: Column, direction: Direction) -> String {
     let order = match direction {
         _ if column != sorted_by => return column.label().to_owned(),

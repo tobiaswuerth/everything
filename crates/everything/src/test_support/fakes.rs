@@ -12,6 +12,7 @@ use crate::app::jobs::{Job, Spawner};
 use crate::domain::changes::Changes;
 use crate::domain::filter::ExcludeRules;
 use crate::domain::index::Index;
+use crate::system::autostart::{Autostart, Registered};
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
 use crate::system::remove::{Removal, Remover};
@@ -260,5 +261,46 @@ impl Remover for RecordingRemover {
         } else {
             Ok(())
         }
+    }
+}
+
+// What Windows starts at sign-in, as a value of its own; `unreadable` fails every read, `refusing`
+// every change.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FakeAutostart {
+    refusing: bool,
+    registered: Rc<RefCell<Registered>>,
+    unreadable: bool,
+}
+
+impl FakeAutostart {
+    pub(crate) fn now(&self) -> Registered {
+        self.registered.borrow().clone()
+    }
+
+    pub(crate) fn refusing() -> Self {
+        Self { refusing: true, ..Self::default() }
+    }
+
+    pub(crate) fn starting(registered: Registered) -> Self {
+        Self { registered: Rc::new(RefCell::new(registered)), ..Self::default() }
+    }
+
+    pub(crate) fn unreadable() -> Self {
+        Self { unreadable: true, ..Self::default() }
+    }
+}
+
+impl Autostart for FakeAutostart {
+    fn registered(&self) -> io::Result<Registered> {
+        if self.unreadable { Err(io::Error::other("registry unavailable")) } else { Ok(self.now()) }
+    }
+
+    fn set(&self, on: bool) -> io::Result<()> {
+        if self.refusing {
+            return Err(io::Error::other("access denied"));
+        }
+        *self.registered.borrow_mut() = if on { Registered::This } else { Registered::Nothing };
+        Ok(())
     }
 }

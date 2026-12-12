@@ -42,3 +42,10 @@ fn without_configured_roots_the_fixed_drives_are_used() {
     assert!(found.contains(&PathBuf::from(format!("{system_drive}\\"))));
     assert!(found.iter().all(|root| root.is_dir()));
 }
+
+#[test]
+fn folders_whose_names_differ_in_more_than_case_are_both_scanned() {
+    let kelvin = "X:\\\u{212a}";
+    assert_eq!(roots(&[kelvin, "X:\\k"]), [PathBuf::from(kelvin), PathBuf::from("X:\\k")]);
+    assert_eq!(roots(&["X:\\\u{c4}", "x:\\\u{e4}\\inner"]), [PathBuf::from("X:\\\u{c4}")]);
+}
