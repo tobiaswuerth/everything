@@ -1,13 +1,15 @@
 use std::ffi::OsString;
 
+use crate::system::autostart::BACKGROUND;
 use crate::ui::Start;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) const USAGE: &str = "Usage: everything [--minimized | --hidden | --help | --version]\n\nOpens the file search window. --minimized starts it minimized; --hidden starts it off-screen\nwithout a taskbar button or tray icon, for automated checks; closing it quits.\n";
+pub(crate) const USAGE: &str = "Usage: everything [--background | --minimized | --hidden | --help | --version]\n\nOpens the file search window. --background starts it in the tray, or minimized where it does not\nkeep running there, as Windows starts it at sign-in; --minimized starts it minimized; --hidden\nstarts it off-screen without a taskbar button or tray icon, for automated checks; closing it quits.\n";
 
-const OPTIONS: [(&str, Command); 6] = [
+const OPTIONS: [(&str, Command); 7] = [
+    (BACKGROUND, Command::Gui(Start::Background)),
     ("--minimized", Command::Gui(Start::Minimized)),
     ("--hidden", Command::Gui(Start::Hidden)),
     ("--help", Command::Help),

@@ -19,7 +19,7 @@ use crate::app::measure::Measurer;
 use crate::system::tray::Tray;
 use crate::system::wake::Wake;
 use crate::test_support::{
-    FailingSpawner, FakeClock, FakeSummons, FakeWatcher, HeldSpawner, InlineSpawner,
+    FailingSpawner, FakeAutostart, FakeClock, FakeSummons, FakeWatcher, HeldSpawner, InlineSpawner,
     RecordingDesktop,
 };
 
@@ -28,6 +28,7 @@ const TWO_SECONDS: usize = 120;
 // The platform of a window whose map is measured by the jobs the spawner runs.
 fn measuring_platform(clock: &FakeClock, spawner: Box<dyn Spawner>) -> Platform {
     Platform {
+        autostart: Box::new(FakeAutostart::default()),
         clock: Arc::new(clock.clone()),
         desktop: Box::new(RecordingDesktop::default()),
         measurer: Measurer::new(spawner, Wake::new(|| {})),

@@ -13,6 +13,7 @@ fn no_arguments_start_the_window() {
     assert_eq!(parse(Vec::<OsString>::new()), Ok(Command::Gui(Start::Normal)));
     assert_eq!(parse(arguments(&["--minimized"])), Ok(Command::Gui(Start::Minimized)));
     assert_eq!(parse(arguments(&["--hidden"])), Ok(Command::Gui(Start::Hidden)));
+    assert_eq!(parse(arguments(&["--background"])), Ok(Command::Gui(Start::Background)));
 }
 
 #[test]

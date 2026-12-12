@@ -17,6 +17,7 @@ mod listing;
 mod names;
 mod path;
 mod question;
+mod registry;
 
 pub(crate) use console::{Console, Stream};
 pub(crate) use delete::delete;
@@ -33,3 +34,6 @@ pub(crate) use listing::{Entry, list};
 pub(crate) use names::{long_name, same_name};
 pub(crate) use path::verbatim;
 pub(crate) use question::ask;
+pub(crate) use registry::{Key, Raw, Values};
+#[cfg(test)]
+pub(crate) use registry::{app_hive, deleted_key, set_binary};

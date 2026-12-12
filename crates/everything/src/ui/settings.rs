@@ -1,3 +1,5 @@
+use std::io;
+
 use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::{
     self, Align, Align2, Checkbox, Context, DragValue, Grid, Layout as Flow, RichText, ScrollArea,
@@ -8,12 +10,14 @@ use super::status::clipped;
 use super::theme;
 use crate::app::controller::Controller;
 use crate::domain::settings::{RESCAN_MINUTES, Settings, SettingsDraft, Theme};
+use crate::system::autostart::{Autostart, Registered};
 use crate::system::store::StoreError;
 
 const DIALOG_WIDTH: f32 = 540.0;
 const FIELD_HEIGHT: f32 = 110.0;
 const FIELD_WIDTH: f32 = 380.0;
 const GRID_SPACING: Vec2 = vec2(14.0, 8.0);
+const SIGN_IN: &str = "Start at sign-in, in the background";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DraftAction {
@@ -21,15 +25,21 @@ enum DraftAction {
     Save,
 }
 
+// What Windows starts at sign-in is its own to keep: the dialog reads it when it opens and changes
+// it only where its box was changed.
 #[derive(Debug)]
 pub(super) struct Draft {
     error: Option<String>,
     settings: SettingsDraft,
+    sign_in: Result<Registered, String>,
+    start_at_sign_in: bool,
 }
 
 impl Draft {
-    pub(super) fn new(settings: &Settings) -> Self {
-        Self { error: None, settings: SettingsDraft::new(settings) }
+    pub(super) fn new(settings: &Settings, registered: io::Result<Registered>) -> Self {
+        let sign_in = registered.map_err(|error| error.to_string());
+        let start_at_sign_in = sign_in.as_ref().is_ok_and(|now| *now == Registered::This);
+        Self { error: None, settings: SettingsDraft::new(settings), sign_in, start_at_sign_in }
     }
 }
 
@@ -83,11 +93,11 @@ fn heading(ui: &mut Ui, title: &str) {
     drop(ui.label(RichText::new(title).strong()));
 }
 
-fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
+fn save(controller: &mut Controller, draft: &mut Draft, autostart: &dyn Autostart) -> bool {
     draft.error = match draft.settings.parse() {
         Err(error) => Some(error.to_string()),
         Ok(settings) => match controller.apply_settings(settings) {
-            Ok(()) => None,
+            Ok(()) => signed_in(draft, autostart),
             Err(error @ StoreError::Changed { current: _, path: _ }) => {
                 draft.settings = SettingsDraft::new(controller.settings());
                 Some(format!("{error}; the fields now show its current contents"))
@@ -98,7 +108,11 @@ fn save(controller: &mut Controller, draft: &mut Draft) -> bool {
     draft.error.is_none()
 }
 
-pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Controller) -> bool {
+pub(super) fn show(
+    context: &Context,
+    draft: &mut Draft,
+    (controller, autostart): (&mut Controller, &dyn Autostart),
+) -> bool {
     let live = controller.indexer().follows_everything();
     let mut action = None;
     let window = egui::Window::new("Settings")
@@ -127,6 +141,7 @@ pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Contro
         heading(ui, "Window");
         let tray = "Keep running in the tray when the window is closed";
         drop(ui.checkbox(draft.settings.close_to_tray_mut(), tray));
+        sign_in_row(ui, draft);
         if let Some(error) = draft.error.as_deref() {
             drop(ui.colored_label(ui.visuals().error_fg_color, clipped(error)));
         }
@@ -134,10 +149,31 @@ pub(super) fn show(context: &Context, draft: &mut Draft, controller: &mut Contro
         buttons(ui, &mut action);
     }));
     match action {
-        Some(DraftAction::Save) => save(controller, draft),
+        Some(DraftAction::Save) => save(controller, draft, autostart),
         Some(DraftAction::Cancel) => true,
         None => false,
     }
+}
+
+// Only a changed box changes what Windows starts, so another copy's entry stays until it is ticked
+// here.
+fn signed_in(draft: &Draft, autostart: &dyn Autostart) -> Option<String> {
+    let on = draft.start_at_sign_in;
+    let changed = draft.sign_in.as_ref().is_ok_and(|now| (*now == Registered::This) != on);
+    let outcome = if changed { autostart.set(on) } else { Ok(()) };
+    outcome.err().map(|error| format!("could not change what Windows starts at sign-in: {error}"))
+}
+
+// Where Windows cannot tell what it starts, the box cannot be changed and says why.
+fn sign_in_row(ui: &mut Ui, draft: &mut Draft) {
+    let known = draft.sign_in.is_ok();
+    drop(ui.add_enabled(known, Checkbox::new(&mut draft.start_at_sign_in, SIGN_IN)));
+    let note = match &draft.sign_in {
+        Ok(Registered::Other(command)) => format!("Windows starts another copy: {command}"),
+        Err(problem) => format!("Cannot tell what Windows starts at sign-in: {problem}"),
+        Ok(Registered::Nothing | Registered::This) => return,
+    };
+    drop(ui.label(RichText::new(clipped(&note)).weak()));
 }
 
 fn theme_choice(ui: &mut Ui, theme: &mut Theme) {

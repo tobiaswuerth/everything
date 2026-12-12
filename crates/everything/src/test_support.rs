@@ -6,8 +6,8 @@ mod model;
 
 pub(crate) use clock::FakeClock;
 pub(crate) use fakes::{
-    FailingSpawner, FakeFeed, FakeSummons, FakeTray, FakeWatcher, FixedScanner, HeldSpawner,
-    InlineSpawner, RecordingDesktop, RecordingRemover,
+    FailingSpawner, FakeAutostart, FakeFeed, FakeSummons, FakeTray, FakeWatcher, FixedScanner,
+    HeldSpawner, InlineSpawner, RecordingDesktop, RecordingRemover,
 };
 pub(crate) use files::{
     Locked, dated_then_changed, hidden, junction, set_times, short_path, tree, verbatim,

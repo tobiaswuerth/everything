@@ -35,6 +35,7 @@ use crate::domain::layout::MapChange;
 use crate::domain::order;
 use crate::domain::search;
 use crate::domain::snapshot::Snapshot;
+use crate::system::autostart::Autostart;
 use crate::system::desktop::Desktop;
 use crate::system::instance::Summons;
 use crate::system::tray::Tray;
@@ -59,6 +60,7 @@ const OFF_SCREEN: [f32; 2] = [-32_000.0, -32_000.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Start {
+    Background,
     Hidden,
     Minimized,
     Normal,
@@ -72,10 +74,17 @@ impl Start {
     }
 }
 
+// Where a start that leaves the screen goes once the window has drawn its first frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Away {
+    Minimized,
+    Tray,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Startup {
-    FirstFrame,
-    Minimize,
+    FirstFrame(Away),
+    Leave(Away),
     Shown,
 }
 
@@ -89,6 +98,7 @@ enum Concern {
 }
 
 pub(crate) struct Platform {
+    autostart: Box<dyn Autostart>,
     clock: Arc<dyn Clock>,
     desktop: Box<dyn Desktop>,
     measurer: Measurer,
@@ -99,6 +109,7 @@ pub(crate) struct Platform {
 
 #[derive(Debug)]
 pub(crate) struct EverythingApp {
+    autostart: Box<dyn Autostart>,
     clock: Arc<dyn Clock>,
     controller: Controller,
     desktop: Box<dyn Desktop>,
@@ -127,7 +138,8 @@ impl EverythingApp {
         platform: Platform,
     ) -> Self {
         let startup = match start {
-            Start::Minimized => Startup::FirstFrame,
+            Start::Background => Startup::FirstFrame(Away::Tray),
+            Start::Minimized => Startup::FirstFrame(Away::Minimized),
             Start::Hidden | Start::Normal => Startup::Shown,
         };
         let (saved, problem) = SavedLayout::new(layouts);
@@ -135,6 +147,7 @@ impl EverythingApp {
         notes.set(Concern::Layout, problem);
         controller.results_mut().sort_as(saved.current().sort());
         Self {
+            autostart: platform.autostart,
             clock: platform.clock,
             controller,
             desktop: platform.desktop,
@@ -189,7 +202,9 @@ impl EverythingApp {
     fn search_bar(&mut self, ui: &mut Ui) {
         if ui.button("Settings").clicked() {
             let settings = self.controller.settings();
-            let _open: &mut Draft = self.draft.get_or_insert_with(|| Draft::new(settings));
+            let registered = self.autostart.registered();
+            let _open: &mut Draft =
+                self.draft.get_or_insert_with(|| Draft::new(settings, registered));
         }
         indexing::show(ui, &mut self.controller);
         let map = self.saved.current().map().shown();
@@ -206,7 +221,7 @@ impl EverythingApp {
 
     fn settings_window(&mut self, context: &Context) {
         if let Some(draft) = self.draft.as_mut()
-            && settings::show(context, draft, &mut self.controller)
+            && settings::show(context, draft, (&mut self.controller, &*self.autostart))
         {
             self.draft = None;
         }
@@ -233,8 +248,11 @@ impl eframe::App for EverythingApp {
         if let Some(outcome) = self.dock.follow(ctx, close_to_tray) {
             self.notes.set(Concern::Tray, outcome.err());
         }
+        // A second start asks for the window for good, even while a start in the background or
+        // minimized has yet to leave the screen.
         if self.summons.asked() {
             self.dock.show(ctx);
+            self.startup = Startup::Shown;
         }
         self.removing.report(&mut self.notes);
         let held = held(ctx, self.dock.hidden());
@@ -252,7 +270,7 @@ impl eframe::App for EverythingApp {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        self.startup = started(self.startup, ui.ctx());
+        self.startup = started(self.startup, ui.ctx(), &mut self.dock);
         if !self.styled {
             theme::install(ui.ctx());
             self.styled = true;
@@ -305,16 +323,20 @@ impl eframe::App for EverythingApp {
     }
 }
 
-// A minimized start shows one frame first, so that the window has drawn something, then minimizes.
-fn started(startup: Startup, ctx: &Context) -> Startup {
+// A start that leaves the screen shows one frame first, so that the window has drawn something,
+// then minimizes, or hides in the tray where an icon shows to bring it back.
+fn started(startup: Startup, ctx: &Context, dock: &mut Dock) -> Startup {
     match startup {
         Startup::Shown => Startup::Shown,
-        Startup::FirstFrame => {
+        Startup::FirstFrame(away) => {
             ctx.request_repaint();
-            Startup::Minimize
+            Startup::Leave(away)
         }
-        Startup::Minimize => {
-            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        Startup::Leave(away) => {
+            let hidden = away == Away::Tray && dock.hide(ctx);
+            if !hidden {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            }
             Startup::Shown
         }
     }

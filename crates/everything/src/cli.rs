@@ -66,7 +66,7 @@ fn settled(
     }
 }
 
-// A start minimized, as from autostart, or hidden leaves a running app as it is.
+// A start in the background, as at sign-in, minimized or hidden leaves a running app as it is.
 const fn summons(start: Start) -> bool {
     matches!(start, Start::Normal)
 }
