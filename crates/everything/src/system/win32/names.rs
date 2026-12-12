@@ -3,6 +3,7 @@ use std::io;
 use std::os::windows::ffi::OsStringExt as _;
 use std::path::Path;
 
+use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
 
 use super::path::{BACKSLASH, verbatim_units};
@@ -30,4 +31,18 @@ pub(crate) fn long_name(path: &Path) -> io::Result<OsString> {
     buffer.truncate(usize::try_from(written).unwrap_or(usize::MAX));
     let last = buffer.rsplit(|&unit| unit == BACKSLASH).next().unwrap_or_default();
     Ok(OsString::from_wide(last))
+}
+
+// Whether Windows takes the two names for one: equal but for case, by its own table of upper
+// cases, as its file systems compare names. Letters that share an upper case only in Unicode's
+// wider rules stay apart, such as long s and s, final and medial sigma, or the Kelvin sign and k.
+pub(crate) fn same_name(left: &str, right: &str) -> bool {
+    let (first, second): (Vec<u16>, Vec<u16>) =
+        (left.encode_utf16().collect(), right.encode_utf16().collect());
+    let length = |units: &[u16]| i32::try_from(units.len()).unwrap_or(i32::MAX);
+    // SAFETY: each buffer holds at least the length given and outlives the call.
+    let outcome = unsafe {
+        CompareStringOrdinal(first.as_ptr(), length(&first), second.as_ptr(), length(&second), 1)
+    };
+    outcome == CSTR_EQUAL
 }

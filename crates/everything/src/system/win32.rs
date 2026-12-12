@@ -30,6 +30,6 @@ pub(crate) use frame::{dark_title_bar, on_a_monitor};
 pub(crate) use hidden::HiddenWindow;
 pub(crate) use identity::identity;
 pub(crate) use listing::{Entry, list};
-pub(crate) use names::long_name;
+pub(crate) use names::{long_name, same_name};
 pub(crate) use path::verbatim;
 pub(crate) use question::ask;
