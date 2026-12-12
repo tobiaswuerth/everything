@@ -27,5 +27,9 @@ fn an_unreadable_folder_is_marked_and_the_status_bar_sorts_such_folders_first() 
     settle(&mut harness);
     let again = harness.query_by_role_and_label(Role::ColumnHeader, "Status, sorted ascending");
     assert!(again.is_some(), "a second click leaves the column shown");
+    harness.get_by_role_and_label(Role::ColumnHeader, "Status, sorted ascending").click();
+    settle(&mut harness);
+    let _turned = harness.get_by_role_and_label(Role::ColumnHeader, "Status, sorted descending");
+    assert_eq!(row_order(&harness, &["secret", "docs", "music"])[2], "secret", "last");
     assert!(fs::read_dir(&secret).is_err(), "still unreadable");
 }
