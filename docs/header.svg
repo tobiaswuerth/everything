@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-labelledby="title">
+  <title id="title">everything: instant file name search for Windows, no administrator rights</title>
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="1280" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0969da"/>
+      <stop offset="0.55" stop-color="#0550ae"/>
+      <stop offset="1" stop-color="#0a3069"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="170" cy="150" r="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1280" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.2"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="list-fade">
+      <rect width="1280" height="320" fill="url(#fade)"/>
+    </mask>
+    <pattern id="list" width="1280" height="208" patternUnits="userSpaceOnUse">
+      <g fill="#fff">
+        <rect x="28" y="7" width="12" height="12" rx="2"/><rect x="50" y="8" width="150" height="10" rx="5"/><rect x="330" y="8" width="230" height="10" rx="5"/><rect x="830" y="8" width="50" height="10" rx="5"/><rect x="920" y="8" width="150" height="10" rx="5"/><rect x="1110" y="8" width="80" height="10" rx="5"/>
+        <rect x="28" y="33" width="12" height="12" rx="2"/><rect x="50" y="34" width="210" height="10" rx="5"/><rect x="330" y="34" width="180" height="10" rx="5"/><rect x="815" y="34" width="65" height="10" rx="5"/><rect x="920" y="34" width="150" height="10" rx="5"/><rect x="1110" y="34" width="60" height="10" rx="5"/>
+        <rect x="28" y="59" width="12" height="12" rx="2"/><rect x="50" y="60" width="96" height="10" rx="5"/><rect x="330" y="60" width="290" height="10" rx="5"/><rect x="840" y="60" width="40" height="10" rx="5"/><rect x="920" y="60" width="150" height="10" rx="5"/><rect x="1110" y="60" width="104" height="10" rx="5"/>
+        <rect x="28" y="85" width="12" height="12" rx="2"/><rect x="50" y="86" width="176" height="10" rx="5"/><rect x="330" y="86" width="250" height="10" rx="5"/><rect x="824" y="86" width="56" height="10" rx="5"/><rect x="920" y="86" width="150" height="10" rx="5"/><rect x="1110" y="86" width="72" height="10" rx="5"/>
+        <rect x="28" y="111" width="12" height="12" rx="2"/><rect x="50" y="112" width="128" height="10" rx="5"/><rect x="330" y="112" width="150" height="10" rx="5"/><rect x="810" y="112" width="70" height="10" rx="5"/><rect x="920" y="112" width="150" height="10" rx="5"/><rect x="1110" y="112" width="90" height="10" rx="5"/>
+        <rect x="28" y="137" width="12" height="12" rx="2"/><rect x="50" y="138" width="232" height="10" rx="5"/><rect x="330" y="138" width="320" height="10" rx="5"/><rect x="836" y="138" width="44" height="10" rx="5"/><rect x="920" y="138" width="150" height="10" rx="5"/><rect x="1110" y="138" width="66" height="10" rx="5"/>
+        <rect x="28" y="163" width="12" height="12" rx="2"/><rect x="50" y="164" width="110" height="10" rx="5"/><rect x="330" y="164" width="210" height="10" rx="5"/><rect x="820" y="164" width="60" height="10" rx="5"/><rect x="920" y="164" width="150" height="10" rx="5"/><rect x="1110" y="164" width="98" height="10" rx="5"/>
+        <rect x="28" y="189" width="12" height="12" rx="2"/><rect x="50" y="190" width="190" height="10" rx="5"/><rect x="330" y="190" width="264" height="10" rx="5"/><rect x="828" y="190" width="52" height="10" rx="5"/><rect x="920" y="190" width="150" height="10" rx="5"/><rect x="1110" y="190" width="76" height="10" rx="5"/>
+      </g>
+    </pattern>
+    <clipPath id="card-shape">
+      <rect width="1280" height="320" rx="24"/>
+    </clipPath>
+    <clipPath id="glass">
+      <circle cx="170" cy="150" r="72"/>
+    </clipPath>
+  </defs>
+
+  <g id="background" clip-path="url(#card-shape)">
+    <rect width="1280" height="320" fill="url(#card)"/>
+    <rect width="1280" height="320" fill="url(#list)" opacity="0.07" mask="url(#list-fade)"/>
+    <rect width="1280" height="320" fill="url(#glow)"/>
+  </g>
+  <rect x="0.5" y="0.5" width="1279" height="319" rx="23.5" fill="none" stroke="#fff" stroke-opacity="0.14"/>
+
+  <g id="lens-view" clip-path="url(#glass)">
+    <rect x="90" y="70" width="160" height="160" fill="#fff" fill-opacity="0.1"/>
+    <g fill="#fff" fill-opacity="0.38">
+      <rect x="106" y="82" width="14" height="14" rx="3"/><rect x="128" y="84" width="96" height="10" rx="5"/>
+      <rect x="106" y="112" width="14" height="14" rx="3"/><rect x="128" y="114" width="70" height="10" rx="5"/>
+      <rect x="106" y="172" width="14" height="14" rx="3"/><rect x="128" y="174" width="110" height="10" rx="5"/>
+      <rect x="106" y="202" width="14" height="14" rx="3"/><rect x="128" y="204" width="80" height="10" rx="5"/>
+    </g>
+    <rect x="90" y="136" width="160" height="28" fill="#fff" fill-opacity="0.2"/>
+    <rect x="106" y="143" width="14" height="14" rx="3" fill="#fff"/>
+    <rect x="128" y="144" width="104" height="12" rx="6" fill="#fff"/>
+    <rect x="150" y="144" width="44" height="12" rx="6" fill="#ffd84d"/>
+  </g>
+  <g id="magnifier" fill="none" stroke="#fff" stroke-linecap="round">
+    <circle cx="170" cy="150" r="84" stroke-width="26"/>
+    <path d="M229.4 209.4 L288 268" stroke-width="34"/>
+  </g>
+
+  <!-- Drawn as strokes, not text, so that the wordmark looks the same whatever fonts the viewer has. -->
+  <g id="wordmark" transform="translate(352 172) scale(1.2)" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 -26 H52 A26 26 0 1 0 44.38 -7.62"/>
+    <path d="M70 -52 L94 0 L118 -52"/>
+    <path d="M136 -26 H188 A26 26 0 1 0 180.38 -7.62"/>
+    <path d="M218 0 V-52 M218 -26 A26 26 0 0 1 244 -52"/>
+    <path d="M274 -52 L298 0 M322 -52 L286 26"/>
+    <path d="M362 -76 V-14 A14 14 0 0 0 376 0 H380 M350 -52 H382"/>
+    <path d="M412 -80 V0 M412 -26 A26 26 0 0 1 464 -26 V0"/>
+    <path d="M494 -52 V0"/>
+    <circle cx="494" cy="-76" r="8" fill="#fff" stroke="none"/>
+    <path d="M524 -52 V0 M524 -26 A26 26 0 0 1 576 -26 V0"/>
+    <circle cx="630" cy="-26" r="26"/>
+    <path d="M656 -52 V4 A22 22 0 0 1 614.95 15"/>
+    <path id="caret" d="M700 -82 V28" stroke="#ffd84d" stroke-width="8"/>
+  </g>
+
+  <text x="354" y="258" fill="#d6e7ff" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="27" font-weight="500" letter-spacing="0.4">Instant file name search for Windows. No administrator rights.</text>
+</svg>

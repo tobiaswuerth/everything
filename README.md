@@ -1,4 +1,4 @@
-# everything
+![everything: instant file name search for Windows, no administrator rights](docs/header.svg)
 
 [![ci](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml/badge.svg)](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/tobiaswuerth/everything)](https://github.com/tobiaswuerth/everything/releases/latest)
