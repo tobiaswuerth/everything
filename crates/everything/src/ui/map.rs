@@ -31,8 +31,8 @@ const SPINNER_SIDE: f32 = 24.0;
 // every keyboard step back to the value it left.
 const STEP: f64 = 1.0;
 
-// What a tile's click or menu asks for: the list to show its entry, or the map to show what a
-// folder holds; each by path.
+// What a tile's click or menu asks for: the list to show its entry or only what lies in a folder,
+// or the map to show what a folder holds; each by path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Asked {
     // Lists only what lies in the folder of the path.
@@ -255,7 +255,7 @@ fn target(snapshot: &Snapshot, item: Item) -> Option<String> {
 }
 
 // What a tile's menu offers: to show what its folder holds inside it, where it has room and holds
-// listed entries, and to show its entry in the list.
+// listed entries, to show its entry in the list, and to list only what lies in its folder.
 fn tile_menu(
     ui: &mut Ui,
     tile: Placed,

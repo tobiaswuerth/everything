@@ -43,7 +43,8 @@ const LIGHT: [Color32; 8] = [
     Color32::from_rgb(0xec, 0x46, 0x47),
 ];
 const LINE: f32 = 14.0;
-// How tall and wide a tile must be for one line of its label, and for a second.
+// How tall and wide a tile must be to show its name on one line; TWO_LINES is how tall it must be
+// for its size or count on a second.
 const NAMED: (f32, f32) = (14.0, 30.0);
 const OUTLINE_WIDTH: f32 = 1.0;
 // How pale a region's own tile is, and the palest a tile gets, in tenths of the way from its hue
