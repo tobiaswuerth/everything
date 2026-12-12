@@ -4,6 +4,8 @@ use quote::ToTokens as _;
 use super::{Finding, Source};
 use crate::config::UNSAFE_FENCE;
 
+const WORKSPACE_DENY: (&str, &str) = ("Cargo.toml", "unsafe_code = \"deny\"");
+
 // Tokens, not the syntax tree, so that unsafe code inside macro bodies is found too.
 pub(super) fn check(source: &Source, findings: &mut Vec<Finding>) {
     let inside = source
@@ -27,6 +29,24 @@ fn walk(tokens: TokenStream, source: &Source, findings: &mut Vec<Finding>) {
                 format!("the unsafe_code lint may only be set in {UNSAFE_FENCE}"),
             )),
             TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+        }
+    }
+}
+
+// A lint set in a manifest, in Cargo's configuration or in a workflow's flags reaches every crate;
+// only the workspace's deny of unsafe_code may stand there.
+pub(super) fn check_configs(configs: &[(String, String)], findings: &mut Vec<Finding>) {
+    for (path, text) in configs {
+        for (number, line) in text.lines().enumerate() {
+            let setting = line.trim();
+            let mentioned = setting.contains("unsafe_code") && !setting.starts_with('#');
+            if mentioned && (path.as_str(), setting) != WORKSPACE_DENY {
+                findings.push(Finding {
+                    file: path.clone(),
+                    line: number.saturating_add(1),
+                    message: format!("the unsafe_code lint may only be set in {UNSAFE_FENCE}"),
+                });
+            }
         }
     }
 }
