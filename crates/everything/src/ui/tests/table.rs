@@ -337,3 +337,24 @@ fn a_column_locked_in_its_menu_keeps_its_width_when_the_columns_are_fitted() {
     assert!(fits(&harness), "{:?}", ends(&harness));
     assert_eq!((header_width(&harness, "Path"), header_width(&harness, "Size")), (path, size));
 }
+
+#[test]
+fn a_double_click_fit_makes_room_for_the_sort_arrow_of_the_sorted_column() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let started = app(dir.path(), Box::new(InlineSpawner), Start::Normal);
+    let mut harness = Harness::builder()
+        .with_step_dt(FRAME)
+        .with_size(vec2(1200.0, 600.0))
+        .build_eframe(move |_| started);
+    settle(&mut harness);
+    // Status holds no text while every folder is readable, so its title sets its width.
+    header_menu(&mut harness, NAME, (Role::CheckBox, "Status"));
+    double_click_border(&mut harness, "Status");
+    let plain = header_width(&harness, "Status");
+    harness.get_by_role_and_label(Role::ColumnHeader, "Status").click();
+    settle(&mut harness);
+    double_click_border(&mut harness, "Status, sorted ascending");
+    let sorted = header_width(&harness, "Status, sorted ascending");
+    assert!(sorted >= plain + 8.0, "{plain} without the arrow, {sorted} with it");
+}
