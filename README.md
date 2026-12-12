@@ -14,10 +14,10 @@ Instant file name search for Windows that needs no administrator rights. It inde
 - **Search as you type.** Case-insensitive substring match on names. All space-separated terms must match (`report 2024`); quotes keep a term's spaces (`"my docs"`); a term with `\` or `/` matches the full path (`docs\rep`).
 - **Fast at any size.** Every sort order is built with the index, so results come back sorted. The last index is listed at once on start while a fresh scan runs in the background.
 - **Live.** Changes below the indexed folders are merged within a second or two, without a rescan. Where a folder cannot be watched, a timed rescan steps in.
-- **Columns.** Name, Path, Size and Date Modified, plus Date Created and Type on request. Click a header to sort; right-click it to show, hide, reorder or fit the columns to the window.
+- **Columns.** Name, Path, Size and Date Modified, plus Date Created, Type and Status on request. Click a header to sort; right-click it to show, hide, reorder, lock or fit the columns to the window; double-click a border to fit a column to its content.
 - **Scroll map.** Beside the scroll bar, marks show where each first letter, folder, size step, year, month, day or type of the sorted column begins. Hover to magnify, click to jump, drag the edge to resize.
 - **Size map.** Tiles show where the listed entries take up space, by bytes or by count. Click a tile to select its entry; right-click for Show inside or Filter, which lists only what lies in its folder.
-- **Row actions.** Open, Show in Explorer, copy names or paths, Filter to the row's folder. Delete moves the selection to the Recycle Bin and Shift+Delete deletes it for good, each after a question.
+- **Row actions.** Open, Show in Explorer, copy names or paths (in quotes where they hold a space), Filter to the row's folder. Delete moves the selection to the Recycle Bin and Shift+Delete deletes it for good, each after a question.
 - **Excludes.** Skip folders and files by name glob (`node_modules`, `*.tmp`) or path glob (`**\.git`); excluded folders are never scanned.
 - **Portable.** One `everything.exe`: no installer, service or runtime. Light and dark theme; it keeps running in the tray when closed.
 
@@ -49,7 +49,7 @@ Everything lives in `%APPDATA%\everything-index`:
 - `layout.toml`: columns, sort order, window placement and both maps; delete it to reset them.
 - `index.bin`: the last scan's index; delete it to start without one.
 
-"All fixed drives" leaves out network, removable, optical and `subst` drives. Junctions and symbolic links are listed but not followed, and folders that cannot be read are counted in the status bar.
+"All fixed drives" leaves out network, removable, optical and `subst` drives. Junctions and symbolic links are listed but not followed, and folders that cannot be read show in red and are counted in the status bar, where a click on the count sorts them first.
 
 ## Build from source
 
