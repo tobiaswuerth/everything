@@ -1,11 +1,14 @@
-![everything: instant file name search for Windows, no administrator rights](docs/header.svg)
+![everything: a magnifier over a file list with one match highlighted, beside the name typed into a search box](docs/header.svg)
 
-[![ci](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml/badge.svg)](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml)
+# everything: instant file name search for Windows
+
+[![ci](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/tobiaswuerth/everything)](https://github.com/tobiaswuerth/everything/releases/latest)
+[![coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/tobiaswuerth/everything/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![platform: Windows x64](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
 
-Instant file name search for Windows that needs no administrator rights. It indexes the folders you choose with a parallel scan, keeps the index current with a directory watcher, and finds names as you type across millions of files.
+**Find any file by name as you type, without administrator rights.** everything indexes the folders you choose with a parallel scan and keeps the index current with a directory watcher, so a search across millions of files needs no wait.
 
 ![The window: a sorted file list, the scroll map beside its scroll bar, and the size map](docs/screenshot.png)
 
