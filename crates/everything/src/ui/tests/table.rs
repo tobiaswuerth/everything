@@ -254,7 +254,7 @@ fn fit_columns_to_window_keeps_them_as_wide_as_the_list_and_the_choice_is_kept()
 }
 
 // Double-clicks the right border of the column's header.
-fn double_click_border(harness: &mut Harness<'_, EverythingApp>, label: &str) {
+pub(super) fn double_click_border(harness: &mut Harness<'_, EverythingApp>, label: &str) {
     // Half a second first, so that the clicks start a series of their own.
     for _frame in 0..30_u32 {
         harness.step();
