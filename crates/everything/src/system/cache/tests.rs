@@ -320,3 +320,28 @@ fn a_file_that_ends_earlier_than_when_it_was_opened_is_an_io_error() {
     let (_text, mut text) = lying(&[9, 0, 0, 0, b'a']);
     assert!(matches!(text.text(), Err(Problem::Io(_))));
 }
+
+#[test]
+fn an_index_written_by_version_1_0_0_loads_unchanged() {
+    let (index, unreadable) = released(
+        include_bytes!("../store/fixtures/settings-1.0.0.toml"),
+        include_bytes!("fixtures/index-1.0.0.bin"),
+    );
+    let mut builder = IndexBuilder::new(NAMES_BUDGET);
+    let root = Meta::dir(1_766_000_000).with_created(1_710_000_000);
+    let pictures = builder.push(None, "C:\\Users\\Example\\Bilder", root).expect("fits");
+    let folder = Meta::dir(1_766_000_100).with_created(1_766_000_050);
+    let trip = builder.push(Some(pictures), "Reise \u{e9}t\u{e9} 2026", folder).expect("fits");
+    let photo = Meta::file(3_145_728, 1_766_000_200).with_created(1_766_000_150);
+    let _photo = builder.push(Some(trip), "\u{6d77}.png", photo).expect("fits");
+    let dot = Meta::file(0, -9).with_created(-10);
+    let _dot = builder.push(Some(trip), "notes.", dot).expect("fits");
+    let drive = builder.push(None, "H:\\", Meta::dir(0)).expect("fits");
+    let archive = Meta::file(u64::MAX, i64::MAX).with_created(i64::MIN);
+    let _archive = builder.push(Some(drive), "archive.tar", archive).expect("fits");
+    let expected = builder.finish();
+    assert_eq!(listing(&index), listing(&expected));
+    let created = |of: &Index| of.ids().map(|id| of.meta(id).created()).collect::<Vec<_>>();
+    assert_eq!(created(&index), created(&expected));
+    assert_eq!(unreadable, ["H:\\System Volume Information"]);
+}
