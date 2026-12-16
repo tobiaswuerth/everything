@@ -78,18 +78,10 @@ impl Columns {
     // Spreads the room left by the locked columns over the other shown columns, in proportion to
     // their widths; whether any changed.
     pub(crate) fn fit(&mut self, room: u32) -> bool {
-        let free = |entry: &&mut ColumnLayout| entry.visible && !entry.is(Mark::Locked);
-        let locked = self.columns.iter().filter(|entry| entry.visible && entry.is(Mark::Locked));
-        let kept = locked.fold(0_u32, |total, entry| total.saturating_add(whole(entry.width)));
-        let mut fitting: Vec<&mut ColumnLayout> = self.columns.iter_mut().filter(free).collect();
-        let widths: Vec<u32> = fitting.iter().map(|entry| whole(entry.width)).collect();
-        let bounds = (whole(MIN_WIDTH), whole(MAX_WIDTH));
-        let fitted = fit::fitted(&widths, room.saturating_sub(kept), bounds);
-        for (entry, &width) in fitting.iter_mut().zip(&fitted) {
-            entry.width = points(width);
-        }
-        fitted != widths
+        let (kept, mut free) = unlocked(&mut self.columns, None);
+        spread(&mut free, room.saturating_sub(kept))
     }
+
     pub(crate) fn is(&self, column: Column, mark: Mark) -> bool {
         self.columns.iter().any(|entry| entry.column == column && entry.is(mark))
     }
@@ -145,6 +137,52 @@ impl Columns {
     pub(crate) fn visible(&self) -> impl Iterator<Item = (Column, f32)> + '_ {
         self.columns.iter().filter(|entry| entry.visible).map(|entry| (entry.column, entry.width))
     }
+}
+
+// Makes a column as wide as its content needs, but no wider than leaves the other unlocked
+// columns their least within the room, or within the columns' width where that is more. Where
+// the column would then reach past that, the other unlocked columns give way, in proportion to
+// their widths; when the columns fill the room, they also share what the column leaves.
+pub(crate) fn fit_content(
+    columns: &mut Columns,
+    column: Column,
+    needed: u32,
+    (room, filling): (u32, bool),
+) {
+    let shown = columns.visible().fold(0_u32, |sum, (_, width)| sum.saturating_add(whole(width)));
+    let Some((_, was)) = columns.visible().find(|&(listed, _)| listed == column) else {
+        return;
+    };
+    let within = if filling { room } else { room.max(shown) };
+    let (kept, mut free) = unlocked(&mut columns.columns, Some(column));
+    let least = whole(MIN_WIDTH);
+    let floor = least.saturating_mul(u32::try_from(free.len()).unwrap_or(u32::MAX));
+    let most = within.saturating_sub(kept).saturating_sub(floor);
+    let width = needed.min(most).clamp(least, whole(MAX_WIDTH));
+    let reaching = shown.saturating_sub(whole(was)).saturating_add(width);
+    if filling || reaching > within {
+        let _changed = spread(&mut free, within.saturating_sub(kept).saturating_sub(width));
+    }
+    columns.set_width(column, points(width));
+}
+
+// The shown columns other than the one given: the total width of the locked ones, and the unlocked
+// ones themselves.
+fn unlocked(columns: &mut [ColumnLayout], except: Option<Column>) -> (u32, Vec<&mut ColumnLayout>) {
+    let others = columns.iter_mut().filter(|entry| entry.visible && Some(entry.column) != except);
+    let (locked, free): (Vec<_>, Vec<_>) = others.partition(|entry| entry.is(Mark::Locked));
+    let kept = locked.iter().fold(0_u32, |total, entry| total.saturating_add(whole(entry.width)));
+    (kept, free)
+}
+
+// Spreads the room over the columns in proportion to their widths; whether any changed.
+fn spread(columns: &mut [&mut ColumnLayout], room: u32) -> bool {
+    let widths: Vec<u32> = columns.iter().map(|entry| whole(entry.width)).collect();
+    let fitted = fit::fitted(&widths, room, (whole(MIN_WIDTH), whole(MAX_WIDTH)));
+    for (entry, &width) in columns.iter_mut().zip(&fitted) {
+        entry.width = points(width);
+    }
+    fitted != widths
 }
 
 const fn clamped(width: f32, column: Column) -> f32 {

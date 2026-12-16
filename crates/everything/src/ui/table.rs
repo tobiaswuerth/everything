@@ -1,3 +1,4 @@
+use alloc::borrow::Cow;
 use alloc::sync::Arc;
 
 use eframe::egui::accesskit::Role;
@@ -5,7 +6,8 @@ use eframe::egui::containers::scroll_area::ScrollAreaOutput;
 use eframe::egui::emath::Rangef;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::{
-    Align, Button, Checkbox, Id, Layout as Flow, Rect, Response, Sense, Ui, WidgetInfo, pos2, vec2,
+    Align, Button, Checkbox, FontSelection, Id, Layout as Flow, Rect, Response, Sense, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use egui_extras::{Column as Width, TableBuilder, TableRow};
 
@@ -14,9 +16,10 @@ use crate::app::results::Results;
 use crate::app::selection::{Pick, Selection};
 use crate::ui::format::{Formatter, kind, size};
 use crate::ui::strip::{Body, Scroll};
+use crate::ui::widest::widest;
 
 use crate::domain::bits::Bits;
-use crate::domain::columns::{Columns, MIN_WIDTH, Mark, Side};
+use crate::domain::columns::{Columns, MIN_WIDTH, Mark, Side, fit_content};
 use crate::domain::fit::trimmed;
 use crate::domain::index::EntryId;
 use crate::domain::layout::Layout;
@@ -58,17 +61,43 @@ struct RowContext<'view> {
     unreadable: &'view Bits,
 }
 
-fn cell_text(entries: &Snapshot, id: EntryId, column: Column, formatter: &Formatter) -> String {
+// What a column's header showed: how wide it was drawn and where it ends, how wide its title is in
+// the one frame egui fits the column to its content, after a double-click on its border, and
+// whether it was clicked or its menu asked to fit the columns now.
+struct Header {
+    clicked: bool,
+    content: Option<f32>,
+    fit_now: bool,
+    right: f32,
+    width: f32,
+}
+
+// What a row shows in a column; the Status of a folder the scan could not read says so.
+fn cell_text<'view>(context: &RowContext<'view>, id: EntryId, column: Column) -> Cow<'view, str> {
+    let (entries, formatter) = (context.snapshot, context.formatter);
     let meta = entries.meta(id);
     match column {
-        Column::Name => entries.name(id).to_owned(),
-        Column::Path => snapshot::folder(entries, id),
-        Column::Size => size(meta),
-        Column::Modified => formatter.modified(meta),
-        Column::Created => formatter.created(meta),
-        Column::Type => kind(entries.name(id), meta.is_dir()),
-        Column::Status => String::new(),
+        Column::Name => Cow::Borrowed(entries.name(id)),
+        Column::Path => Cow::Owned(snapshot::folder(entries, id)),
+        Column::Size => Cow::Owned(size(meta)),
+        Column::Modified => Cow::Owned(formatter.modified(meta)),
+        Column::Created => Cow::Owned(formatter.created(meta)),
+        Column::Type => Cow::Owned(kind(entries.name(id), meta.is_dir())),
+        Column::Status if context.unreadable.contains(id.slot()) => Cow::Borrowed(UNREADABLE),
+        Column::Status => Cow::Borrowed(""),
     }
+}
+
+// How wide a column must be for the widest of its texts in every row of the list: its title, as
+// laid out in a sizing pass, or the widest row.
+fn content_width(
+    ui: &Ui,
+    context: &RowContext<'_>,
+    (column, title): (Column, f32),
+) -> (Column, f32) {
+    let font = FontSelection::Default.resolve(ui.style());
+    let rows = context.rows.iter().map(|&id| cell_text(context, id, column));
+    (column, title.max(widest(ui, &font, rows)))
 }
 
 // The columns' menu; whether it asks to fit the columns to the list now.
@@ -146,14 +175,15 @@ fn table<'ui>(
 }
 
 // Keeps the widths of the columns resized by hand (drawn at another width than they were shown
-// at), and the room the list had. Fits the columns to the list when asked to now, or always when
-// chosen; otherwise has the table show them cut down to the room where they no longer fit. Not
-// while a column is being dragged.
+// at), and the room the list had, and fits a column to its content when its border was
+// double-clicked. Fits the columns to the list when asked to now, or always when chosen; otherwise
+// has the table show them cut down to the room where they no longer fit. Not while a column is
+// being dragged.
 fn follow(
     ui: &Ui,
     layout: &mut Layout,
     (measured, given): (Vec<Shown>, &[Shown]),
-    (drawn, fit_now): (f32, bool),
+    (drawn, fit_now, content): (f32, bool, Option<Shown>),
     (area, refit): (Rect, Id),
 ) {
     for (&(column, width), &(_, was)) in measured.iter().zip(given) {
@@ -167,10 +197,14 @@ fn follow(
     let used = whole(drawn).saturating_add(margin);
     let room = widths.saturating_add(whole(area.right())).saturating_sub(used);
     let _stored = ui.data_mut(|data| data.insert_temp(refit.with("room"), room));
+    let filling = layout.list().fit_columns();
+    if let Some((column, needed)) = content {
+        fit_content(layout.columns_mut(), column, whole(needed.ceil()), (room, filling));
+    }
     let spare = points(whole(area.right()).saturating_sub(used));
     let _capped = ui.data_mut(|data| data.insert_temp(refit.with("spare"), spare));
-    let dragging = ui.input(|input| input.pointer.any_down());
-    if fit_now || (layout.list().fit_columns() && !dragging) {
+    let dragging = pressed_in_list(ui, area, refit);
+    if fit_now || (filling && !dragging) {
         let _fitted = layout.columns_mut().fit(room);
     }
     let next = shown(layout.columns_mut(), Some(room));
@@ -181,12 +215,30 @@ fn follow(
     }
 }
 
+// Whether a button is held that was pressed in the list, where alone a column's border can be
+// dragged. Told when the press begins: a drag elsewhere, such as of the size map's edge, changes the
+// list's room like a resized window does, also once the list has grown under the pointer.
+fn pressed_in_list(ui: &Ui, area: Rect, refit: Id) -> bool {
+    let key = refit.with("pressed in list");
+    let (down, pressed, origin) = ui.input(|input| {
+        (input.pointer.any_down(), input.pointer.any_pressed(), input.pointer.press_origin())
+    });
+    if pressed {
+        let inside = origin.is_some_and(|at| area.contains(at));
+        let _stored = ui.data_mut(|data| data.insert_temp(key, inside));
+    }
+    down && ui.data(|data| data.get_temp::<bool>(key)).unwrap_or(false)
+}
+
 // The shown columns at the widths chosen, cut down to the room where it is known, the last first;
 // the layout keeps widths as whole points, so a width left as chosen comes back as it was.
 fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
     let chosen: Vec<Shown> = columns.visible().collect();
     let Some(room) = known else { return chosen };
-    let widths: Vec<u32> = chosen.iter().map(|&(_, width)| whole(width)).collect();
+    let widths: Vec<(u32, bool)> = chosen
+        .iter()
+        .map(|&(column, width)| (whole(width), columns.is(column, Mark::Locked)))
+        .collect();
     let cut = trimmed(&widths, room, whole(MIN_WIDTH));
     chosen.iter().zip(cut).map(|(&(column, _), to)| (column, points(to))).collect()
 }
@@ -218,10 +270,7 @@ fn row_cells(
     row.set_selected(selection.contains(id));
     let unreadable = context.unreadable.contains(id.slot());
     for &(column, _) in context.columns {
-        let text = match (column, unreadable) {
-            (Column::Status, true) => UNREADABLE.to_owned(),
-            _ => cell_text(context.snapshot, id, column, context.formatter),
-        };
+        let text = cell_text(context, id, column);
         text_cell(row, column, (&text, unreadable && column == Column::Name));
     }
     let response = row.response();
@@ -292,24 +341,16 @@ pub(super) fn show(
     let mut shown: Option<(usize, usize)> = None;
     let mut drawn = area.left();
     let mut measured = Vec::with_capacity(columns.len());
+    let mut fitting = None;
     let scrolled: ScrollAreaOutput<()> = builder
         .header(HEADER_HEIGHT, |mut header| {
             for &(column, _) in &columns {
-                let mut width = MIN_WIDTH;
-                let (_, response) = header.col(|cell| {
-                    width = cell.max_rect().width();
-                    drawn = drawn.max(cell.max_rect().right());
-                    header_cell(cell, column, sorted_by, direction);
-                });
-                let description = header_description(column, sorted_by, direction);
-                response.widget_info(|| {
-                    WidgetInfo::labeled(Role::ColumnHeader, true, description.as_str())
-                });
-                measured.push((column, width));
-                if response.clicked() {
-                    sort = Some(column);
-                }
-                drop(response.context_menu(|menu| fit_now |= column_menu(menu, layout, column)));
+                let title = header_column(&mut header, column, (sorted_by, direction), layout);
+                drawn = drawn.max(title.right);
+                measured.push((column, title.width));
+                sort = sort.or_else(|| title.clicked.then_some(column));
+                fit_now |= title.fit_now;
+                fitting = fitting.or_else(|| title.content.map(|width| (column, width)));
             }
         })
         .body(|body| {
@@ -322,8 +363,29 @@ pub(super) fn show(
                 body_row(&mut row, &context, selection, &mut action);
             });
         });
-    follow(ui, layout, (measured, &columns), (drawn, fit_now), (area, refit));
+    let fitted = fitting.map(|title| content_width(ui, &context, title));
+    follow(ui, layout, (measured, &columns), (drawn, fit_now, fitted), (area, refit));
     (sort, action, Body::new(&scrolled, shown.unwrap_or_default()))
+}
+
+fn header_column(
+    header: &mut TableRow<'_, '_>,
+    column: Column,
+    (sorted_by, direction): (Column, Direction),
+    layout: &mut Layout,
+) -> Header {
+    let mut drawn =
+        Header { clicked: false, content: None, fit_now: false, right: 0.0, width: MIN_WIDTH };
+    let (_, response) = header.col(|cell| {
+        (drawn.width, drawn.right) = (cell.max_rect().width(), cell.max_rect().right());
+        header_cell(cell, column, sorted_by, direction);
+        drawn.content = cell.is_sizing_pass().then(|| cell.min_rect().width());
+    });
+    let description = header_description(column, sorted_by, direction);
+    response.widget_info(|| WidgetInfo::labeled(Role::ColumnHeader, true, description.as_str()));
+    drawn.clicked = response.clicked();
+    drop(response.context_menu(|menu| drawn.fit_now |= column_menu(menu, layout, column)));
+    drawn
 }
 
 // A header's text as screen readers and tests find it: the column's name, and the way the list is
