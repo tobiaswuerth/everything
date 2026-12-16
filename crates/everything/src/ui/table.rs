@@ -203,11 +203,7 @@ fn follow(
     }
     let spare = points(whole(area.right()).saturating_sub(used));
     let _capped = ui.data_mut(|data| data.insert_temp(refit.with("spare"), spare));
-    // Only a press in the list can drag a column's border: a drag elsewhere, such as of the size
-    // map's edge, changes the list's room like a resized window does.
-    let dragging = ui.input(|input| {
-        input.pointer.any_down() && input.pointer.press_origin().is_some_and(|at| area.contains(at))
-    });
+    let dragging = pressed_in_list(ui, area, refit);
     if fit_now || (filling && !dragging) {
         let _fitted = layout.columns_mut().fit(room);
     }
@@ -217,6 +213,21 @@ fn follow(
         let _asked = ui.data_mut(|data| data.insert_temp(refit, true));
         ui.ctx().request_repaint();
     }
+}
+
+// Whether a button is held that was pressed in the list, where alone a column's border can be
+// dragged. Told when the press begins: a drag elsewhere, such as of the size map's edge, changes the
+// list's room like a resized window does, also once the list has grown under the pointer.
+fn pressed_in_list(ui: &Ui, area: Rect, refit: Id) -> bool {
+    let key = refit.with("pressed in list");
+    let (down, pressed, origin) = ui.input(|input| {
+        (input.pointer.any_down(), input.pointer.any_pressed(), input.pointer.press_origin())
+    });
+    if pressed {
+        let inside = origin.is_some_and(|at| area.contains(at));
+        let _stored = ui.data_mut(|data| data.insert_temp(key, inside));
+    }
+    down && ui.data(|data| data.get_temp::<bool>(key)).unwrap_or(false)
 }
 
 // The shown columns at the widths chosen, cut down to the room where it is known, the last first;

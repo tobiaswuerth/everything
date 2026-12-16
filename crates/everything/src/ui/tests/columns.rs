@@ -63,6 +63,32 @@ fn dragging_the_size_maps_edge_leaves_the_locked_columns_as_wide_as_they_are() {
 }
 
 #[test]
+fn a_panels_edge_dragged_far_and_back_leaves_the_columns_as_wide_as_they_were() {
+    let dir = fixture();
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = framed(dir.path(), vec2(1100.0, 600.0));
+    harness.get_by_label("Size map").click();
+    settle(&mut harness);
+    let before = widths(&harness);
+    for map in [true, false] {
+        let edge = |window: &Harness<'_, EverythingApp>| {
+            let strip = window.get_by_label("Scroll strip").rect();
+            pos2(if map { strip.right() + 2.0 } else { strip.left() + 1.0 }, 300.0)
+        };
+        let start = edge(&harness);
+        let to = pos2(start.x - 300.0, start.y);
+        hold(&mut harness, start, to);
+        harness.event(button(to, false));
+        settle(&mut harness);
+        let back = edge(&harness);
+        hold(&mut harness, back, start);
+        harness.event(button(start, false));
+        settle(&mut harness);
+        assert_eq!(widths(&harness), before, "the map's edge: {map}");
+    }
+}
+
+#[test]
 fn a_narrower_list_takes_its_room_from_the_unlocked_columns_and_leaves_the_locked_ones() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
