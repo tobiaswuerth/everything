@@ -18,6 +18,9 @@ use crate::domain::pixels::{points, whole};
 use crate::ui::edge;
 use crate::ui::theme;
 
+#[cfg(test)]
+mod tests;
+
 // Wide enough to grab, with a handle long enough to grab even in a list of millions of rows.
 const BAR_WIDTH: f32 = 14.0;
 // Around the pointer, a point of the list's length takes up this many more on the map.
@@ -90,6 +93,14 @@ impl<'label> Scale<'label> {
     ) -> Self {
         Self { label, levels, rows }
     }
+}
+
+// The bar's hold on the handle, kept from the press until the drag ends: how far below the handle's
+// top the pointer holds it, and where the pointer last asked the handle's top to be.
+#[derive(Clone, Copy)]
+struct Hold {
+    grab: f32,
+    wanted: Option<f32>,
 }
 
 // Reserves the strip right of the list, before the list takes the rest: the bar alone, or the bar
@@ -186,9 +197,16 @@ fn scroll_bar(ui: &Ui, track: Rect, body: &Body, id: Id) -> (bool, Option<Scroll
     let colour = if response.dragged() || response.hovered() { active } else { rest };
     let thumb = handle.shrink2(vec2(HANDLE_INSET, 0.0));
     let _handle = painter.rect_filled(thumb, CornerRadius::same(HANDLE_ROUND), colour);
-    let grab = grabbed(ui, &response, handle, id);
-    let asked = grab.zip(response.interact_pointer_pos()).and_then(|(held, pointer)| {
-        let wanted = Rangef::new(held, pointer.y).span();
+    let hold = grabbed(ui, &response, handle, id);
+    let asked = hold.zip(response.interact_pointer_pos()).and_then(|(held, pointer)| {
+        let wanted = Rangef::new(held.grab, pointer.y).span();
+        // Asked once for each place of the pointer: a list too long for its offsets to be exact
+        // settles near the offset asked, and asking again from there would move it back and forth.
+        if held.wanted.is_some_and(|last| last.total_cmp(&wanted).is_eq()) {
+            return None;
+        }
+        let _stored =
+            ui.data_mut(|data| data.insert_temp(id, Hold { wanted: Some(wanted), ..held }));
         let offset = lerp(0.0..=most, remap_clamp(wanted, track.top()..=lowest, 0.0..=1.0));
         let moved = Rangef::new(offset, body.offset).span().abs() >= MOVED;
         moved.then_some(Scroll::Offset(offset))
@@ -196,21 +214,17 @@ fn scroll_bar(ui: &Ui, track: Rect, body: &Body, id: Id) -> (bool, Option<Scroll
     (response.is_pointer_button_down_on(), asked)
 }
 
-// How far below the handle's top the pointer holds it: where the press on the handle was, or its
-// middle for a press beside it; a click is told only once the press is over, where it was. Kept
-// from the press until the drag ends.
-fn grabbed(ui: &Ui, response: &Response, handle: Rect, id: Id) -> Option<f32> {
-    let key = id.with("grab");
+// The hold on the handle: the pointer where the press on the handle was, or at its middle for a
+// press beside it; a click is told only once the press is over, where it was.
+fn grabbed(ui: &Ui, response: &Response, handle: Rect, id: Id) -> Option<Hold> {
     if response.drag_started() || response.clicked() {
         let pressed = ui.input(|input| input.pointer.press_origin());
         let pointer = pressed.or_else(|| response.interact_pointer_pos())?;
         let held = if handle.contains(pointer) { pointer.y } else { handle.center().y };
-        let grab = Rangef::new(handle.top(), held).span();
-        let _stored = ui.data_mut(|data| data.insert_temp(key, grab));
-        return Some(grab);
+        return Some(Hold { grab: Rangef::new(handle.top(), held).span(), wanted: None });
     }
     if response.dragged() {
-        return ui.data(|data| data.get_temp::<f32>(key));
+        return ui.data(|data| data.get_temp::<Hold>(id));
     }
     None
 }
