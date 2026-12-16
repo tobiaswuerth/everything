@@ -4,6 +4,14 @@ use super::{fitted, trimmed};
 
 const BOUNDS: (u32, u32) = (40, 4000);
 
+// The widths, whether each is locked, and the columns kept of them.
+type Trim<'cut> = (&'cut [(u32, bool)], &'cut [u32]);
+
+// Widths of columns none of which is locked.
+fn free(widths: &[u32]) -> Vec<(u32, bool)> {
+    widths.iter().map(|&width| (width, false)).collect()
+}
+
 #[test]
 fn widths_grow_or_shrink_in_proportion_to_fill_the_room() {
     assert_eq!(fitted(&[100, 300], 800, BOUNDS), [200, 600]);
@@ -65,47 +73,91 @@ proptest! {
 
 #[test]
 fn widths_that_fit_are_kept_as_they_are() {
-    assert_eq!(trimmed(&[100, 200, 50], 400, 40), [100, 200, 50]);
-    assert_eq!(trimmed(&[100, 200, 50], 350, 40), [100, 200, 50]);
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 400, 40), [100, 200, 50]);
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 350, 40), [100, 200, 50]);
 }
 
 #[test]
 fn widths_too_wide_are_cut_from_the_last_column_back_to_the_least() {
-    assert_eq!(trimmed(&[100, 200, 50], 330, 40), [100, 190, 40]);
-    assert_eq!(trimmed(&[100, 200, 50], 200, 40), [100, 60, 40]);
-    assert_eq!(trimmed(&[], 100, 40), Vec::<u32>::new());
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 330, 40), [100, 190, 40]);
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 200, 40), [100, 60, 40]);
+    assert_eq!(trimmed(&free(&[]), 100, 40), Vec::<u32>::new());
 }
 
 #[test]
 fn columns_that_do_not_fit_even_at_the_least_give_way_from_the_last() {
-    assert_eq!(trimmed(&[100, 200, 50], 120, 40), [40, 40, 40], "all three just fit");
-    assert_eq!(trimmed(&[100, 200, 50], 100, 40), [60, 40], "the last steps out");
-    assert_eq!(trimmed(&[100, 200, 50], 30, 40), [40], "the first stays, at the least");
-    assert_eq!(trimmed(&[30, 200], 70, 40), [30, 40], "a column narrower than the least");
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 120, 40), [40, 40, 40], "all three just fit");
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 100, 40), [60, 40], "the last steps out");
+    assert_eq!(trimmed(&free(&[100, 200, 50]), 30, 40), [40], "the first stays, at the least");
+    assert_eq!(trimmed(&free(&[30, 200]), 70, 40), [30, 40], "a column narrower than the least");
+}
+
+#[test]
+fn locked_columns_keep_their_widths_while_the_unlocked_ones_can_give_way() {
+    let columns = [(100, false), (200, true), (100, true), (50, false)];
+    assert_eq!(trimmed(&columns, 400, 40), [60, 200, 100, 40]);
+}
+
+#[test]
+fn locked_columns_give_way_alike_once_the_unlocked_ones_are_at_the_least() {
+    let columns = [(100, false), (200, true), (100, true), (50, false)];
+    let cut = trimmed(&columns, 340, 40);
+    assert_eq!((cut[0], cut[3], cut[1] + cut[2]), (40, 40, 260), "{cut:?}");
+    assert!(cut[1].abs_diff(cut[2] * 2) <= 2, "in proportion: {cut:?}");
+    assert_eq!(trimmed(&[(300, true), (100, true)], 200, 40), [150, 50], "all locked");
+    assert_eq!(trimmed(&[(300, true), (100, true)], 60, 40), [60], "the last steps out");
+}
+
+// Whether the unlocked columns gave way from the last: each changed one is followed only by unlocked
+// columns at their least.
+fn unlocked_from_the_last((columns, cut): Trim<'_>, least: u32) -> bool {
+    let unlocked = || columns.iter().zip(cut).filter(|&(&(_, locked), _)| !locked);
+    let changed = unlocked().position(|(&(before, _), &after)| after != before);
+    changed.is_none_or(|first| {
+        unlocked()
+            .skip(first.saturating_add(1))
+            .all(|(&(before, _), &after)| after == before.min(least))
+    })
+}
+
+// Whether the locked columns kept their widths unless every unlocked one is at its least, and
+// kept their order of width when they gave way.
+fn locked_last_and_alike((columns, cut): Trim<'_>, least: u32) -> bool {
+    let pairs: Vec<(u32, bool, u32)> = columns
+        .iter()
+        .zip(cut)
+        .map(|(&(before, locked), &after)| (before, locked, after))
+        .collect();
+    let squeezed = pairs.iter().any(|&(before, locked, after)| locked && after != before);
+    let unlocked_least =
+        pairs.iter().all(|&(before, locked, after)| locked || after == before.min(least));
+    let ordered = pairs.iter().filter(|pair| pair.1).all(|&(one, _, one_after)| {
+        pairs
+            .iter()
+            .filter(|pair| pair.1 && one < pair.0)
+            .all(|&(_, _, other)| one_after <= other.saturating_add(1))
+    });
+    (!squeezed || unlocked_least) && ordered
 }
 
 proptest! {
     #[test]
-    fn trimmed_widths_fit_and_cut_or_drop_only_the_last_columns(
-        widths in prop::collection::vec(0..500_u32, 0..8),
+    fn trimmed_widths_fit_and_cut_the_unlocked_columns_before_the_locked_ones(
+        columns in prop::collection::vec((0..500_u32, any::<bool>()), 0..8),
         room in 0..2000_u32,
         least in 0..60_u32,
     ) {
-        let cut = trimmed(&widths, room, least);
-        let total = |all: &[u32]| all.iter().map(|&width| u64::from(width)).sum::<u64>();
+        let cut = trimmed(&columns, room, least);
         let floor = |count: usize| {
-            widths.iter().take(count).map(|&width| u64::from(width.min(least))).sum::<u64>()
+            columns.iter().take(count).map(|&(width, _)| u64::from(width.min(least))).sum::<u64>()
         };
         let kept = cut.len();
-        prop_assert_eq!(kept == 0, widths.is_empty(), "the first column always stays");
-        prop_assert!(kept == widths.len() || floor(kept.saturating_add(1)) > u64::from(room));
-        prop_assert!(total(&cut) <= u64::from(room).max(floor(1)));
-        let changed = cut.iter().zip(&widths).position(|(after, before)| after != before);
-        if let Some(first) = changed {
-            let rest = first.saturating_add(1);
-            let cut_rest = cut.iter().skip(rest).zip(widths.iter().skip(rest));
-            prop_assert!(cut_rest.into_iter().all(|(&after, &before)| after == before.min(least)));
-            prop_assert!(cut.iter().take(first).eq(widths.iter().take(first)));
-        }
+        prop_assert_eq!(kept == 0, columns.is_empty(), "the first column always stays");
+        prop_assert!(kept == columns.len() || floor(kept.saturating_add(1)) > u64::from(room));
+        prop_assert!(cut.iter().map(|&width| u64::from(width)).sum::<u64>() <= u64::from(room).max(floor(1)));
+        let shrunk = columns.iter().zip(&cut).all(|(&(before, _), &after)| (before.min(least)..=before).contains(&after));
+        prop_assert!(shrunk, "{:?} {:?}", columns, cut);
+        prop_assert!(unlocked_from_the_last((&columns, &cut), least), "{:?} {:?}", columns, cut);
+        prop_assert!(locked_last_and_alike((&columns, &cut), least), "{:?} {:?}", columns, cut);
     }
 }

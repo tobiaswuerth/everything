@@ -1,3 +1,4 @@
+mod columns;
 mod hidden;
 mod live;
 mod look;

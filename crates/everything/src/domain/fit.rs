@@ -42,21 +42,35 @@ pub(crate) fn fitted(widths: &[u32], room: u32, (least, most): (u32, u32)) -> Ve
     found
 }
 
-// Column widths cut down to the room: as they are where they fit; otherwise the last columns give
-// way first, each down to the least, so that the columns end where the room does. Where even the
-// least is too wide, the last columns step out, all but the first.
-pub(crate) fn trimmed(widths: &[u32], room: u32, least: u32) -> Vec<u32> {
-    let floors = widths.iter().scan(0_u64, |sum, &width| {
+// Column widths, each with whether it is locked, cut down to the room: as they are where they fit;
+// otherwise the unlocked columns give way first, the last first, each down to the least, and then
+// the locked ones, all alike in proportion to their widths, so that the columns end where the room
+// does. Where even the least is too wide, the last columns step out, all but the first.
+pub(crate) fn trimmed(columns: &[(u32, bool)], room: u32, least: u32) -> Vec<u32> {
+    let floors = columns.iter().scan(0_u64, |sum, &(width, _)| {
         *sum = sum.saturating_add(u64::from(width.min(least)));
         Some(*sum)
     });
-    let fitting = floors.take_while(|&floor| floor <= u64::from(room)).count();
-    let mut cut: Vec<u32> = widths.iter().take(fitting.max(1)).copied().collect();
+    let fitting = floors.take_while(|&floor| floor <= u64::from(room)).count().max(1);
+    let kept = columns.get(..fitting).unwrap_or(columns);
+    let mut cut: Vec<u32> = kept.iter().map(|&(width, _)| width).collect();
     let mut over = total(&cut).saturating_sub(u64::from(room));
-    for width in cut.iter_mut().rev() {
+    for (width, _) in cut.iter_mut().zip(kept).rev().filter(|&(_, &(_, locked))| !locked) {
         let spare = u64::from(width.saturating_sub(least)).min(over);
         *width = width.saturating_sub(u32::try_from(spare).unwrap_or(u32::MAX));
         over = over.saturating_sub(spare);
+    }
+    // The locked columns wider than the least share what is still too much.
+    let mut shrinking: Vec<&mut u32> = cut
+        .iter_mut()
+        .zip(kept)
+        .filter_map(|(width, &(_, locked))| (locked && *width > least).then_some(width))
+        .collect();
+    let widths: Vec<u32> = shrinking.iter().map(|width| **width).collect();
+    let left = total(&widths).saturating_sub(over);
+    let shared = fitted(&widths, u32::try_from(left).unwrap_or(u32::MAX), (least, u32::MAX));
+    for (width, share) in shrinking.iter_mut().zip(shared) {
+        **width = share;
     }
     cut
 }

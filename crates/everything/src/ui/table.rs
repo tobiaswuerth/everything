@@ -169,7 +169,11 @@ fn follow(
     let _stored = ui.data_mut(|data| data.insert_temp(refit.with("room"), room));
     let spare = points(whole(area.right()).saturating_sub(used));
     let _capped = ui.data_mut(|data| data.insert_temp(refit.with("spare"), spare));
-    let dragging = ui.input(|input| input.pointer.any_down());
+    // Only a press in the list can drag a column's border: a drag elsewhere, such as of the size
+    // map's edge, changes the list's room like a resized window does.
+    let dragging = ui.input(|input| {
+        input.pointer.any_down() && input.pointer.press_origin().is_some_and(|at| area.contains(at))
+    });
     if fit_now || (layout.list().fit_columns() && !dragging) {
         let _fitted = layout.columns_mut().fit(room);
     }
@@ -186,7 +190,10 @@ fn follow(
 fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
     let chosen: Vec<Shown> = columns.visible().collect();
     let Some(room) = known else { return chosen };
-    let widths: Vec<u32> = chosen.iter().map(|&(_, width)| whole(width)).collect();
+    let widths: Vec<(u32, bool)> = chosen
+        .iter()
+        .map(|&(column, width)| (whole(width), columns.is(column, Mark::Locked)))
+        .collect();
     let cut = trimmed(&widths, room, whole(MIN_WIDTH));
     chosen.iter().zip(cut).map(|(&(column, _), to)| (column, points(to))).collect()
 }

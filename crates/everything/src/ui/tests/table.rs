@@ -14,9 +14,9 @@ use crate::domain::order::Column;
 use crate::test_support::{InlineSpawner, tree, write_file};
 use crate::ui::Start;
 
-const NAME: &str = "Name, sorted ascending";
+pub(super) const NAME: &str = "Name, sorted ascending";
 
-fn header_width(harness: &Harness<'_, EverythingApp>, label: &str) -> f32 {
+pub(super) fn header_width(harness: &Harness<'_, EverythingApp>, label: &str) -> f32 {
     harness.get_by_role_and_label(Role::ColumnHeader, label).rect().width()
 }
 
@@ -42,14 +42,18 @@ fn headers(harness: &Harness<'_, EverythingApp>) -> Vec<String> {
     found.into_iter().map(|(_, label)| label).collect()
 }
 
-fn header_menu(harness: &mut Harness<'_, EverythingApp>, header: &str, item: (Role, &str)) {
+pub(super) fn header_menu(
+    harness: &mut Harness<'_, EverythingApp>,
+    header: &str,
+    item: (Role, &str),
+) {
     harness.get_by_role_and_label(Role::ColumnHeader, header).click_secondary();
     settle(harness);
     harness.get_by_role_and_label(item.0, item.1).click();
     settle(harness);
 }
 
-const fn button(pos: Pos2, pressed: bool) -> Event {
+pub(super) const fn button(pos: Pos2, pressed: bool) -> Event {
     Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -59,7 +63,7 @@ const fn button(pos: Pos2, pressed: bool) -> Event {
 }
 
 // Presses at one place and moves to the other, still pressed.
-fn hold(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
+pub(super) fn hold(harness: &mut Harness<'_, EverythingApp>, from: Pos2, to: Pos2) {
     for event in [Event::PointerMoved(from), button(from, true), Event::PointerMoved(to)] {
         harness.event(event);
         settle(harness);
@@ -200,13 +204,13 @@ fn the_dates_made_and_the_types_show_once_their_columns_are_ticked_and_sort_by_t
 }
 
 // Where the shown columns end, and where the list they lie in ends: at the strip right of it.
-fn ends(harness: &Harness<'_, EverythingApp>) -> (f32, f32) {
+pub(super) fn ends(harness: &Harness<'_, EverythingApp>) -> (f32, f32) {
     let columns = harness.query_all_by_role(Role::ColumnHeader).map(|node| node.rect().max.x);
     let strip = harness.get_by_label("Scroll strip").rect().min.x;
     (columns.fold(0.0, f32::max), strip)
 }
 
-fn fits(harness: &Harness<'_, EverythingApp>) -> bool {
+pub(super) fn fits(harness: &Harness<'_, EverythingApp>) -> bool {
     let (columns, list) = ends(harness);
     pos2(columns, 0.0).distance(pos2(list, 0.0)) <= 1.0
 }
