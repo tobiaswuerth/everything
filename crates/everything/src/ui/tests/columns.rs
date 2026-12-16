@@ -161,6 +161,34 @@ fn a_double_click_fits_a_column_to_its_widest_row_and_not_merely_to_its_longest(
 }
 
 #[test]
+fn a_double_click_fits_a_column_no_wider_than_its_text_as_laid_out() {
+    let kerned = format!("{}.txt", "AVAVAVToToToWAWAWA".repeat(5));
+    let marked = format!("e{}.txt", "\u{301}".repeat(60));
+    let dir = tree(&[&format!("data/{kerned}"), &format!("data/{marked}")]);
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = framed(dir.path(), vec2(1400.0, 600.0));
+    double_click_border(&mut harness, NAME);
+    let needed = text_width(&harness, &kerned).max(text_width(&harness, &marked));
+    let fitted = header_width(&harness, NAME);
+    assert!(fitted >= needed && fitted < needed + 30.0, "{fitted} for names {needed} wide");
+}
+
+#[test]
+fn a_double_click_fits_a_column_to_many_equally_wide_names_no_wider_than_they_are() {
+    let kerned = "AVAVAVToToToWAWAWA".repeat(8);
+    let mut entries: Vec<String> =
+        (0..64_u32).map(|number| format!("data/{kerned}{number:02}")).collect();
+    entries.push("data/short.txt".to_owned());
+    let dir = tree(&entries.iter().map(String::as_str).collect::<Vec<_>>());
+    prepare(dir.path(), &[&dir.path().join("data")]);
+    let mut harness = framed(dir.path(), vec2(1600.0, 600.0));
+    double_click_border(&mut harness, NAME);
+    let needed = text_width(&harness, &format!("{kerned}00"));
+    let fitted = header_width(&harness, NAME);
+    assert!(fitted >= needed && fitted < needed + 30.0, "{fitted} for names {needed} wide");
+}
+
+#[test]
 fn a_double_click_in_columns_that_fill_the_list_takes_the_room_from_the_other_unlocked_ones() {
     for (fit, role) in
         [("Fit columns now", Role::Button), ("Fit columns to window", Role::CheckBox)]
