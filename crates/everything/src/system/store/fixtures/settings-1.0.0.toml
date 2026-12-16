@@ -1,0 +1,8 @@
+close_to_tray = false
+exclude_names = ["*.tmp", ".git"]
+exclude_paths = ['H:\$RECYCLE.BIN']
+rescan = false
+rescan_minutes = 45
+roots = ['C:\Users\Example\Bilder', 'H:\']
+scroll_map = true
+theme = "light"

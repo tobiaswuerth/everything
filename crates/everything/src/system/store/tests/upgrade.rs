@@ -158,3 +158,30 @@ fn settings_and_a_layout_written_by_version_0_7_0_load_unchanged() {
     expected.map_mut().change(MapChange::Measure(Measure::Entries));
     assert_eq!(layout, expected);
 }
+
+#[test]
+fn settings_and_a_layout_written_by_version_1_0_0_load_unchanged() {
+    let (settings, layout) = released(
+        include_bytes!("../fixtures/settings-1.0.0.toml"),
+        include_bytes!("../fixtures/layout-1.0.0.toml"),
+    );
+    let mut draft = SettingsDraft::new(&Settings::default());
+    *draft.roots_mut() = "C:\\Users\\Example\\Bilder\nH:\\".to_owned();
+    *draft.exclude_names_mut() = "*.tmp\n.git".to_owned();
+    *draft.exclude_paths_mut() = "H:\\$RECYCLE.BIN".to_owned();
+    *draft.close_to_tray_mut() = false;
+    *draft.rescan_mut() = false;
+    *draft.rescan_minutes_mut() = 45;
+    assert_eq!(settings, draft.parse().expect("valid"));
+    let mut expected = Layout::default();
+    expected.columns_mut().toggle(Column::Type, Mark::Shown);
+    expected.columns_mut().toggle(Column::Path, Mark::Locked);
+    expected.columns_mut().toggle(Column::Size, Mark::Locked);
+    expected.columns_mut().set_width(Column::Path, 410.0);
+    expected.columns_mut().shift(Column::Type, Side::Left);
+    expected.list_mut().set_fit_columns(true);
+    expected.sort_as((Column::Modified, Direction::Descending));
+    expected.map_mut().change(MapChange::Shown(true));
+    expected.map_mut().change(MapChange::Width(380.0));
+    assert_eq!(layout, expected);
+}

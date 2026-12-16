@@ -7,7 +7,7 @@ body:
     attributes:
       label: Version
       description: The output of `everything.exe --version`.
-      placeholder: everything 1.0.0
+      placeholder: everything 1.0.1
     validations:
       required: true
   - type: input

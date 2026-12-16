@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-16
+
+### Changed
+
+- The README opens with a header image, a title and a one-line intro, and its screenshot shows the window as the window draws it.
+
+### Fixed
+
+- Holding the scroll bar's handle still no longer makes a list of millions of rows jump back and forth by a row ([#63](https://github.com/tobiaswuerth/everything/issues/63)).
+- Locked columns keep their width while the list narrows, also while the size map's edge is dragged: the unlocked columns give way first, and the locked ones only once the others are at their least, then all alike. Dragging a panel's edge far and back leaves the columns as wide as they were ([#74](https://github.com/tobiaswuerth/everything/issues/74)).
+- A double-click on a column's border fits the column to every row of the list, not only the rows in view, and no wider than its widest text ([#75](https://github.com/tobiaswuerth/everything/issues/75)).
+- Where the columns already fill the list, a double-click on a border makes room for the column by narrowing the other unlocked columns ([#76](https://github.com/tobiaswuerth/everything/issues/76)).
+
 ## [1.0.0] - 2026-12-12
 
 The first stable release. From here on, the command-line options, the files in the data folder (`settings.toml`, `layout.toml`, `index.bin`) and the sign-in entry change only as [Semantic Versioning](https://semver.org/) allows: within 1.x by addition, and every file an older version wrote is read and upgraded without a manual step.
@@ -202,6 +215,7 @@ The first stable release. From here on, the command-line options, the files in t
 - Command-line options `--minimized`, `--hidden`, `--help` and `--version`.
 - Release builds for Windows x64 with a SHA-256 checksum.
 
+[1.0.1]: https://github.com/tobiaswuerth/everything/releases/tag/v1.0.1
 [1.0.0]: https://github.com/tobiaswuerth/everything/releases/tag/v1.0.0
 [0.7.0]: https://github.com/tobiaswuerth/everything/releases/tag/v0.7.0
 [0.6.1]: https://github.com/tobiaswuerth/everything/releases/tag/v0.6.1

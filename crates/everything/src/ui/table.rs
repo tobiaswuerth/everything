@@ -230,8 +230,8 @@ fn pressed_in_list(ui: &Ui, area: Rect, refit: Id) -> bool {
     down && ui.data(|data| data.get_temp::<bool>(key)).unwrap_or(false)
 }
 
-// The shown columns at the widths chosen, cut down to the room where it is known, the last first;
-// the layout keeps widths as whole points, so a width left as chosen comes back as it was.
+// The shown columns at the widths chosen, cut down to the room where it is known, unlocked ones
+// first; the layout keeps widths as whole points, so a width left as chosen comes back as it was.
 fn shown(columns: &Columns, known: Option<u32>) -> Vec<Shown> {
     let chosen: Vec<Shown> = columns.visible().collect();
     let Some(room) = known else { return chosen };
