@@ -318,7 +318,7 @@ fn no_column_can_be_dragged_behind_the_strip_beside_the_list() {
 }
 
 #[test]
-fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last() {
+fn columns_too_wide_for_a_narrowed_window_give_way_from_the_last_unlocked_one() {
     let dir = fixture();
     prepare(dir.path(), &[&dir.path().join("data")]);
     let mut harness = open(dir.path());
